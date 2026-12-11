@@ -318,5 +318,5 @@ Figma 파일(`Tday`) 내 페이지 구성을 아래와 같이 권장합니다.
 2. `01_Foundations`: 컬러(Light/Dark), 타이포(`tabular-nums`), 8pt 그리드, 아이콘
 3. `02_Components`: GNB, Sidebar, 카테고리 Pill, 타임라인 블록, 결제 카드, 차트 컴포넌트
 4. `03_Mobile_MVP (390×844)`: `SCR-001` ~ `SCR-011` (단계 1 우선)
-5. `04_PC (1440×900)` (기존 Figma 페이지명 `04_PC_Web`): `SCR-002` ~ `SCR-012` (대시보드, 데이터 테이블, PDF 프리뷰, AI 검색, LLM 설정)
+5. `04_PC (1440×900)`: `SCR-002` ~ `SCR-012` (대시보드, 데이터 테이블, PDF 프리뷰, AI 검색, LLM 설정)
 6. `05_States & Modals`: Empty/Loading/Offline/Error 상태 및 중복 병합·퀵 캡처 모달
