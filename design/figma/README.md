@@ -1,7 +1,7 @@
 # Tday · Figma 디자인 (Material 3 / Flutter)
 
 - **원본 Figma**: https://www.figma.com/design/ClHEb5ARFz4UTAjEGiOpG7/Tday
-- **기준 문서**: [docs/SCREEN_SPEC.md](../../docs/SCREEN_SPEC.md)
+- **기준 문서**: [docs/SCREEN_SPEC.md (dev 브랜치)](https://github.com/BYHadong/Tday/blob/dev/docs/SCREEN_SPEC.md)
 - **스타일**: Material 3 · Primary 하늘색(Sky) + 파스텔 보조색 · Noto Sans KR · Material Symbols Rounded
 - PNG는 모두 2x 해상도로 내보냈습니다. 수정은 Figma에서 하고, 여기 PNG는 다시 내보내 갱신합니다.
 
