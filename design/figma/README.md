@@ -12,7 +12,7 @@
 | `foundations/` | 커버, 컬러·타입 스케일(Foundations), 공통 컴포넌트 |
 | `mobile/` | Mobile 390×844 — SCR-001 ~ SCR-011 |
 | `mobile-dark/` | 다크 모드 — 홈, 타임라인, 가계부, 캘린더, 통계, 설정 |
-| `pc/` | PC/Web 1440×900 — SCR-002, 003, 005, 008, 012 |
+| `pc/` | PC 1440×900 — SCR-002, 003, 005, 008, 012 (Web은 지원하지 않음) |
 | `states/` | Empty / Loading / Offline / Error 상태, 중복 결제 병합 모달, 3초 퀵 캡처 시트 |
 | `tokens.json` | 컬러(Light/Dark), 파스텔 확장색, radius, spacing, 타입 스케일, elevation |
 
