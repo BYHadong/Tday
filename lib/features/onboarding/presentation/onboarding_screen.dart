@@ -1,0 +1,358 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/domain/domain.dart';
+import '../../../core/widgets/widgets.dart';
+import '../../../theme/tday_theme.dart';
+
+/// SCR-001: 3-step local-first onboarding, Android 13+ sideload permission
+/// guidance, and optional PIN lock setup.
+class OnboardingScreen extends StatefulWidget {
+  const OnboardingScreen({
+    super.key,
+    this.mode = UiStateMode.content,
+    this.onCompleteToPairing,
+    this.onCompleteToTimeline,
+    this.onSkip,
+  });
+
+  final UiStateMode mode;
+  final VoidCallback? onCompleteToPairing;
+  final VoidCallback? onCompleteToTimeline;
+  final VoidCallback? onSkip;
+
+  @override
+  State<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends State<OnboardingScreen> {
+  int _step = 0;
+  bool _notificationGranted = false;
+  bool _locationGranted = false;
+  bool _sideloadAllowed = false;
+  bool _pinEnabled = false;
+  String _pinCode = '';
+
+  void _nextStep() {
+    if (_step < 2) {
+      setState(() => _step += 1);
+    } else {
+      widget.onCompleteToTimeline?.call();
+    }
+  }
+
+  void _prevStep() {
+    if (_step > 0) {
+      setState(() => _step -= 1);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final maxWidth = width >= 1024 ? 640.0 : (width >= 600 ? 520.0 : double.infinity);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          '${_step + 1}/3',
+          style: Theme.of(context).textTheme.titleMedium?.tabular,
+        ),
+        leading: _step > 0
+            ? IconButton(
+                tooltip: '이전 단계',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: _prevStep,
+              )
+            : null,
+        actions: [
+          TextButton(
+            onPressed: widget.onSkip ?? widget.onCompleteToTimeline,
+            child: const Text('건너뛰기'),
+          ),
+        ],
+      ),
+      body: TdayStateView(
+        mode: widget.mode,
+        emptyTitle: '온보딩 정보가 없습니다',
+        emptySubtitle: '잠시 후 다시 시도해주세요.',
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Padding(
+              padding: const EdgeInsets.all(TdaySpace.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LinearProgressIndicator(value: (_step + 1) / 3),
+                  const SizedBox(height: TdaySpace.s24),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: switch (_step) {
+                        0 => const _LocalFirstStep(),
+                        1 => _PermissionStep(
+                          notificationGranted: _notificationGranted,
+                          locationGranted: _locationGranted,
+                          sideloadAllowed: _sideloadAllowed,
+                          onToggleNotification: (v) =>
+                              setState(() => _notificationGranted = v),
+                          onToggleLocation: (v) =>
+                              setState(() => _locationGranted = v),
+                          onToggleSideload: (v) =>
+                              setState(() => _sideloadAllowed = v),
+                        ),
+                        _ => _PinSetupStep(
+                          pinEnabled: _pinEnabled,
+                          pinCode: _pinCode,
+                          onTogglePin: (v) => setState(() => _pinEnabled = v),
+                          onPinChanged: (v) => setState(() => _pinCode = v),
+                        ),
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: TdaySpace.s16),
+                  _OnboardingFooter(
+                    step: _step,
+                    onNext: _nextStep,
+                    onGoToPairing: widget.onCompleteToPairing,
+                    onGoToTimeline: widget.onCompleteToTimeline,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalFirstStep extends StatelessWidget {
+  const _LocalFirstStep();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          color: scheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(TdaySpace.s24),
+            child: Column(
+              children: [
+                Icon(Icons.phonelink_lock, size: 64, color: scheme.onPrimaryContainer),
+                const SizedBox(height: TdaySpace.s12),
+                Text(
+                  '폰 ↔ PC 로컬 LAN 동기화',
+                  style: text.titleMedium?.copyWith(color: scheme.onPrimaryContainer),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: TdaySpace.s24),
+        Text('내 폰과 PC에만 저장되는\n완전 로컬 라이프로그 비서', style: text.headlineSmall),
+        const SizedBox(height: TdaySpace.s16),
+        const _BulletRow(icon: Icons.shield_outlined, text: '외부 서버 전송 0% — 모든 데이터는 기기 내부에만 보관'),
+        const SizedBox(height: TdaySpace.s8),
+        const _BulletRow(icon: Icons.auto_awesome_outlined, text: '월 구독료 없는 PC 로컬 AI 일과·지출 정리'),
+        const SizedBox(height: TdaySpace.s8),
+        const _BulletRow(icon: Icons.wifi_tethering, text: '같은 Wi-Fi에서 TLS 암호화 LAN 직접 동기화'),
+      ],
+    );
+  }
+}
+
+class _PermissionStep extends StatelessWidget {
+  const _PermissionStep({
+    required this.notificationGranted,
+    required this.locationGranted,
+    required this.sideloadAllowed,
+    required this.onToggleNotification,
+    required this.onToggleLocation,
+    required this.onToggleSideload,
+  });
+
+  final bool notificationGranted;
+  final bool locationGranted;
+  final bool sideloadAllowed;
+  final ValueChanged<bool> onToggleNotification;
+  final ValueChanged<bool> onToggleLocation;
+  final ValueChanged<bool> onToggleSideload;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('알림 및 위치 권한 안내', style: text.headlineSmall),
+        const SizedBox(height: TdaySpace.s8),
+        Text(
+          '결제 알림 자동 파싱과 체류 장소 기록을 위해 권한이 필요합니다. 거부 시에도 수동 입력 모드로 사용할 수 있습니다.',
+          style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: TdaySpace.s16),
+        SwitchListTile(
+          value: notificationGranted,
+          onChanged: onToggleNotification,
+          title: const Text('알림 접근 권한 (NotificationListener)'),
+          subtitle: const Text('카드·페이 결제 알림을 로컬에서 자동 파싱합니다.'),
+        ),
+        SwitchListTile(
+          value: locationGranted,
+          onChanged: onToggleLocation,
+          title: const Text('위치 권한 (지오펜스)'),
+          subtitle: const Text('자주 가는 장소 체류 시간을 자동 기록합니다.'),
+        ),
+        const SizedBox(height: TdaySpace.s12),
+        Card(
+          color: scheme.secondaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(TdaySpace.s16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Android 13+ 사이드로드 설치 시 필수 단계',
+                  style: text.titleSmall?.copyWith(color: scheme.onSecondaryContainer),
+                ),
+                const SizedBox(height: TdaySpace.s8),
+                Text(
+                  'APK로 직접 설치한 경우 알림 접근이 차단될 수 있습니다.\n'
+                  '설정 → 앱 → Tday → 앱 정보 → 우측 상단(⋮) → 제한된 설정 허용을 켜주세요.',
+                  style: text.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
+                ),
+                const SizedBox(height: TdaySpace.s8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: sideloadAllowed,
+                  onChanged: (v) => onToggleSideload(v ?? false),
+                  title: const Text('제한된 설정 허용 완료'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PinSetupStep extends StatelessWidget {
+  const _PinSetupStep({
+    required this.pinEnabled,
+    required this.pinCode,
+    required this.onTogglePin,
+    required this.onPinChanged,
+  });
+
+  final bool pinEnabled;
+  final String pinCode;
+  final ValueChanged<bool> onTogglePin;
+  final ValueChanged<String> onPinChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('앱 잠금 설정 (선택)', style: text.headlineSmall),
+        const SizedBox(height: TdaySpace.s8),
+        const Text('로컬 데이터베이스 보호를 위해 4자리 PIN 잠금을 설정할 수 있습니다.'),
+        const SizedBox(height: TdaySpace.s16),
+        SwitchListTile(
+          value: pinEnabled,
+          onChanged: onTogglePin,
+          title: const Text('PIN 잠금 사용'),
+          subtitle: const Text('앱 실행 시 4자리 PIN을 확인합니다.'),
+        ),
+        if (pinEnabled) ...[
+          const SizedBox(height: TdaySpace.s12),
+          TextField(
+            keyboardType: TextInputType.number,
+            maxLength: 4,
+            obscureText: true,
+            style: text.titleMedium?.tabular,
+            decoration: const InputDecoration(
+              labelText: '4자리 PIN 입력',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: onPinChanged,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _OnboardingFooter extends StatelessWidget {
+  const _OnboardingFooter({
+    required this.step,
+    required this.onNext,
+    this.onGoToPairing,
+    this.onGoToTimeline,
+  });
+
+  final int step;
+  final VoidCallback onNext;
+  final VoidCallback? onGoToPairing;
+  final VoidCallback? onGoToTimeline;
+
+  @override
+  Widget build(BuildContext context) {
+    if (step < 2) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton(onPressed: onNext, child: const Text('다음')),
+          const SizedBox(height: TdaySpace.s8),
+          TextButton(
+            onPressed: onGoToTimeline,
+            child: const Text('나중에 PC 연결하기'),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: onGoToPairing,
+          icon: const Icon(Icons.qr_code_scanner),
+          label: const Text('PC 연결하기 (SCR-002)'),
+        ),
+        const SizedBox(height: TdaySpace.s8),
+        OutlinedButton(
+          onPressed: onGoToTimeline,
+          child: const Text('바로 시작하기 (SCR-003)'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BulletRow extends StatelessWidget {
+  const _BulletRow({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: TdaySpace.s12),
+        Expanded(child: Text(text)),
+      ],
+    );
+  }
+}

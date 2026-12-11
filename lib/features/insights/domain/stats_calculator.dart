@@ -1,0 +1,168 @@
+import '../../../core/domain/domain.dart';
+
+/// Period filter for [StatsScreen].
+enum StatsPeriod {
+  weekly('주간'),
+  monthly('월간'),
+  yearly('연간');
+
+  const StatsPeriod(this.label);
+  final String label;
+}
+
+/// Axis filter for [StatsScreen].
+enum StatsAxis {
+  time('시간'),
+  expense('지출'),
+  cross('시간×지출');
+
+  const StatsAxis(this.label);
+  final String label;
+}
+
+/// Aggregated time and expense per category.
+class CategoryStat {
+  const CategoryStat({
+    required this.category,
+    required this.minutes,
+    required this.amountKrw,
+  });
+
+  final Category category;
+  final int minutes;
+  final int amountKrw;
+}
+
+/// Single cell in the 7-day × 6-slot (4h each) heatmap.
+class HeatmapCell {
+  const HeatmapCell({
+    required this.weekday,
+    required this.slot,
+    required this.minutes,
+    required this.amountKrw,
+    required this.intensity,
+  });
+
+  /// 0 = Monday .. 6 = Sunday.
+  final int weekday;
+
+  /// 0..5 (00-04, 04-08, 08-12, 12-16, 16-20, 20-24).
+  final int slot;
+  final int minutes;
+  final int amountKrw;
+  final double intensity;
+}
+
+/// Pure-Dart aggregator for SCR-007 statistics.
+abstract final class StatsCalculator {
+  static DateTime _cutoff(DateTime nowLocal, StatsPeriod period) {
+    return switch (period) {
+      StatsPeriod.weekly => nowLocal.subtract(const Duration(days: 7)),
+      StatsPeriod.monthly => nowLocal.subtract(const Duration(days: 30)),
+      StatsPeriod.yearly => nowLocal.subtract(const Duration(days: 365)),
+    };
+  }
+
+  static List<CategoryStat> computeCategoryStats({
+    required List<ActivityBlock> activities,
+    required List<PaymentLog> payments,
+    required Map<String, Category> categoriesById,
+    required StatsPeriod period,
+    required DateTime nowLocal,
+  }) {
+    final cutoff = _cutoff(nowLocal, period);
+    final minutesByCat = <String, int>{};
+    final amountByCat = <String, int>{};
+
+    for (final act in activities) {
+      if (act.startUtc.toLocal().isBefore(cutoff)) continue;
+      minutesByCat[act.categoryId] =
+          (minutesByCat[act.categoryId] ?? 0) + act.durationMinutes;
+    }
+
+    for (final pay in payments) {
+      if (pay.timestampUtc.toLocal().isBefore(cutoff)) continue;
+      amountByCat[pay.categoryId] =
+          (amountByCat[pay.categoryId] ?? 0) + pay.effectiveAmount;
+    }
+
+    final catIds = {...minutesByCat.keys, ...amountByCat.keys};
+    final stats = <CategoryStat>[];
+    for (final id in catIds) {
+      final cat = categoriesById[id];
+      if (cat == null) continue;
+      stats.add(
+        CategoryStat(
+          category: cat,
+          minutes: minutesByCat[id] ?? 0,
+          amountKrw: amountByCat[id] ?? 0,
+        ),
+      );
+    }
+    stats.sort((a, b) => b.amountKrw.compareTo(a.amountKrw));
+    return stats;
+  }
+
+  static List<HeatmapCell> computeHeatmap({
+    required List<ActivityBlock> activities,
+    required List<PaymentLog> payments,
+    required StatsPeriod period,
+    required StatsAxis axis,
+    required DateTime nowLocal,
+  }) {
+    final cutoff = _cutoff(nowLocal, period);
+    final minutesGrid = List.generate(7, (_) => List<int>.filled(6, 0));
+    final amountGrid = List.generate(7, (_) => List<int>.filled(6, 0));
+
+    for (final act in activities) {
+      final local = act.startUtc.toLocal();
+      if (local.isBefore(cutoff)) continue;
+      final wd = local.weekday - 1;
+      final slot = local.hour ~/ 4;
+      minutesGrid[wd][slot] += act.durationMinutes;
+    }
+
+    for (final pay in payments) {
+      final local = pay.timestampUtc.toLocal();
+      if (local.isBefore(cutoff)) continue;
+      final wd = local.weekday - 1;
+      final slot = local.hour ~/ 4;
+      amountGrid[wd][slot] += pay.effectiveAmount;
+    }
+
+    var maxScore = 1.0;
+    for (var wd = 0; wd < 7; wd++) {
+      for (var slot = 0; slot < 6; slot++) {
+        final score = _cellScore(minutesGrid[wd][slot], amountGrid[wd][slot], axis);
+        if (score > maxScore) maxScore = score;
+      }
+    }
+
+    final cells = <HeatmapCell>[];
+    for (var wd = 0; wd < 7; wd++) {
+      for (var slot = 0; slot < 6; slot++) {
+        final m = minutesGrid[wd][slot];
+        final a = amountGrid[wd][slot];
+        final score = _cellScore(m, a, axis);
+        cells.add(
+          HeatmapCell(
+            weekday: wd,
+            slot: slot,
+            minutes: m,
+            amountKrw: a,
+            intensity: (score / maxScore).clamp(0.0, 1.0),
+          ),
+        );
+      }
+    }
+    return cells;
+  }
+
+  static double _cellScore(int minutes, int amountKrw, StatsAxis axis) {
+    return switch (axis) {
+      StatsAxis.time => minutes.toDouble(),
+      StatsAxis.expense => amountKrw.toDouble(),
+      StatsAxis.cross => minutes * 100.0 + amountKrw,
+    };
+  }
+}

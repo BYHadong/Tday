@@ -1,30 +1,37 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
-import 'package:tday/main.dart';
+import 'package:tday/app/tday_app.dart';
+import 'package:tday/features/home/presentation/home_screen.dart';
+import 'package:tday/features/insights/presentation/stats_screen.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('TdayApp renders mobile NavigationBar at 390px', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(const TdayApp(initialRoute: '#/home'));
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  testWidgets('TdayApp renders desktop NavigationDrawer at 1440px', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.pumpWidget(const TdayApp(initialRoute: '#/stats'));
+    expect(find.byType(NavigationDrawer), findsOneWidget);
+    expect(find.text('100% 로컬 처리 · 연결됨'), findsOneWidget);
+    expect(find.byType(StatsScreen), findsOneWidget);
+  });
+
+  testWidgets('TdayApp supports ?state=empty query simulation', (tester) async {
+    await tester.pumpWidget(
+      const TdayApp(initialRoute: '#/ledger?state=empty'),
+    );
+    expect(find.byIcon(Icons.inbox_outlined), findsOneWidget);
   });
 }

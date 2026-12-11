@@ -1,0 +1,583 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/data/data.dart';
+import '../../../core/domain/domain.dart';
+import '../../../core/utils/utils.dart';
+import '../../../theme/tday_theme.dart';
+
+/// Monthly budget summary card shown at the top of the expense tab.
+class LedgerBudgetSummaryCard extends StatelessWidget {
+  const LedgerBudgetSummaryCard({
+    super.key,
+    required this.monthLabel,
+    required this.spentAmount,
+    required this.budgetLimit,
+  });
+
+  final String monthLabel;
+  final int spentAmount;
+  final int budgetLimit;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final ratio = budgetLimit <= 0 ? 0.0 : (spentAmount / budgetLimit);
+    final percent = (ratio * 100).round();
+    final progressColor = ratio >= 1.0
+        ? scheme.error
+        : ratio >= 0.8
+        ? scheme.tertiary
+        : scheme.primary;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(TdaySpace.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$monthLabel 지출',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: TdaySpace.s4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      formatKrw(spentAmount),
+                      style: TdayTypography.numberLarge,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: TdaySpace.s8),
+                Text(
+                  '예산 ${formatKrw(budgetLimit)}',
+                  style: Theme.of(context).textTheme.bodySmall?.tabular.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: TdaySpace.s12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(TdayRadius.full),
+              child: LinearProgressIndicator(
+                value: ratio.clamp(0.0, 1.0),
+                minHeight: 8,
+                color: progressColor,
+                backgroundColor: scheme.surfaceContainerHighest,
+              ),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            Text(
+              '예산의 $percent% 사용',
+              style: Theme.of(context).textTheme.bodySmall?.tabular.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Banner alerting the user to low-confidence LLM-parsed payments.
+class LowConfidenceReviewBanner extends StatelessWidget {
+  const LowConfidenceReviewBanner({
+    super.key,
+    required this.count,
+    required this.onTap,
+  });
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.tertiaryContainer,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(TdayRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: TdaySpace.s16,
+            vertical: TdaySpace.s12,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.fact_check_outlined,
+                color: scheme.onTertiaryContainer,
+              ),
+              const SizedBox(width: TdaySpace.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '검토 필요 $count건',
+                      style: Theme.of(context).textTheme.titleSmall?.tabular
+                          .copyWith(color: scheme.onTertiaryContainer),
+                    ),
+                    Text(
+                      'AI가 확신하지 못한 결제를 확인해 주세요',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onTertiaryContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right,
+                color: scheme.onTertiaryContainer,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mobile/tablet date-grouped payment cards.
+class PaymentDateGroupList extends StatelessWidget {
+  const PaymentDateGroupList({
+    super.key,
+    required this.payments,
+    required this.categories,
+    required this.onTapPayment,
+  });
+
+  final List<PaymentLog> payments;
+  final List<Category> categories;
+  final ValueChanged<PaymentLog> onTapPayment;
+
+  @override
+  Widget build(BuildContext context) {
+    if (payments.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(TdaySpace.s24),
+        child: Center(child: Text('조건에 맞는 지출 내역이 없습니다.')),
+      );
+    }
+
+    final grouped = <String, List<PaymentLog>>{};
+    for (final p in payments) {
+      final key = formatDateKey(p.timestampUtc.toLocal());
+      grouped.putIfAbsent(key, () => []).add(p);
+    }
+    final keys = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
+
+    return ListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: keys.length,
+      itemBuilder: (context, index) {
+        final dateKey = keys[index];
+        final items = grouped[dateKey]!;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: TdaySpace.s8),
+              child: Text(
+                dateKey,
+                style: Theme.of(context).textTheme.titleSmall?.tabular,
+              ),
+            ),
+            Card(
+              child: Column(
+                children: [
+                  for (var i = 0; i < items.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    _PaymentRowTile(
+                      payment: items[i],
+                      categoryName: _categoryName(items[i].categoryId),
+                      onTap: () => onTapPayment(items[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+          ],
+        );
+      },
+    );
+  }
+
+  String _categoryName(String categoryId) {
+    for (final c in categories) {
+      if (c.id == categoryId) return c.name;
+    }
+    return '기타';
+  }
+}
+
+class _PaymentRowTile extends StatelessWidget {
+  const _PaymentRowTile({
+    required this.payment,
+    required this.categoryName,
+    required this.onTap,
+  });
+
+  final PaymentLog payment;
+  final String categoryName;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final local = payment.timestampUtc.toLocal();
+    final timeText =
+        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    final statusNote = payment.isCancelled
+        ? '취소됨'
+        : payment.isRefund
+        ? '환불'
+        : payment.isDutchPay
+        ? '내 부담금'
+        : categoryName;
+
+    return ListTile(
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: scheme.secondaryContainer,
+        child: Icon(
+          payment.isCancelled ? Icons.cancel_outlined : Icons.receipt_long,
+          color: scheme.onSecondaryContainer,
+          size: 20,
+        ),
+      ),
+      title: Text(payment.merchant),
+      subtitle: Text(
+        '$timeText · $statusNote',
+        style: Theme.of(context).textTheme.bodySmall?.tabular,
+      ),
+      trailing: Text(
+        formatKrw(-payment.effectiveAmount),
+        style: TdayTypography.numberMedium.copyWith(
+          color: payment.isCancelled ? scheme.outline : scheme.onSurface,
+        ),
+      ),
+    );
+  }
+}
+
+/// Desktop DataTable for payments with selection for bulk category edit.
+class PaymentDataTable extends StatelessWidget {
+  const PaymentDataTable({
+    super.key,
+    required this.payments,
+    required this.categories,
+    required this.selectedIds,
+    required this.onToggleSelect,
+    required this.onTapPayment,
+  });
+
+  final List<PaymentLog> payments;
+  final List<Category> categories;
+  final Set<String> selectedIds;
+  final ValueChanged<String> onToggleSelect;
+  final ValueChanged<PaymentLog> onTapPayment;
+
+  @override
+  Widget build(BuildContext context) {
+    if (payments.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(TdaySpace.s24),
+        child: Center(child: Text('조건에 맞는 지출 내역이 없습니다.')),
+      );
+    }
+
+    return Card(
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: DataTable(
+              columnSpacing: TdaySpace.s24,
+              columns: const [
+                DataColumn(label: Text('일시')),
+                DataColumn(label: Text('가맹점')),
+                DataColumn(label: Text('카테고리')),
+                DataColumn(label: Text('상태')),
+                DataColumn(label: Text('금액'), numeric: true),
+              ],
+              rows: payments.map((p) {
+                final local = p.timestampUtc.toLocal();
+                final dateStr =
+                    '${local.month}.${local.day} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+                final catName = categories
+                        .where((c) => c.id == p.categoryId)
+                        .map((c) => c.name)
+                        .firstOrNull ??
+                    '기타';
+                final statusStr = p.isCancelled
+                    ? '취소됨'
+                    : p.isRefund
+                    ? '환불'
+                    : p.isDutchPay
+                    ? '더치페이'
+                    : '정상';
+
+                return DataRow(
+                  selected: selectedIds.contains(p.id),
+                  onSelectChanged: (_) => onToggleSelect(p.id),
+                  cells: [
+                    DataCell(
+                      Text(
+                        dateStr,
+                        softWrap: false,
+                        style: Theme.of(context).textTheme.bodySmall?.tabular,
+                      ),
+                      onTap: () => onTapPayment(p),
+                    ),
+                    DataCell(
+                      Text(p.merchant, softWrap: false),
+                      onTap: () => onTapPayment(p),
+                    ),
+                    DataCell(
+                      Text(catName, softWrap: false),
+                      onTap: () => onTapPayment(p),
+                    ),
+                    DataCell(
+                      Text(statusStr, softWrap: false),
+                      onTap: () => onTapPayment(p),
+                    ),
+                    DataCell(
+                      Text(
+                        formatKrw(-p.effectiveAmount),
+                        softWrap: false,
+                        style: TdayTypography.numberMedium,
+                      ),
+                      onTap: () => onTapPayment(p),
+                    ),
+                  ],
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Subscription list with monthly-equivalent banner and D-day reminders.
+class SubscriptionListView extends StatelessWidget {
+  const SubscriptionListView({
+    super.key,
+    required this.subscriptions,
+    required this.nowUtc,
+  });
+
+  final List<Subscription> subscriptions;
+  final DateTime nowUtc;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeSubs = subscriptions.where((s) => s.isActive).toList();
+    final monthlyTotal = activeSubs.fold<int>(0, (sum, s) => sum + s.amount);
+    final scheme = Theme.of(context).colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          color: scheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(TdaySpace.s16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '월 환산 구독·고정비',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: TdaySpace.s4),
+                      Text(
+                        formatKrw(monthlyTotal),
+                        style: TdayTypography.numberLarge.copyWith(
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  '활성 ${activeSubs.length}건',
+                  style: Theme.of(context).textTheme.titleSmall?.tabular
+                      .copyWith(color: scheme.onPrimaryContainer),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: TdaySpace.s12),
+        if (subscriptions.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(TdaySpace.s24),
+            child: Center(child: Text('등록된 구독이 없습니다.')),
+          )
+        else
+          Card(
+            child: Column(
+              children: [
+                for (var i = 0; i < subscriptions.length; i++) ...[
+                  if (i > 0) const Divider(height: 1),
+                  _SubscriptionTile(sub: subscriptions[i], nowUtc: nowUtc),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SubscriptionTile extends StatelessWidget {
+  const _SubscriptionTile({required this.sub, required this.nowUtc});
+
+  final Subscription sub;
+  final DateTime nowUtc;
+
+  @override
+  Widget build(BuildContext context) {
+    final daysLeft = sub.nextBillingDateUtc.difference(nowUtc).inDays;
+    final dDay = daysLeft <= 0 ? 'D-Day' : 'D-$daysLeft';
+
+    return ListTile(
+      leading: CircleAvatar(
+        child: Text(dDay, style: Theme.of(context).textTheme.labelSmall?.tabular),
+      ),
+      title: Text(sub.name),
+      subtitle: Text(
+        '매월 ${sub.billingDay}일 결제 예정',
+        style: Theme.of(context).textTheme.bodySmall?.tabular,
+      ),
+      trailing: Text(
+        formatKrw(sub.amount),
+        style: TdayTypography.numberMedium,
+      ),
+    );
+  }
+}
+
+/// Category budget progress bars (80% warning / 100% error).
+class BudgetProgressListView extends StatelessWidget {
+  const BudgetProgressListView({
+    super.key,
+    required this.store,
+    required this.monthKey,
+  });
+
+  final TdayStore store;
+  final String monthKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final expenseCats = store.categories
+        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(TdaySpace.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('카테고리별 예산', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: TdaySpace.s12),
+            for (final cat in expenseCats) ...[
+              _BudgetRow(
+                name: cat.name,
+                progress: store.budgetProgress(cat.id, monthKey),
+                scheme: scheme,
+              ),
+              const SizedBox(height: TdaySpace.s12),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BudgetRow extends StatelessWidget {
+  const _BudgetRow({
+    required this.name,
+    required this.progress,
+    required this.scheme,
+  });
+
+  final String name;
+  final BudgetProgress progress;
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = progress.ratio;
+    final barColor = ratio >= 1.0
+        ? scheme.error
+        : ratio >= 0.8
+        ? scheme.tertiary
+        : scheme.primary;
+    final statusText = ratio >= 1.0
+        ? '초과'
+        : ratio >= 0.8
+        ? '주의'
+        : '양호';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(name, style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(width: TdaySpace.s8),
+            Text(
+              statusText,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: barColor,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '${formatKrw(progress.spent)} / ${formatKrw(progress.limit)}',
+              style: Theme.of(context).textTheme.bodySmall?.tabular,
+            ),
+          ],
+        ),
+        const SizedBox(height: TdaySpace.s4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(TdayRadius.full),
+          child: LinearProgressIndicator(
+            value: ratio.clamp(0.0, 1.0),
+            minHeight: 8,
+            color: barColor,
+            backgroundColor: scheme.surfaceContainerHighest,
+          ),
+        ),
+      ],
+    );
+  }
+}
