@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
+import '../core/utils/utils.dart';
 import '../core/widgets/widgets.dart';
 import '../theme/tday_theme.dart';
 import 'tday_router.dart';
@@ -12,24 +13,6 @@ class _NavItem {
   final String label;
   final IconData icon;
 }
-
-const List<_NavItem> _mobileNavItems = [
-  _NavItem(TdayRoute.home, '홈', Icons.home_outlined),
-  _NavItem(TdayRoute.calendar, '캘린더', Icons.calendar_today_outlined),
-  _NavItem(TdayRoute.timeline, '작성', Icons.edit_note_outlined),
-  _NavItem(TdayRoute.ledger, '가계부·통계', Icons.account_balance_wallet_outlined),
-  _NavItem(TdayRoute.settings, '설정', Icons.settings_outlined),
-];
-
-const List<_NavItem> _desktopNavItems = [
-  _NavItem(TdayRoute.home, '홈', Icons.home_outlined),
-  _NavItem(TdayRoute.timeline, '타임라인', Icons.view_timeline_outlined),
-  _NavItem(TdayRoute.ledger, '가계부', Icons.account_balance_wallet_outlined),
-  _NavItem(TdayRoute.calendar, '캘린더', Icons.calendar_today_outlined),
-  _NavItem(TdayRoute.stats, '통계', Icons.insights_outlined),
-  _NavItem(TdayRoute.search, 'AI 검색', Icons.search),
-  _NavItem(TdayRoute.settings, '설정', Icons.settings_outlined),
-];
 
 /// Adaptive responsive shell (`<600` Bar, `600..1023` Rail, `>=1024` Drawer).
 class TdayShell extends StatelessWidget {
@@ -50,7 +33,10 @@ class TdayShell extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => QuickCaptureSheet(onSaveNote: store.addQuickNote),
+      builder: (_) => QuickCaptureSheet(
+        onSaveNote: store.addQuickNote,
+        onSaveRichNote: store.addQuickNote,
+      ),
     );
   }
 
@@ -65,14 +51,46 @@ class TdayShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = TdayStrings(languageCode: store.appSettings.languageCode);
+    final mobileNavItems = [
+      _NavItem(TdayRoute.home, s.home, Icons.home_outlined),
+      _NavItem(TdayRoute.calendar, s.calendar, Icons.calendar_today_outlined),
+      _NavItem(TdayRoute.timeline, '작성', Icons.edit_note_outlined),
+      _NavItem(
+        TdayRoute.ledger,
+        '가계부·통계',
+        Icons.account_balance_wallet_outlined,
+      ),
+      _NavItem(TdayRoute.settings, s.settings, Icons.settings_outlined),
+    ];
+    final desktopNavItems = [
+      _NavItem(TdayRoute.home, s.home, Icons.home_outlined),
+      _NavItem(TdayRoute.calendar, s.calendar, Icons.calendar_today_outlined),
+      _NavItem(TdayRoute.timeline, '작성·타임라인', Icons.view_timeline_outlined),
+      _NavItem(
+        TdayRoute.ledger,
+        s.ledger,
+        Icons.account_balance_wallet_outlined,
+      ),
+      _NavItem(TdayRoute.stats, s.stats, Icons.insights_outlined),
+      _NavItem(TdayRoute.search, s.search, Icons.search),
+      _NavItem(TdayRoute.settings, s.settings, Icons.settings_outlined),
+    ];
+
+    final isLan = store.appSettings.isLanConnected;
+    final pending = store.pendingQueueCount;
+    final syncLabel = isLan
+        ? '100% 로컬 처리 · 연결됨'
+        : (pending > 0 ? '대기 큐 $pending건' : '100% 로컬 처리');
+
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 1024;
     final isTablet = width >= 600 && width < 1024;
 
     if (isDesktop) {
-      final selectedIndex = _desktopNavItems
+      final selectedIndex = desktopNavItems
           .indexWhere((item) => item.path == currentPath)
-          .clamp(0, _desktopNavItems.length - 1);
+          .clamp(0, desktopNavItems.length - 1);
       return Scaffold(
         body: Row(
           children: [
@@ -81,7 +99,7 @@ class TdayShell extends StatelessWidget {
               child: NavigationDrawer(
                 selectedIndex: selectedIndex,
                 onDestinationSelected: (i) =>
-                    onNavigate(_desktopNavItems[i].path),
+                    onNavigate(desktopNavItems[i].path),
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(TdaySpace.s16),
@@ -100,14 +118,17 @@ class TdayShell extends StatelessWidget {
                       ],
                     ),
                   ),
-                  for (final item in _desktopNavItems)
+                  for (final item in desktopNavItems)
                     NavigationDrawerDestination(
                       icon: Icon(item.icon),
                       label: Text(item.label),
                     ),
-                  const Padding(
-                    padding: EdgeInsets.all(TdaySpace.s16),
-                    child: TdaySyncStatusPill(isConnected: true),
+                  Padding(
+                    padding: const EdgeInsets.all(TdaySpace.s16),
+                    child: TdaySyncStatusPill(
+                      isConnected: isLan,
+                      label: syncLabel,
+                    ),
                   ),
                 ],
               ),
@@ -117,20 +138,28 @@ class TdayShell extends StatelessWidget {
         ),
         floatingActionButton: FloatingActionButton(
           onPressed: () => _openQuickCapture(context),
-          tooltip: '3초 빠른 기록',
+          tooltip: s.quickCapture,
           child: const Icon(Icons.add),
         ),
       );
     }
 
+    final mobileSelectedIndex = currentPath == TdayRoute.stats
+        ? 3
+        : mobileNavItems
+              .indexWhere((item) => item.path == currentPath)
+              .clamp(0, mobileNavItems.length - 1);
+
     if (isTablet) {
-      final selectedIndex = _mobileNavItems
-          .indexWhere((item) => item.path == currentPath)
-          .clamp(0, _mobileNavItems.length - 1);
       return Scaffold(
         appBar: AppBar(
           title: const Text('Tday'),
           actions: [
+            IconButton(
+              tooltip: s.search,
+              onPressed: () => onNavigate(TdayRoute.search),
+              icon: const Icon(Icons.search),
+            ),
             IconButton(
               tooltip: '테마 전환',
               onPressed: _toggleTheme,
@@ -141,11 +170,11 @@ class TdayShell extends StatelessWidget {
         body: Row(
           children: [
             NavigationRail(
-              selectedIndex: selectedIndex,
-              onDestinationSelected: (i) => onNavigate(_mobileNavItems[i].path),
+              selectedIndex: mobileSelectedIndex,
+              onDestinationSelected: (i) => onNavigate(mobileNavItems[i].path),
               labelType: NavigationRailLabelType.all,
               destinations: [
-                for (final item in _mobileNavItems)
+                for (final item in mobileNavItems)
                   NavigationRailDestination(
                     icon: Icon(item.icon),
                     label: Text(item.label),
@@ -157,19 +186,21 @@ class TdayShell extends StatelessWidget {
         ),
         floatingActionButton: FloatingActionButton(
           onPressed: () => _openQuickCapture(context),
-          tooltip: '3초 빠른 기록',
+          tooltip: s.quickCapture,
           child: const Icon(Icons.add),
         ),
       );
     }
 
-    final selectedIndex = _mobileNavItems
-        .indexWhere((item) => item.path == currentPath)
-        .clamp(0, _mobileNavItems.length - 1);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Tday'),
         actions: [
+          IconButton(
+            tooltip: s.search,
+            onPressed: () => onNavigate(TdayRoute.search),
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             tooltip: '테마 전환',
             onPressed: _toggleTheme,
@@ -180,14 +211,14 @@ class TdayShell extends StatelessWidget {
       body: body,
       floatingActionButton: FloatingActionButton(
         onPressed: () => _openQuickCapture(context),
-        tooltip: '3초 빠른 기록',
+        tooltip: s.quickCapture,
         child: const Icon(Icons.add),
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: (i) => onNavigate(_mobileNavItems[i].path),
+        selectedIndex: mobileSelectedIndex,
+        onDestinationSelected: (i) => onNavigate(mobileNavItems[i].path),
         destinations: [
-          for (final item in _mobileNavItems)
+          for (final item in mobileNavItems)
             NavigationDestination(icon: Icon(item.icon), label: item.label),
         ],
       ),

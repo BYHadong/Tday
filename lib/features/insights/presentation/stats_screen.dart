@@ -12,11 +12,15 @@ class StatsScreen extends StatefulWidget {
     super.key,
     required this.store,
     this.onExportTap,
+    this.onOpenExport,
+    this.onSwitchToLedger,
     this.clock = defaultClock,
   });
 
   final TdayStore store;
   final VoidCallback? onExportTap;
+  final VoidCallback? onOpenExport;
+  final VoidCallback? onSwitchToLedger;
   final Clock clock;
 
   @override
@@ -26,6 +30,30 @@ class StatsScreen extends StatefulWidget {
 class _StatsScreenState extends State<StatsScreen> {
   StatsPeriod _period = StatsPeriod.weekly;
   StatsAxis _axis = StatsAxis.cross;
+  DateTimeRange? _customRange;
+
+  Future<void> _selectPeriod(StatsPeriod period) async {
+    if (period != StatsPeriod.custom) {
+      setState(() => _period = period);
+      return;
+    }
+    final now = widget.clock().toLocal();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 1, 12, 31),
+      initialDateRange: _customRange ??
+          DateTimeRange(
+            start: now.subtract(const Duration(days: 7)),
+            end: now,
+          ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _customRange = picked;
+      _period = StatsPeriod.custom;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +66,10 @@ class _StatsScreenState extends State<StatsScreen> {
           payments: widget.store.payments,
           categoriesById: widget.store.categoriesById,
           period: _period,
+          axis: _axis,
           nowLocal: nowLocal,
+          customStart: _customRange?.start,
+          customEnd: _customRange?.end.add(const Duration(days: 1)),
         );
         final heatmap = StatsCalculator.computeHeatmap(
           activities: widget.store.activities,
@@ -48,6 +79,7 @@ class _StatsScreenState extends State<StatsScreen> {
           nowLocal: nowLocal,
         );
         final insights = widget.store.leakInsights();
+        final exportAction = widget.onOpenExport ?? widget.onExportTap;
 
         return Scaffold(
           appBar: AppBar(
@@ -56,7 +88,7 @@ class _StatsScreenState extends State<StatsScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: TdaySpace.s12),
                 child: FilledButton.tonalIcon(
-                  onPressed: widget.onExportTap,
+                  onPressed: exportAction,
                   icon: const Icon(Icons.ios_share, size: 18),
                   label: const Text('리포트 내보내기'),
                 ),
@@ -74,15 +106,40 @@ class _StatsScreenState extends State<StatsScreen> {
                 final isTablet = width >= 600 && width < 1024;
 
                 return SingleChildScrollView(
-                  padding: const EdgeInsets.all(TdaySpace.s16),
+                  padding: const EdgeInsets.fromLTRB(
+                    TdaySpace.s16,
+                    TdaySpace.s16,
+                    TdaySpace.s16,
+                    96,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (width < 600 && widget.onSwitchToLedger != null) ...[
+                        SegmentedButton<bool>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: false,
+                              label: Text('가계부', maxLines: 1, softWrap: false),
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              label: Text('통계', maxLines: 1, softWrap: false),
+                            ),
+                          ],
+                          selected: const {true},
+                          onSelectionChanged: (s) {
+                            if (!s.first) widget.onSwitchToLedger?.call();
+                          },
+                        ),
+                        const SizedBox(height: TdaySpace.s12),
+                      ],
                       _FilterBar(
                         period: _period,
                         axis: _axis,
                         isWide: isWide || isTablet,
-                        onPeriodChanged: (p) => setState(() => _period = p),
+                        onPeriodChanged: _selectPeriod,
                         onAxisChanged: (a) => setState(() => _axis = a),
                       ),
                       const SizedBox(height: TdaySpace.s16),

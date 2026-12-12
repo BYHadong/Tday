@@ -82,6 +82,21 @@ class _LedgerScreenState extends State<LedgerScreen> {
     );
   }
 
+  void _openSubscriptionDialog([Subscription? sub]) {
+    showDialog<void>(
+      context: context,
+      builder: (_) =>
+          SubscriptionEditDialog(store: widget.store, subscription: sub),
+    );
+  }
+
+  void _openBudgetDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => BudgetEditDialog(store: widget.store, monthKey: _monthKey),
+    );
+  }
+
   void _bulkChangeCategory(String categoryId) {
     for (final id in _selectedIds) {
       final p = widget.store.payments.where((e) => e.id == id).firstOrNull;
@@ -125,14 +140,11 @@ class _LedgerScreenState extends State<LedgerScreen> {
     final lowConfidence = widget.store.payments
         .where((p) => p.lowConfidenceReview)
         .toList();
-    final totalSpent = payments.fold<int>(0, (s, p) => s + p.effectiveAmount);
-    final totalBudget = widget.store.budgets.fold<int>(
-      0,
-      (s, b) => s + b.limitAmount,
-    );
+    final totalProgress = widget.store.monthlyTotalBudgetProgress(_monthKey);
+    final pad = isMobile ? TdaySpace.s16 : TdaySpace.s24;
 
     return ListView(
-      padding: EdgeInsets.all(isMobile ? TdaySpace.s16 : TdaySpace.s24),
+      padding: EdgeInsets.fromLTRB(pad, pad, pad, 96),
       children: [
         _buildHeader(context, isMobile: isMobile),
         const SizedBox(height: TdaySpace.s12),
@@ -141,8 +153,8 @@ class _LedgerScreenState extends State<LedgerScreen> {
         if (_segment == LedgerSegment.expenses) ...[
           LedgerBudgetSummaryCard(
             monthLabel: '${_nowUtc.toLocal().month}월',
-            spentAmount: totalSpent,
-            budgetLimit: totalBudget > 0 ? totalBudget : 1650000,
+            spentAmount: totalProgress.spent,
+            budgetLimit: totalProgress.limit > 0 ? totalProgress.limit : 1650000,
           ),
           if (lowConfidence.isNotEmpty) ...[
             const SizedBox(height: TdaySpace.s12),
@@ -158,6 +170,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
             PaymentDataTable(
               payments: payments,
               categories: widget.store.categories,
+              activities: widget.store.activities,
               selectedIds: _selectedIds,
               onToggleSelect: (id) {
                 setState(() {
@@ -176,9 +189,15 @@ class _LedgerScreenState extends State<LedgerScreen> {
           SubscriptionListView(
             subscriptions: widget.store.subscriptions,
             nowUtc: _nowUtc,
+            onAddSubscription: () => _openSubscriptionDialog(),
+            onTapSubscription: _openSubscriptionDialog,
           ),
         ] else ...[
-          BudgetProgressListView(store: widget.store, monthKey: _monthKey),
+          BudgetProgressListView(
+            store: widget.store,
+            monthKey: _monthKey,
+            onEditBudget: _openBudgetDialog,
+          ),
         ],
       ],
     );
@@ -186,15 +205,16 @@ class _LedgerScreenState extends State<LedgerScreen> {
 
   Widget _buildHeader(BuildContext context, {required bool isMobile}) {
     final scheme = Theme.of(context).colorScheme;
+    const strings = TdayStrings();
     return Row(
       children: [
-        Text('가계부', style: Theme.of(context).textTheme.headlineSmall),
+        Text(strings.ledger, style: Theme.of(context).textTheme.headlineSmall),
         if (isMobile && widget.onOpenStats != null) ...[
           const SizedBox(width: TdaySpace.s12),
           TextButton(
             onPressed: widget.onOpenStats,
             child: Text(
-              '통계',
+              strings.stats,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -207,6 +227,12 @@ class _LedgerScreenState extends State<LedgerScreen> {
           onPressed: () => setState(() => _showSearch = !_showSearch),
           icon: const Icon(Icons.search),
         ),
+        if (widget.onOpenExportImport != null)
+          IconButton(
+            tooltip: '내보내기/가져오기',
+            onPressed: widget.onOpenExportImport,
+            icon: const Icon(Icons.import_export),
+          ),
         if (isMobile)
           IconButton(
             tooltip: '명세서 CSV 업로드',

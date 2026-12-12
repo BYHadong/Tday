@@ -73,4 +73,71 @@ void main() {
     expect(reverted, isTrue);
     expect(store.activities.length, initialCount);
   });
+
+  test('PaymentLog effectiveAmount handles partial refund and dutch pay', () {
+    final p = PaymentLog(
+      id: 'p_dutch',
+      timestampUtc: fixedNow,
+      amount: 30000,
+      originalTotalAmount: 30000,
+      myShareAmount: 15000,
+      refundedAmount: 3000,
+      merchant: '더치페이',
+      categoryId: 'cat_food',
+    );
+    expect(p.effectiveAmount, 12000);
+
+    final overRefunded = p.copyWith(refundedAmount: 50000);
+    expect(overRefunded.effectiveAmount, 0);
+  });
+
+  test('TdayStore toJson/loadFromJson round-trips and wipeAllData clears', () {
+    final store = TdayStore(clock: () => fixedNow, seed: true);
+    final json = store.toJson();
+
+    final restored = TdayStore(clock: () => fixedNow, seed: false);
+    restored.loadFromJson(json);
+    expect(restored.activities.length, store.activities.length);
+    expect(restored.payments.length, store.payments.length);
+
+    restored.wipeAllData();
+    expect(restored.activities, isEmpty);
+    expect(restored.payments, isEmpty);
+    expect(restored.appSettings.isVaultInitialized, isTrue);
+    expect(restored.appSettings.hasCompletedOnboarding, isTrue);
+  });
+
+  test(
+    'applyRoutineTemplate inserts all blocks and habitStreakDays tracks',
+    () {
+      final store = TdayStore(clock: () => fixedNow, seed: true);
+      final before = store.activities.length;
+      final created = store.applyRoutineTemplate(
+        'rt_weekend',
+        fixedNow.toLocal(),
+      );
+      expect(created.length, 2);
+      expect(store.activities.length, before + 2);
+
+      store.toggleHabitForDate('todo_1', fixedNow.toLocal());
+      expect(store.isHabitCompletedOn('todo_1', fixedNow.toLocal()), isTrue);
+      expect(
+        store.habitStreakDays('todo_1', asOfLocal: fixedNow.toLocal()),
+        greaterThanOrEqualTo(1),
+      );
+    },
+  );
+
+  test('QuickNote converts to PaymentLog and answerNaturalQuery finds it', () {
+    final store = TdayStore(clock: () => fixedNow, seed: false);
+    store.addQuickNote('성수 베이글', amount: 6500, mood: '😊');
+    expect(store.quickNotes.length, 1);
+
+    final pay = store.convertQuickNoteToPayment(store.quickNotes.first.id);
+    expect(pay, isNotNull);
+    expect(pay!.amount, 6500);
+
+    final answer = store.answerNaturalQuery('베이글');
+    expect(answer, contains('성수 베이글'));
+  });
 }

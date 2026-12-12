@@ -4,7 +4,8 @@ import '../../../core/domain/domain.dart';
 enum StatsPeriod {
   weekly('주간'),
   monthly('월간'),
-  yearly('연간');
+  yearly('연간'),
+  custom('직접 선택');
 
   const StatsPeriod(this.label);
   final String label;
@@ -55,11 +56,17 @@ class HeatmapCell {
 
 /// Pure-Dart aggregator for SCR-007 statistics.
 abstract final class StatsCalculator {
-  static DateTime _cutoff(DateTime nowLocal, StatsPeriod period) {
+  static DateTime _cutoff(
+    DateTime nowLocal,
+    StatsPeriod period, {
+    DateTime? customStart,
+  }) {
     return switch (period) {
       StatsPeriod.weekly => nowLocal.subtract(const Duration(days: 7)),
       StatsPeriod.monthly => nowLocal.subtract(const Duration(days: 30)),
       StatsPeriod.yearly => nowLocal.subtract(const Duration(days: 365)),
+      StatsPeriod.custom =>
+        customStart ?? nowLocal.subtract(const Duration(days: 7)),
     };
   }
 
@@ -69,19 +76,27 @@ abstract final class StatsCalculator {
     required Map<String, Category> categoriesById,
     required StatsPeriod period,
     required DateTime nowLocal,
+    StatsAxis axis = StatsAxis.cross,
+    DateTime? customStart,
+    DateTime? customEnd,
   }) {
-    final cutoff = _cutoff(nowLocal, period);
+    final cutoff = _cutoff(nowLocal, period, customStart: customStart);
+    final endCutoff = period == StatsPeriod.custom ? customEnd : null;
     final minutesByCat = <String, int>{};
     final amountByCat = <String, int>{};
 
     for (final act in activities) {
-      if (act.startUtc.toLocal().isBefore(cutoff)) continue;
+      final local = act.startUtc.toLocal();
+      if (local.isBefore(cutoff)) continue;
+      if (endCutoff != null && local.isAfter(endCutoff)) continue;
       minutesByCat[act.categoryId] =
           (minutesByCat[act.categoryId] ?? 0) + act.durationMinutes;
     }
 
     for (final pay in payments) {
-      if (pay.timestampUtc.toLocal().isBefore(cutoff)) continue;
+      final local = pay.timestampUtc.toLocal();
+      if (local.isBefore(cutoff)) continue;
+      if (endCutoff != null && local.isAfter(endCutoff)) continue;
       amountByCat[pay.categoryId] =
           (amountByCat[pay.categoryId] ?? 0) + pay.effectiveAmount;
     }
@@ -91,11 +106,23 @@ abstract final class StatsCalculator {
     for (final id in catIds) {
       final cat = categoriesById[id];
       if (cat == null) continue;
+      final minutes = minutesByCat[id] ?? 0;
+      final amount = amountByCat[id] ?? 0;
+      if (axis == StatsAxis.expense &&
+          cat.type == CategoryType.time &&
+          amount == 0) {
+        continue;
+      }
+      if (axis == StatsAxis.time &&
+          cat.type == CategoryType.expense &&
+          minutes == 0) {
+        continue;
+      }
       stats.add(
         CategoryStat(
           category: cat,
-          minutes: minutesByCat[id] ?? 0,
-          amountKrw: amountByCat[id] ?? 0,
+          minutes: minutes,
+          amountKrw: amount,
         ),
       );
     }

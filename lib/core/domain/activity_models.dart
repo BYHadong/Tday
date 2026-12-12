@@ -143,6 +143,21 @@ class LocationVisit {
   }
 }
 
+/// Single block inside a [RoutineTemplate].
+class RoutineTemplateBlock {
+  const RoutineTemplateBlock({
+    required this.title,
+    required this.categoryId,
+    required this.startMinuteOfDay,
+    required this.durationMinutes,
+  });
+
+  final String title;
+  final String categoryId;
+  final int startMinuteOfDay;
+  final int durationMinutes;
+}
+
 /// Reusable routine template for quick activity creation.
 class RoutineTemplate {
   const RoutineTemplate({
@@ -152,6 +167,7 @@ class RoutineTemplate {
     required this.defaultDurationMinutes,
     this.preferredStartMinuteOfDay = 540,
     this.weekdays = const [1, 2, 3, 4, 5],
+    this.blocks = const [],
     this.isActive = true,
   });
 
@@ -161,6 +177,7 @@ class RoutineTemplate {
   final int defaultDurationMinutes;
   final int preferredStartMinuteOfDay;
   final List<int> weekdays;
+  final List<RoutineTemplateBlock> blocks;
   final bool isActive;
 }
 
@@ -171,6 +188,10 @@ class QuickNote {
     required this.content,
     required this.createdAtUtc,
     this.activityBlockId,
+    this.amount,
+    this.mood,
+    this.receiptPath,
+    this.isProcessed = false,
     this.sourceVersion = SourceVersion.manual,
     this.isDeleted = false,
   });
@@ -179,8 +200,38 @@ class QuickNote {
   final String content;
   final DateTime createdAtUtc;
   final String? activityBlockId;
+  final int? amount;
+  final String? mood;
+  final String? receiptPath;
+  final bool isProcessed;
   final SourceVersion sourceVersion;
   final bool isDeleted;
+
+  QuickNote copyWith({
+    String? id,
+    String? content,
+    DateTime? createdAtUtc,
+    String? activityBlockId,
+    int? amount,
+    String? mood,
+    String? receiptPath,
+    bool? isProcessed,
+    SourceVersion? sourceVersion,
+    bool? isDeleted,
+  }) {
+    return QuickNote(
+      id: id ?? this.id,
+      content: content ?? this.content,
+      createdAtUtc: createdAtUtc ?? this.createdAtUtc,
+      activityBlockId: activityBlockId ?? this.activityBlockId,
+      amount: amount ?? this.amount,
+      mood: mood ?? this.mood,
+      receiptPath: receiptPath ?? this.receiptPath,
+      isProcessed: isProcessed ?? this.isProcessed,
+      sourceVersion: sourceVersion ?? this.sourceVersion,
+      isDeleted: isDeleted ?? this.isDeleted,
+    );
+  }
 }
 
 /// Upcoming reservation extracted from notifications or entered manually.

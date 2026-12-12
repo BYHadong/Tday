@@ -38,8 +38,12 @@ void main() {
     expect(find.text('"성수동 카페" 검색 결과'), findsOneWidget);
     final citationFinder = find.byIcon(Icons.link);
     if (citationFinder.evaluate().isNotEmpty) {
-      await tester.ensureVisible(citationFinder.first);
-      await tester.tap(citationFinder.first);
+      final chip = find.ancestor(
+        of: citationFinder.first,
+        matching: find.byType(ActionChip),
+      );
+      await tester.ensureVisible(chip);
+      await tester.tap(chip, warnIfMissed: false);
       expect(tapped, isNotNull);
     }
   });

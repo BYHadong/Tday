@@ -30,7 +30,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   late DateTime _focusedMonth;
   late DateTime _selectedDate;
   bool _isWeekly = false;
-  CalendarDetailTab _selectedTab = CalendarDetailTab.schedule;
+  CalendarDetailTab _selectedTab = CalendarDetailTab.todo;
   final Map<String, bool> _reminderEnabled = {};
   late List<Reservation> _reservations;
 
@@ -80,28 +80,105 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   void _convertToActivity(TodoSchedule item) {
-    final start = DateTime(
-      _selectedDate.year,
-      _selectedDate.month,
-      _selectedDate.day,
-      10,
-      0,
-    ).toUtc();
-    widget.store.upsertActivity(
-      ActivityBlock(
-        id: 'act_from_${item.id}',
-        title: item.title,
-        categoryId: item.categoryId ?? 'cat_routine',
-        startUtc: start,
-        endUtc: start.add(const Duration(minutes: 30)),
-        updatedAtUtc: start,
-        sourceVersion: SourceVersion.manual,
-      ),
-    );
+    final block = widget.store.convertTodoToActivity(item.id);
+    if (block == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${item.title} 일과로 전환했습니다.')),
     );
     widget.onOpenTimeline?.call();
+  }
+
+  Future<void> _openTodoDialog([TodoSchedule? existing]) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final unitCtrl = TextEditingController(text: existing?.targetUnit ?? '');
+    var type = existing?.type ??
+        switch (_selectedTab) {
+          CalendarDetailTab.todo => TodoType.todo,
+          CalendarDetailTab.schedule => TodoType.schedule,
+          CalendarDetailTab.habit => TodoType.habit,
+        };
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text(existing == null ? '새 항목 추가' : '항목 수정'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SegmentedButton<TodoType>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: TodoType.todo, label: Text('할일')),
+                  ButtonSegment(value: TodoType.schedule, label: Text('예정')),
+                  ButtonSegment(value: TodoType.habit, label: Text('습관')),
+                ],
+                selected: {type},
+                onSelectionChanged: (v) => setDlgState(() => type = v.first),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(labelText: '제목'),
+              ),
+              if (type == TodoType.habit) ...[
+                const SizedBox(height: TdaySpace.s8),
+                TextField(
+                  controller: unitCtrl,
+                  decoration: const InputDecoration(labelText: '목표 단위 (예: 2L, 30분)'),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            if (existing != null)
+              TextButton(
+                onPressed: () {
+                  widget.store.deleteTodo(existing.id);
+                  Navigator.of(ctx).pop();
+                },
+                child: Text(
+                  '삭제',
+                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                ),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final title = titleCtrl.text.trim();
+                if (title.isEmpty) return;
+                final due = DateTime(
+                  _selectedDate.year,
+                  _selectedDate.month,
+                  _selectedDate.day,
+                  10,
+                  0,
+                ).toUtc();
+                widget.store.upsertTodo(
+                  TodoSchedule(
+                    id: existing?.id ??
+                        'todo_${DateTime.now().microsecondsSinceEpoch}',
+                    title: title,
+                    type: type,
+                    dueAtUtc: due,
+                    isCompleted: existing?.isCompleted ?? false,
+                    targetUnit: unitCtrl.text.trim().isEmpty
+                        ? null
+                        : unitCtrl.text.trim(),
+                  ),
+                );
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('저장'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+    unitCtrl.dispose();
   }
 
   @override
@@ -164,11 +241,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
       },
       onApproveReservation: _approveReservation,
       onConvertToActivity: _convertToActivity,
+      onAddItem: () => _openTodoDialog(),
+      onEditItem: _openTodoDialog,
     );
 
     if (isDesktop) {
       return Padding(
-        padding: const EdgeInsets.all(TdaySpace.s24),
+        padding: const EdgeInsets.fromLTRB(
+          TdaySpace.s24,
+          TdaySpace.s24,
+          TdaySpace.s24,
+          96,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -181,7 +265,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }
 
     return ListView(
-      padding: const EdgeInsets.all(TdaySpace.s16),
+      padding: const EdgeInsets.fromLTRB(
+        TdaySpace.s16,
+        TdaySpace.s16,
+        TdaySpace.s16,
+        96,
+      ),
       children: [
         calendarPane,
         const SizedBox(height: TdaySpace.s16),

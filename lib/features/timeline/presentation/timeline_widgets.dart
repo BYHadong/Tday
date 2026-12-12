@@ -15,6 +15,7 @@ class TimelineBlockCard extends StatelessWidget {
     required this.payments,
     required this.onTap,
     required this.onAcceptPayment,
+    this.onAdjustEndMinutes,
   });
 
   final ActivityBlock block;
@@ -23,6 +24,7 @@ class TimelineBlockCard extends StatelessWidget {
   final List<PaymentLog> payments;
   final VoidCallback onTap;
   final ValueChanged<PaymentLog> onAcceptPayment;
+  final ValueChanged<int>? onAdjustEndMinutes;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +47,10 @@ class TimelineBlockCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: TdaySpace.s8,
+                    runSpacing: TdaySpace.s4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         '${_hhmm(block.startUtc.toLocal())}~${_hhmm(block.endUtc.toLocal())}',
@@ -53,22 +58,35 @@ class TimelineBlockCard extends StatelessWidget {
                           color: cs.primary,
                         ),
                       ),
-                      const SizedBox(width: TdaySpace.s8),
                       Text(
                         formatDurationMinutes(dayMinutes),
                         style: tt.labelSmall?.tabular.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
                       ),
-                      const Spacer(),
+                      if (onAdjustEndMinutes != null) ...[
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                          tooltip: '-15분',
+                          onPressed: () => onAdjustEndMinutes!(-15),
+                          icon: const Icon(Icons.remove_circle_outline, size: 16),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                          tooltip: '+15분',
+                          onPressed: () => onAdjustEndMinutes!(15),
+                          icon: const Icon(Icons.add_circle_outline, size: 16),
+                        ),
+                      ],
                       if (block.crossesMidnight)
-                        Padding(
-                          padding: const EdgeInsets.only(right: TdaySpace.s4),
-                          child: _StatusPill(
-                            label: '자정연결',
-                            bg: cs.tertiaryContainer,
-                            fg: cs.onTertiaryContainer,
-                          ),
+                        _StatusPill(
+                          label: '자정연결',
+                          bg: cs.tertiaryContainer,
+                          fg: cs.onTertiaryContainer,
                         ),
                       _SourceBadge(sourceVersion: block.sourceVersion),
                     ],
@@ -231,7 +249,7 @@ class NotificationLinkTray extends StatelessWidget {
                 leading: const Icon(Icons.drag_indicator),
                 title: Text(payment.merchant),
                 subtitle: Text(
-                  formatKrw(payment.amount),
+                  '${_hhmm(payment.timestampUtc.toLocal())} · ${formatKrw(payment.amount)}',
                   style: tt.bodySmall?.tabular,
                 ),
                 trailing: FilledButton.tonal(
@@ -243,39 +261,107 @@ class NotificationLinkTray extends StatelessWidget {
       ],
     );
   }
+  String _hhmm(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 }
 
-/// Dialog for applying or saving routine templates.
-class RoutineTemplateDialog extends StatelessWidget {
+/// Dialog for listing, creating, deleting, and applying routine templates.
+class RoutineTemplateDialog extends StatefulWidget {
   const RoutineTemplateDialog({
     super.key,
+    required this.templates,
+    required this.defaultCategoryId,
     required this.onApplyTemplate,
+    required this.onCreateTemplate,
+    required this.onDeleteTemplate,
   });
 
-  final ValueChanged<String> onApplyTemplate;
+  final List<RoutineTemplate> templates;
+  final String defaultCategoryId;
+  final ValueChanged<RoutineTemplate> onApplyTemplate;
+  final ValueChanged<RoutineTemplate> onCreateTemplate;
+  final ValueChanged<String> onDeleteTemplate;
 
-  static const _templates = [
-    ('평일 집중 루틴', '09:00~12:00 오전 집중 업무 / 12:00~13:00 점심'),
-    ('주말 휴식 루틴', '10:00~11:30 브런치 / 14:00~16:00 산책'),
-  ];
+  @override
+  State<RoutineTemplateDialog> createState() => _RoutineTemplateDialogState();
+}
+
+class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
+  final _nameController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('루틴 템플릿'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (name, desc) in _templates)
-            ListTile(
-              title: Text(name),
-              subtitle: Text(desc),
-              onTap: () {
-                onApplyTemplate(name);
-                Navigator.of(context).pop();
-              },
-            ),
-        ],
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final tpl in widget.templates)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(tpl.title),
+                  subtitle: Text(
+                    tpl.blocks.isEmpty
+                        ? '${tpl.defaultDurationMinutes}분'
+                        : '${tpl.blocks.length}개 블록',
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    tooltip: '템플릿 삭제',
+                    onPressed: () {
+                      widget.onDeleteTemplate(tpl.id);
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                  onTap: () {
+                    widget.onApplyTemplate(tpl);
+                    Navigator.of(context).pop();
+                  },
+                ),
+              const Divider(),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _nameController,
+                      decoration: const InputDecoration(
+                        hintText: '새 템플릿 이름',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: TdaySpace.s8),
+                  FilledButton.tonal(
+                    onPressed: () {
+                      final title = _nameController.text.trim();
+                      if (title.isEmpty) return;
+                      widget.onCreateTemplate(
+                        RoutineTemplate(
+                          id: 'tpl_${DateTime.now().millisecondsSinceEpoch}',
+                          title: title,
+                          categoryId: widget.defaultCategoryId,
+                          preferredStartMinuteOfDay: 9 * 60,
+                          defaultDurationMinutes: 60,
+                        ),
+                      );
+                      Navigator.of(context).pop();
+                    },
+                    child: const Text('추가'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
       actions: [
         TextButton(

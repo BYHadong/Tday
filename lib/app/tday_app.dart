@@ -14,10 +14,11 @@ import '../features/settings/presentation/llm_settings_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/timeline/presentation/timeline_screen.dart';
 import '../theme/tday_theme.dart';
+import 'tday_lock_screen.dart';
 import 'tday_router.dart';
 import 'tday_shell.dart';
 
-/// Root Tday application widget with adaptive shell and hash-route support.
+/// Root Tday application widget with adaptive shell, lock gate, and history stack.
 class TdayApp extends StatefulWidget {
   const TdayApp({super.key, this.store, this.initialRoute});
 
@@ -28,38 +29,99 @@ class TdayApp extends StatefulWidget {
   State<TdayApp> createState() => _TdayAppState();
 }
 
-class _TdayAppState extends State<TdayApp> {
+class _TdayAppState extends State<TdayApp> with WidgetsBindingObserver {
   late final TdayStore _store;
   late String _currentPath;
+  final List<String> _history = [];
+  bool _isLocked = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _store = widget.store ?? TdayStore();
     final fragment = widget.initialRoute ?? Uri.base.fragment;
-    final parsed = TdayRoute.parse(fragment);
-    _currentPath = parsed.path;
-    _store.setUiStateMode(parsed.stateMode);
+    if (fragment.isEmpty && !_store.appSettings.hasCompletedOnboarding) {
+      _currentPath = TdayRoute.onboarding;
+    } else {
+      final parsed = TdayRoute.parse(fragment);
+      _currentPath = parsed.path;
+      _store.setUiStateMode(parsed.stateMode);
+    }
+    _isLocked =
+        _store.appSettings.isAppLockEnabled &&
+        (_store.appSettings.pinCodeHash?.isNotEmpty ?? false);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _store.appSettings.isAppLockEnabled &&
+        (_store.appSettings.pinCodeHash?.isNotEmpty ?? false)) {
+      setState(() => _isLocked = true);
+    }
   }
 
   void _navigate(String path) {
     final parsed = TdayRoute.parse(path);
+    if (parsed.path == _currentPath && parsed.stateMode == _store.uiStateMode) {
+      return;
+    }
     setState(() {
+      _history.add(_currentPath);
       _currentPath = parsed.path;
     });
     _store.setUiStateMode(parsed.stateMode);
+  }
+
+  void _handlePop() {
+    if (_history.isNotEmpty) {
+      setState(() => _currentPath = _history.removeLast());
+    } else if (_currentPath != TdayRoute.home) {
+      setState(() => _currentPath = TdayRoute.home);
+    }
   }
 
   Widget _buildScreen(String path) {
     return switch (path) {
       TdayRoute.onboarding => const OnboardingScreen(),
       TdayRoute.pairing => const PairingScreen(),
-      TdayRoute.home => HomeScreen(store: _store),
+      TdayRoute.home => HomeScreen(
+        store: _store,
+        onOpenStats: () => _navigate(TdayRoute.stats),
+        onOpenPairing: () => _navigate(TdayRoute.pairing),
+        onOpenTimeline: (_) => _navigate(TdayRoute.timeline),
+        onOpenCalendar: () => _navigate(TdayRoute.calendar),
+        onOpenSearch: () => _navigate(TdayRoute.search),
+      ),
       TdayRoute.timeline => TimelineScreen(store: _store),
-      TdayRoute.ledger => LedgerScreen(store: _store),
+      TdayRoute.ledger => LedgerScreen(
+        store: _store,
+        onOpenStats: () => _navigate(TdayRoute.stats),
+        onOpenExportImport: () => _navigate(TdayRoute.exportImport),
+      ),
       TdayRoute.calendar => CalendarScreen(store: _store),
-      TdayRoute.stats => StatsScreen(store: _store),
-      TdayRoute.search => AiSearchScreen(store: _store),
+      TdayRoute.stats => StatsScreen(
+        store: _store,
+        onSwitchToLedger: () => _navigate(TdayRoute.ledger),
+        onOpenExport: () => _navigate(TdayRoute.exportImport),
+      ),
+      TdayRoute.search => AiSearchScreen(
+        store: _store,
+        onOpenSource: (type, id, date) {
+          if (type == 'payment') {
+            _navigate(TdayRoute.ledger);
+          } else {
+            _navigate(TdayRoute.timeline);
+          }
+        },
+      ),
       TdayRoute.exportImport => ExportImportScreen(store: _store),
       TdayRoute.settings => SettingsScreen(store: _store),
       TdayRoute.categories => CategoriesScreen(store: _store),
@@ -73,18 +135,30 @@ class _TdayAppState extends State<TdayApp> {
     return ListenableBuilder(
       listenable: _store,
       builder: (context, _) {
+        final canExit = _history.isEmpty && _currentPath == TdayRoute.home;
         return MaterialApp(
           title: 'Tday',
           debugShowCheckedModeBanner: false,
           theme: TdayTheme.light,
           darkTheme: TdayTheme.dark,
           themeMode: _store.themeMode,
-          home: TdayShell(
-            currentPath: _currentPath,
-            store: _store,
-            onNavigate: _navigate,
-            body: _buildScreen(_currentPath),
-          ),
+          home: _isLocked
+              ? TdayLockScreen(
+                  expectedHash: _store.appSettings.pinCodeHash ?? '',
+                  onUnlocked: () => setState(() => _isLocked = false),
+                )
+              : PopScope(
+                  canPop: canExit,
+                  onPopInvokedWithResult: (didPop, _) {
+                    if (!didPop) _handlePop();
+                  },
+                  child: TdayShell(
+                    currentPath: _currentPath,
+                    store: _store,
+                    onNavigate: _navigate,
+                    body: _buildScreen(_currentPath),
+                  ),
+                ),
         );
       },
     );

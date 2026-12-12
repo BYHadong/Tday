@@ -10,6 +10,7 @@ class TodoSchedule {
     this.isCompleted = false,
     this.categoryId,
     this.repeatRule = '',
+    this.targetUnit,
     this.isDeleted = false,
   });
 
@@ -20,6 +21,7 @@ class TodoSchedule {
   final bool isCompleted;
   final String? categoryId;
   final String repeatRule;
+  final String? targetUnit;
   final bool isDeleted;
 
   TodoSchedule copyWith({
@@ -30,6 +32,7 @@ class TodoSchedule {
     bool? isCompleted,
     String? categoryId,
     String? repeatRule,
+    String? targetUnit,
     bool? isDeleted,
   }) {
     return TodoSchedule(
@@ -40,6 +43,7 @@ class TodoSchedule {
       isCompleted: isCompleted ?? this.isCompleted,
       categoryId: categoryId ?? this.categoryId,
       repeatRule: repeatRule ?? this.repeatRule,
+      targetUnit: targetUnit ?? this.targetUnit,
       isDeleted: isDeleted ?? this.isDeleted,
     );
   }

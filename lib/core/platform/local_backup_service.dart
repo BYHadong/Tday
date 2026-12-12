@@ -1,8 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'local_backup_service_web.dart'
-    if (dart.library.io) 'local_backup_service_io.dart'
-    as impl;
+    if (dart.library.io) 'local_backup_service_io.dart' as impl;
+import 'tday_crypto.dart';
 
 /// Metadata for a single local backup snapshot file.
 class BackupSnapshotMeta {
@@ -46,31 +47,119 @@ class LocalBackupException implements Exception {
   String toString() => 'LocalBackupException: $message';
 }
 
-/// Local encrypted/structured snapshot backup & 3-step restore service.
+/// Local AES-256-GCM encrypted snapshot backup & 3-step restore service.
 abstract interface class LocalBackupService {
-  /// Exports a snapshot to [backupDirPath] and prunes older snapshots beyond
-  /// [retainCount].
+  /// Returns the platform-appropriate default backup directory.
+  Future<String> defaultBackupDirectory();
+
+  /// Exports an AES-256-GCM encrypted `.tdayenc` snapshot to [backupDirPath]
+  /// and prunes older snapshots beyond [retainCount].
   Future<BackupSnapshotMeta> exportSnapshot({
     required String backupDirPath,
     required Map<String, Object?> data,
+    String passphrase = 'tday-local-backup-key',
     int retainCount = 7,
-    bool encryptedEnvelope = true,
   });
 
-  /// Step 1: Lists available snapshots in [backupDirPath], newest first.
-  Future<List<BackupSnapshotMeta>> listSnapshots(String backupDirPath);
+  /// Step 1: Lists available `.tdayenc` snapshots in [backupDirPath], newest first.
+  Future<List<BackupSnapshotMeta>> listSnapshots(
+    String backupDirPath, {
+    String passphrase = 'tday-local-backup-key',
+  });
 
-  /// Step 2: Reads and validates a snapshot for user preview before restore.
-  Future<BackupRestorePreview> previewSnapshot(String snapshotPath);
+  /// Step 2: Decrypts and validates a `.tdayenc` snapshot for user preview.
+  Future<BackupRestorePreview> previewSnapshot(
+    String snapshotPath, {
+    String passphrase = 'tday-local-backup-key',
+  });
 
-  /// Step 3: Applies/returns the validated snapshot payload for DB restore.
-  Future<Map<String, Object?>> restoreSnapshot(String snapshotPath);
+  /// Step 3: Decrypts and returns the validated snapshot payload for DB restore.
+  Future<Map<String, Object?>> restoreSnapshot(
+    String snapshotPath, {
+    String passphrase = 'tday-local-backup-key',
+  });
+
+  /// Decrypts raw `.tdayenc` bytes (e.g. from file picker or web upload).
+  Future<BackupRestorePreview> importSnapshotBytes(
+    Uint8List bytes, {
+    String snapshotId = 'imported_snapshot',
+    String passphrase = 'tday-local-backup-key',
+  });
 
   /// Builds a serialized JSON string suitable for Web download export.
   String buildWebDownloadPayload({
     required Map<String, Object?> data,
     DateTime Function()? nowUtc,
   });
+}
+
+/// Shared pure-Dart helper for serializing & encrypting a `.tdayenc` snapshot.
+Uint8List encodeEncryptedBackupBytes({
+  required Map<String, Object?> data,
+  required String passphrase,
+  DateTime Function()? nowUtc,
+}) {
+  final jsonStr = encodeBackupEnvelope(
+    data: data,
+    encryptedEnvelope: true,
+    nowUtc: nowUtc,
+  );
+  return TdayCrypto.encryptBytes(
+    plaintext: Uint8List.fromList(utf8.encode(jsonStr)),
+    passphrase: passphrase,
+  );
+}
+
+/// Shared pure-Dart helper for decrypting & parsing a `.tdayenc` snapshot.
+BackupRestorePreview decodeEncryptedBackupBytes({
+  required Uint8List bytes,
+  required String snapshotId,
+  required String passphrase,
+}) {
+  final Uint8List plainBytes;
+  try {
+    plainBytes = TdayCrypto.decryptBytes(
+      ciphertext: bytes,
+      passphrase: passphrase,
+    );
+  } on FormatException catch (e) {
+    throw LocalBackupException('Failed to decrypt backup: ${e.message}');
+  }
+
+  final decoded = jsonDecode(utf8.decode(plainBytes));
+  if (decoded is! Map<String, Object?>) {
+    throw const LocalBackupException('Invalid backup snapshot format');
+  }
+  final payload = decoded['payload'];
+  if (payload is! Map<String, Object?>) {
+    throw const LocalBackupException('Missing backup payload');
+  }
+  final createdAtRaw = decoded['createdAtUtc'];
+  final createdAt =
+      createdAtRaw is String ? DateTime.tryParse(createdAtRaw)?.toUtc() : null;
+  final schemaVersion = decoded['schemaVersion'];
+  final recordCount = decoded['recordCount'];
+
+  return BackupRestorePreview(
+    snapshotId: snapshotId,
+    createdAtUtc:
+        createdAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    recordCount: recordCount is int ? recordCount : _countRecords(payload),
+    schemaVersion: schemaVersion is int ? schemaVersion : 1,
+    payload: payload,
+  );
+}
+
+int _countRecords(Map<String, Object?> payload) {
+  var total = 0;
+  for (final value in payload.values) {
+    if (value is List) {
+      total += value.length;
+    } else {
+      total += 1;
+    }
+  }
+  return total;
 }
 
 /// Shared pure-Dart helper for serializing a structured backup envelope.
@@ -81,7 +170,7 @@ String encodeBackupEnvelope({
 }) {
   final clock = nowUtc ?? () => DateTime.now().toUtc();
   final timestamp = clock().toUtc();
-  final recordCount = data.length;
+  final recordCount = _countRecords(data);
   final envelope = <String, Object?>{
     'schemaVersion': 1,
     'createdAtUtc': timestamp.toIso8601String(),
@@ -92,5 +181,7 @@ String encodeBackupEnvelope({
   return jsonEncode(envelope);
 }
 
-LocalBackupService createLocalBackupService({DateTime Function()? nowUtc}) =>
+LocalBackupService createLocalBackupService({
+  DateTime Function()? nowUtc,
+}) =>
     impl.createLocalBackupServiceImpl(nowUtc: nowUtc);

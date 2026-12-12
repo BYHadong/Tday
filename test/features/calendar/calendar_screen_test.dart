@@ -29,6 +29,9 @@ void main() {
     expect(find.text('할일'), findsOneWidget);
     expect(find.text('예정'), findsOneWidget);
     expect(find.text('습관'), findsOneWidget);
+
+    await tester.tap(find.text('예정'));
+    await tester.pumpAndSettle();
     expect(find.text('AI 초안'), findsOneWidget);
 
     await tester.tap(find.text('습관'));

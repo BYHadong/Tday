@@ -24,7 +24,7 @@ void main() {
 
     await tester.pumpWidget(const TdayApp(initialRoute: '#/stats'));
     expect(find.byType(NavigationDrawer), findsOneWidget);
-    expect(find.text('100% 로컬 처리 · 연결됨'), findsOneWidget);
+    expect(find.text('대기 큐 2건'), findsOneWidget);
     expect(find.byType(StatsScreen), findsOneWidget);
   });
 

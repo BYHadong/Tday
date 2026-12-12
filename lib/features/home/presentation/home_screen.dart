@@ -17,6 +17,7 @@ class HomeScreen extends StatelessWidget {
     this.onOpenPairing,
     this.onOpenSearch,
     this.onOpenStats,
+    this.onOpenCalendar,
     this.onOpenSubscriptions,
   });
 
@@ -26,6 +27,7 @@ class HomeScreen extends StatelessWidget {
   final VoidCallback? onOpenPairing;
   final VoidCallback? onOpenSearch;
   final VoidCallback? onOpenStats;
+  final VoidCallback? onOpenCalendar;
   final VoidCallback? onOpenSubscriptions;
 
   @override
@@ -48,7 +50,8 @@ class HomeScreen extends StatelessWidget {
               children: [
                 _HomeHeader(
                   now: now,
-                  isConnected: store.pairedDevices.isNotEmpty,
+                  isConnected: store.appSettings.isLanConnected,
+                  pendingSyncCount: store.changeLogs.length,
                   onOpenSearch: onOpenSearch,
                   onOpenPairing: onOpenPairing,
                 ),
@@ -70,6 +73,7 @@ class HomeScreen extends StatelessWidget {
                             todayBlocks: todayBlocks,
                             onOpenTimeline: onOpenTimeline,
                             onOpenStats: onOpenStats,
+                            onOpenCalendar: onOpenCalendar,
                             onOpenSubscriptions: onOpenSubscriptions,
                           );
                         }
@@ -81,6 +85,7 @@ class HomeScreen extends StatelessWidget {
                           isMedium: isMedium,
                           onOpenTimeline: onOpenTimeline,
                           onOpenStats: onOpenStats,
+                          onOpenCalendar: onOpenCalendar,
                         );
                       },
                     ),
@@ -109,12 +114,14 @@ class _HomeHeader extends StatelessWidget {
   const _HomeHeader({
     required this.now,
     required this.isConnected,
+    required this.pendingSyncCount,
     this.onOpenSearch,
     this.onOpenPairing,
   });
 
   final DateTime now;
   final bool isConnected;
+  final int pendingSyncCount;
   final VoidCallback? onOpenSearch;
   final VoidCallback? onOpenPairing;
 
@@ -147,7 +154,12 @@ class _HomeHeader extends StatelessWidget {
           InkWell(
             onTap: onOpenPairing,
             borderRadius: BorderRadius.circular(TdayRadius.full),
-            child: TdaySyncStatusPill(isConnected: isConnected),
+            child: TdaySyncStatusPill(
+              isConnected: isConnected,
+              label: isConnected
+                  ? null
+                  : '오프라인 · 대기 큐 $pendingSyncCount건',
+            ),
           ),
         ],
       ),
@@ -164,6 +176,7 @@ class _CompactHomeBody extends StatelessWidget {
     required this.isMedium,
     this.onOpenTimeline,
     this.onOpenStats,
+    this.onOpenCalendar,
   });
 
   final TdayStore store;
@@ -173,11 +186,17 @@ class _CompactHomeBody extends StatelessWidget {
   final bool isMedium;
   final ValueChanged<String?>? onOpenTimeline;
   final VoidCallback? onOpenStats;
+  final VoidCallback? onOpenCalendar;
 
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.all(TdaySpace.s16),
+      padding: const EdgeInsets.fromLTRB(
+        TdaySpace.s16,
+        TdaySpace.s16,
+        TdaySpace.s16,
+        96,
+      ),
       children: [
         _SummaryRingsRow(store: store, now: now, onOpenStats: onOpenStats),
         const SizedBox(height: TdaySpace.s12),
@@ -185,6 +204,7 @@ class _CompactHomeBody extends StatelessWidget {
           summary: _briefingText(store, todayBlocks.length),
           onTap: () => onOpenTimeline?.call(null),
         ),
+        _QuickNoteInboxCard(store: store),
         const SizedBox(height: TdaySpace.s16),
         if (isMedium)
           Row(
@@ -198,7 +218,12 @@ class _CompactHomeBody extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: TdaySpace.s16),
-              Expanded(child: _UpcomingTodosCard(store: store)),
+              Expanded(
+                child: _UpcomingTodosCard(
+                  store: store,
+                  onOpenCalendar: onOpenCalendar,
+                ),
+              ),
             ],
           )
         else ...[
@@ -208,7 +233,7 @@ class _CompactHomeBody extends StatelessWidget {
             onOpenTimeline: onOpenTimeline,
           ),
           const SizedBox(height: TdaySpace.s16),
-          _UpcomingTodosCard(store: store),
+          _UpcomingTodosCard(store: store, onOpenCalendar: onOpenCalendar),
         ],
       ],
     );
@@ -223,6 +248,7 @@ class _DesktopHomeBody extends StatelessWidget {
     required this.todayBlocks,
     this.onOpenTimeline,
     this.onOpenStats,
+    this.onOpenCalendar,
     this.onOpenSubscriptions,
   });
 
@@ -232,6 +258,7 @@ class _DesktopHomeBody extends StatelessWidget {
   final List<ActivityBlock> todayBlocks;
   final ValueChanged<String?>? onOpenTimeline;
   final VoidCallback? onOpenStats;
+  final VoidCallback? onOpenCalendar;
   final VoidCallback? onOpenSubscriptions;
 
   @override
@@ -240,7 +267,12 @@ class _DesktopHomeBody extends StatelessWidget {
     const weeklyLabels = ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', '어제', '오늘'];
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(TdaySpace.s24),
+      padding: const EdgeInsets.fromLTRB(
+        TdaySpace.s24,
+        TdaySpace.s24,
+        TdaySpace.s24,
+        96,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -258,8 +290,12 @@ class _DesktopHomeBody extends StatelessWidget {
                   summary: _briefingText(store, todayBlocks.length),
                   onTap: () => onOpenTimeline?.call(null),
                 ),
+                _QuickNoteInboxCard(store: store),
                 const SizedBox(height: TdaySpace.s16),
-                _UpcomingTodosCard(store: store),
+                _UpcomingTodosCard(
+                  store: store,
+                  onOpenCalendar: onOpenCalendar,
+                ),
               ],
             ),
           ),
@@ -323,7 +359,7 @@ class _SummaryRingsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
-    final budget = store.budgetProgress('', monthKey);
+    final budget = store.monthlyTotalBudgetProgress(monthKey);
     final activeMinutes = _todayActiveMinutes(store, now);
     const goalMinutes = 8 * 60;
 
@@ -424,7 +460,28 @@ class _TodayTimelineCard extends StatelessWidget {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   onTap: () => onOpenTimeline?.call(block.id),
-                  title: Text(block.title),
+                  title: Row(
+                    children: [
+                      Expanded(child: Text(block.title)),
+                      if (block.crossesMidnight)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TdaySpace.s8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.tertiaryContainer,
+                            borderRadius: BorderRadius.circular(TdayRadius.full),
+                          ),
+                          child: Text(
+                            '자정 연결',
+                            style: tt.labelSmall?.copyWith(
+                              color: cs.onTertiaryContainer,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                   subtitle: Text(
                     '${_hhmm(block.startUtc.toLocal())}~${_hhmm(block.endUtc.toLocal())}',
                     style: tt.bodySmall?.tabular.copyWith(
@@ -466,16 +523,17 @@ class _BlockExpenseText extends StatelessWidget {
 }
 
 class _UpcomingTodosCard extends StatelessWidget {
-  const _UpcomingTodosCard({required this.store});
+  const _UpcomingTodosCard({required this.store, this.onOpenCalendar});
 
   final TdayStore store;
+  final VoidCallback? onOpenCalendar;
 
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final todos = store.todos;
-    final pendingCount = todos.where((t) => !t.isCompleted).length;
+    final pendingTodos = store.todos.where((t) => !t.isCompleted).toList();
+    final pendingCount = pendingTodos.length;
 
     return Card(
       child: Padding(
@@ -483,15 +541,26 @@ class _UpcomingTodosCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('다가오는 Todo ($pendingCount)', style: tt.titleMedium),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('다가오는 Todo ($pendingCount)', style: tt.titleMedium),
+                ),
+                if (onOpenCalendar != null)
+                  TextButton(
+                    onPressed: onOpenCalendar,
+                    child: const Text('전체'),
+                  ),
+              ],
+            ),
             const SizedBox(height: TdaySpace.s8),
-            if (todos.isEmpty || pendingCount == 0)
+            if (pendingCount == 0)
               Text(
                 '모든 할 일을 완료했습니다!',
                 style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               )
             else
-              for (final todo in todos.take(5))
+              for (final todo in pendingTodos.take(5))
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: todo.isCompleted,
@@ -516,4 +585,46 @@ class _UpcomingTodosCard extends StatelessWidget {
 String _briefingText(TdayStore store, int blockCount) {
   final pending = store.todos.where((t) => !t.isCompleted).length;
   return '오늘 일과 $blockCount건, 남은 할 일 $pending건이 있습니다.';
+}
+
+class _QuickNoteInboxCard extends StatelessWidget {
+  const _QuickNoteInboxCard({required this.store});
+
+  final TdayStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final notes = store.quickNotes.where((n) => !n.isProcessed).toList();
+    if (notes.isEmpty) return const SizedBox.shrink();
+    final tt = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: TdaySpace.s12),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(TdaySpace.s16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('빠른 메모 인박스 (${notes.length})', style: tt.titleSmall),
+              const SizedBox(height: TdaySpace.s8),
+              Wrap(
+                spacing: TdaySpace.s8,
+                runSpacing: TdaySpace.s8,
+                children: [
+                  for (final note in notes.take(4))
+                    InputChip(
+                      label: Text(note.content),
+                      onPressed: () => store.convertQuickNoteToActivity(note.id),
+                      deleteIcon: const Icon(Icons.payments_outlined, size: 16),
+                      deleteButtonTooltipMessage: '지출로 전환',
+                      onDeleted: () => store.convertQuickNoteToPayment(note.id),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -12,11 +12,14 @@ class AiSearchScreen extends StatefulWidget {
     super.key,
     required this.store,
     this.onCitationTap,
+    this.onOpenSource,
     this.engine = const HybridSearchEngine(),
   });
 
   final TdayStore store;
   final ValueChanged<RagChunk>? onCitationTap;
+  final void Function(String entityType, String entityId, DateTime date)?
+      onOpenSource;
   final HybridSearchEngine engine;
 
   @override
@@ -33,6 +36,7 @@ class _AiSearchScreenState extends State<AiSearchScreen> {
 
   final _controller = TextEditingController();
   List<SearchHit> _hits = const [];
+  String _answer = '';
   String _lastQuery = '';
   int _latencyMs = 0;
 
@@ -47,15 +51,18 @@ class _AiSearchScreenState extends State<AiSearchScreen> {
     if (trimmed.isEmpty) return;
     _controller.text = trimmed;
     final sw = Stopwatch()..start();
+    final corpus = widget.store.buildLiveSearchCorpus();
     final hits = widget.engine.search(
       query: trimmed,
-      chunks: widget.store.ragChunks,
+      chunks: corpus,
       limit: 6,
     );
+    final answer = widget.store.answerNaturalQuery(trimmed);
     sw.stop();
     setState(() {
       _lastQuery = trimmed;
       _hits = hits;
+      _answer = answer;
       _latencyMs = sw.elapsedMilliseconds == 0 ? 12 : sw.elapsedMilliseconds;
     });
   }
@@ -83,7 +90,12 @@ class _AiSearchScreenState extends State<AiSearchScreen> {
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: maxWidth),
                     child: ListView(
-                      padding: const EdgeInsets.all(TdaySpace.s16),
+                      padding: const EdgeInsets.fromLTRB(
+                        TdaySpace.s16,
+                        TdaySpace.s16,
+                        TdaySpace.s16,
+                        96,
+                      ),
                       children: [
                         _SearchInputBar(
                           controller: _controller,
@@ -105,13 +117,25 @@ class _AiSearchScreenState extends State<AiSearchScreen> {
                         if (_lastQuery.isNotEmpty)
                           _AnswerCard(
                             query: _lastQuery,
+                            answer: _answer,
                             hits: _hits,
                             latencyMs: _latencyMs,
-                            onCitationTap: widget.onCitationTap,
+                            onCitationTap: (chunk) {
+                              widget.onCitationTap?.call(chunk);
+                              final parsedDate =
+                                  DateTime.tryParse(chunk.dateKey) ??
+                                  DateTime.now();
+                              widget.onOpenSource?.call(
+                                chunk.sourceType,
+                                chunk.sourceId,
+                                parsedDate,
+                              );
+                            },
                           )
                         else
                           _EmptyPromptGuide(
-                            chunkCount: widget.store.ragChunks.length,
+                            chunkCount:
+                                widget.store.buildLiveSearchCorpus().length,
                           ),
                       ],
                     ),
@@ -165,12 +189,14 @@ class _SearchInputBar extends StatelessWidget {
 class _AnswerCard extends StatelessWidget {
   const _AnswerCard({
     required this.query,
+    required this.answer,
     required this.hits,
     required this.latencyMs,
     this.onCitationTap,
   });
 
   final String query;
+  final String answer;
   final List<SearchHit> hits;
   final int latencyMs;
   final ValueChanged<RagChunk>? onCitationTap;
@@ -203,12 +229,16 @@ class _AnswerCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: TdaySpace.s12),
-            if (hits.isEmpty)
+            if (answer.isNotEmpty) ...[
+              Text(answer, style: text.bodyLarge),
+              const SizedBox(height: TdaySpace.s12),
+            ],
+            if (hits.isEmpty && answer.isEmpty)
               Text(
                 '일치하는 로컬 기록을 찾지 못했습니다. 다른 키워드로 질의해 보세요.',
                 style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               )
-            else ...[
+            else if (hits.isNotEmpty) ...[
               Text(
                 '로컬 인덱스에서 ${hits.length}건의 근거를 찾았습니다:',
                 style: text.bodyMedium,

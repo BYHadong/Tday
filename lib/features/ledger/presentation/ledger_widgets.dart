@@ -281,6 +281,7 @@ class PaymentDataTable extends StatelessWidget {
     super.key,
     required this.payments,
     required this.categories,
+    required this.activities,
     required this.selectedIds,
     required this.onToggleSelect,
     required this.onTapPayment,
@@ -288,6 +289,7 @@ class PaymentDataTable extends StatelessWidget {
 
   final List<PaymentLog> payments;
   final List<Category> categories;
+  final List<ActivityBlock> activities;
   final Set<String> selectedIds;
   final ValueChanged<String> onToggleSelect;
   final ValueChanged<PaymentLog> onTapPayment;
@@ -313,6 +315,7 @@ class PaymentDataTable extends StatelessWidget {
                 DataColumn(label: Text('일시')),
                 DataColumn(label: Text('가맹점')),
                 DataColumn(label: Text('카테고리')),
+                DataColumn(label: Text('연결 일과')),
                 DataColumn(label: Text('상태')),
                 DataColumn(label: Text('금액'), numeric: true),
               ],
@@ -325,6 +328,13 @@ class PaymentDataTable extends StatelessWidget {
                         .map((c) => c.name)
                         .firstOrNull ??
                     '기타';
+                final linkedActivity = p.activityBlockId == null
+                    ? '-'
+                    : (activities
+                              .where((a) => a.id == p.activityBlockId)
+                              .map((a) => a.title)
+                              .firstOrNull ??
+                          '-');
                 final statusStr = p.isCancelled
                     ? '취소됨'
                     : p.isRefund
@@ -351,6 +361,10 @@ class PaymentDataTable extends StatelessWidget {
                     ),
                     DataCell(
                       Text(catName, softWrap: false),
+                      onTap: () => onTapPayment(p),
+                    ),
+                    DataCell(
+                      Text(linkedActivity, softWrap: false),
                       onTap: () => onTapPayment(p),
                     ),
                     DataCell(
@@ -382,10 +396,14 @@ class SubscriptionListView extends StatelessWidget {
     super.key,
     required this.subscriptions,
     required this.nowUtc,
+    this.onAddSubscription,
+    this.onTapSubscription,
   });
 
   final List<Subscription> subscriptions;
   final DateTime nowUtc;
+  final VoidCallback? onAddSubscription;
+  final ValueChanged<Subscription>? onTapSubscription;
 
   @override
   Widget build(BuildContext context) {
@@ -422,11 +440,12 @@ class SubscriptionListView extends StatelessWidget {
                     ],
                   ),
                 ),
-                Text(
-                  '활성 ${activeSubs.length}건',
-                  style: Theme.of(context).textTheme.titleSmall?.tabular
-                      .copyWith(color: scheme.onPrimaryContainer),
-                ),
+                if (onAddSubscription != null)
+                  FilledButton.tonalIcon(
+                    onPressed: onAddSubscription,
+                    icon: const Icon(Icons.add),
+                    label: const Text('구독 추가'),
+                  ),
               ],
             ),
           ),
@@ -443,7 +462,13 @@ class SubscriptionListView extends StatelessWidget {
               children: [
                 for (var i = 0; i < subscriptions.length; i++) ...[
                   if (i > 0) const Divider(height: 1),
-                  _SubscriptionTile(sub: subscriptions[i], nowUtc: nowUtc),
+                  _SubscriptionTile(
+                    sub: subscriptions[i],
+                    nowUtc: nowUtc,
+                    onTap: onTapSubscription == null
+                        ? null
+                        : () => onTapSubscription!(subscriptions[i]),
+                  ),
                 ],
               ],
             ),
@@ -454,10 +479,15 @@ class SubscriptionListView extends StatelessWidget {
 }
 
 class _SubscriptionTile extends StatelessWidget {
-  const _SubscriptionTile({required this.sub, required this.nowUtc});
+  const _SubscriptionTile({
+    required this.sub,
+    required this.nowUtc,
+    this.onTap,
+  });
 
   final Subscription sub;
   final DateTime nowUtc;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -465,6 +495,7 @@ class _SubscriptionTile extends StatelessWidget {
     final dDay = daysLeft <= 0 ? 'D-Day' : 'D-$daysLeft';
 
     return ListTile(
+      onTap: onTap,
       leading: CircleAvatar(
         child: Text(dDay, style: Theme.of(context).textTheme.labelSmall?.tabular),
       ),
@@ -487,16 +518,22 @@ class BudgetProgressListView extends StatelessWidget {
     super.key,
     required this.store,
     required this.monthKey,
+    this.onEditBudget,
   });
 
   final TdayStore store;
   final String monthKey;
+  final VoidCallback? onEditBudget;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final expenseCats = store.categories
         .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where((c) {
+          final p = store.budgetProgress(c.id, monthKey);
+          return p.limit > 0 || p.spent > 0;
+        })
         .toList();
 
     return Card(
@@ -505,7 +542,23 @@ class BudgetProgressListView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('카테고리별 예산', style: Theme.of(context).textTheme.titleMedium),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '카테고리별 예산',
+                    style: Theme.of(context).textTheme.titleMedium,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (onEditBudget != null)
+                  TextButton.icon(
+                    onPressed: onEditBudget,
+                    icon: const Icon(Icons.tune, size: 18),
+                    label: const Text('+ 예산 설정 / 수정'),
+                  ),
+              ],
+            ),
             const SizedBox(height: TdaySpace.s12),
             for (final cat in expenseCats) ...[
               _BudgetRow(

@@ -133,3 +133,71 @@ class LlmConfig {
     );
   }
 }
+
+/// Persisted application settings stored in the local vault.
+class AppSettings {
+  const AppSettings({
+    this.hasCompletedOnboarding = false,
+    this.languageCode = 'ko',
+    this.pinCodeHash,
+    this.isAppLockEnabled = false,
+    this.backupDirPath = '',
+    this.backupRetainCount = 7,
+    this.isLanConnected = false,
+    this.isVaultInitialized = false,
+  });
+
+  final bool hasCompletedOnboarding;
+  final String languageCode;
+  final String? pinCodeHash;
+  final bool isAppLockEnabled;
+  final String backupDirPath;
+  final int backupRetainCount;
+  final bool isLanConnected;
+  final bool isVaultInitialized;
+
+  AppSettings copyWith({
+    bool? hasCompletedOnboarding,
+    String? languageCode,
+    String? pinCodeHash,
+    bool? isAppLockEnabled,
+    String? backupDirPath,
+    int? backupRetainCount,
+    bool? isLanConnected,
+    bool? isVaultInitialized,
+  }) {
+    return AppSettings(
+      hasCompletedOnboarding:
+          hasCompletedOnboarding ?? this.hasCompletedOnboarding,
+      languageCode: languageCode ?? this.languageCode,
+      pinCodeHash: pinCodeHash ?? this.pinCodeHash,
+      isAppLockEnabled: isAppLockEnabled ?? this.isAppLockEnabled,
+      backupDirPath: backupDirPath ?? this.backupDirPath,
+      backupRetainCount: backupRetainCount ?? this.backupRetainCount,
+      isLanConnected: isLanConnected ?? this.isLanConnected,
+      isVaultInitialized: isVaultInitialized ?? this.isVaultInitialized,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'hasCompletedOnboarding': hasCompletedOnboarding,
+    'languageCode': languageCode,
+    'pinCodeHash': pinCodeHash,
+    'isAppLockEnabled': isAppLockEnabled,
+    'backupDirPath': backupDirPath,
+    'backupRetainCount': backupRetainCount,
+    'isLanConnected': isLanConnected,
+    'isVaultInitialized': isVaultInitialized,
+  };
+
+  factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
+    hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
+    languageCode: json['languageCode'] as String? ?? 'ko',
+    pinCodeHash: json['pinCodeHash'] as String?,
+    isAppLockEnabled: json['isAppLockEnabled'] as bool? ?? false,
+    backupDirPath: json['backupDirPath'] as String? ?? '',
+    backupRetainCount: json['backupRetainCount'] as int? ?? 7,
+    isLanConnected: json['isLanConnected'] as bool? ?? false,
+    isVaultInitialized: json['isVaultInitialized'] as bool? ?? false,
+  );
+}

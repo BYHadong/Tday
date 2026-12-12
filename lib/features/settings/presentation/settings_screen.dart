@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
@@ -10,65 +11,151 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     required this.store,
+    this.backupService,
     this.mode = UiStateMode.content,
     this.onOpenCategories,
     this.onOpenPairing,
     this.onOpenLlmSettings,
     this.onOpenExportImport,
+    this.onOpenOnboarding,
   });
 
   final TdayStore store;
+  final LocalBackupService? backupService;
   final UiStateMode mode;
   final VoidCallback? onOpenCategories;
   final VoidCallback? onOpenPairing;
   final VoidCallback? onOpenLlmSettings;
   final VoidCallback? onOpenExportImport;
+  final VoidCallback? onOpenOnboarding;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  String _language = '한국어';
-  bool _appLockEnabled = false;
-  String _backupFolder = r'D:\TdayBackups';
-  int _retentionCount = 7;
+  late final LocalBackupService _backup =
+      widget.backupService ?? createLocalBackupService();
+
+  @override
+  void initState() {
+    super.initState();
+    _initBackupDir();
+  }
+
+  Future<void> _initBackupDir() async {
+    if (widget.store.appSettings.backupDirPath.isNotEmpty) return;
+    final dir = await _backup.defaultBackupDirectory();
+    if (!mounted) return;
+    widget.store.updateAppSettings(
+      widget.store.appSettings.copyWith(backupDirPath: dir),
+    );
+  }
 
   void _showPinDialog() {
+    final pinCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? errorText;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('앱 잠금 PIN 설정'),
-        content: const TextField(
-          keyboardType: TextInputType.number,
-          maxLength: 4,
-          obscureText: true,
-          decoration: InputDecoration(
-            labelText: '4자리 PIN',
-            border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('앱 잠금 PIN 설정'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: pinCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: '4~6자리 PIN',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TextField(
+                controller: confirmCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: 'PIN 확인',
+                  errorText: errorText,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
+          actions: [
+            if (widget.store.appSettings.isAppLockEnabled)
+              TextButton(
+                onPressed: () {
+                  widget.store.updateAppSettings(
+                    widget.store.appSettings.copyWith(
+                      isAppLockEnabled: false,
+                      pinCodeHash: '',
+                    ),
+                  );
+                  Navigator.of(ctx).pop();
+                },
+                child: const Text('잠금 해제'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final p = pinCtrl.text.trim();
+                final c = confirmCtrl.text.trim();
+                if (p.length < 4 || p.length > 6) {
+                  setDialogState(() => errorText = '4~6자리 숫자를 입력하세요.');
+                  return;
+                }
+                if (p != c) {
+                  setDialogState(() => errorText = 'PIN이 일치하지 않습니다.');
+                  return;
+                }
+                widget.store.updateAppSettings(
+                  widget.store.appSettings.copyWith(
+                    isAppLockEnabled: true,
+                    pinCodeHash: p,
+                  ),
+                );
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('저장'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () {
-              setState(() => _appLockEnabled = true);
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('저장'),
-          ),
-        ],
       ),
+    );
+  }
+
+  Future<void> _exportBackup() async {
+    final dir = widget.store.appSettings.backupDirPath.isNotEmpty
+        ? widget.store.appSettings.backupDirPath
+        : await _backup.defaultBackupDirectory();
+    final meta = await _backup.exportSnapshot(
+      backupDirPath: dir,
+      data: widget.store.toJson(),
+      retainCount: widget.store.appSettings.backupRetainCount,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('암호화 백업 완료: ${meta.id}')),
     );
   }
 
   void _showRestoreModal() {
     showDialog<void>(
       context: context,
-      builder: (ctx) => const _BackupRestoreDialog(),
+      builder: (ctx) => _BackupRestoreDialog(
+        store: widget.store,
+        backupService: _backup,
+      ),
     );
   }
 
@@ -96,6 +183,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _showDeleteStep2() {
+    final scheme = Theme.of(context).colorScheme;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -107,7 +195,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: const Text('취소'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+            ),
+            onPressed: () {
+              widget.store.wipeAllData();
+              Navigator.of(ctx).pop();
+            },
             child: const Text('영구 삭제'),
           ),
         ],
@@ -132,14 +227,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   maxWidth: isWide ? 840 : double.infinity,
                 ),
                 child: ListView(
-                  padding: const EdgeInsets.all(TdaySpace.s16),
+                  padding: const EdgeInsets.fromLTRB(
+                    TdaySpace.s16,
+                    TdaySpace.s16,
+                    TdaySpace.s16,
+                    96,
+                  ),
                   children: [
                     _GeneralSection(
                       themeMode: widget.store.themeMode,
                       onThemeChanged: widget.store.setThemeMode,
-                      language: _language,
-                      onLanguageChanged: (v) => setState(() => _language = v),
-                      appLockEnabled: _appLockEnabled,
+                      language: widget.store.appSettings.languageCode == 'en'
+                          ? 'English'
+                          : '한국어',
+                      onLanguageChanged: (v) => widget.store.updateAppSettings(
+                        widget.store.appSettings.copyWith(
+                          languageCode: v == 'English' ? 'en' : 'ko',
+                        ),
+                      ),
+                      appLockEnabled: widget.store.appSettings.isAppLockEnabled,
                       onConfigurePin: _showPinDialog,
                     ),
                     const SizedBox(height: TdaySpace.s16),
@@ -148,14 +254,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onOpenPairing: widget.onOpenPairing,
                       onOpenLlmSettings: widget.onOpenLlmSettings,
                       onOpenExportImport: widget.onOpenExportImport,
+                      onOpenOnboarding: widget.onOpenOnboarding,
                     ),
                     const SizedBox(height: TdaySpace.s16),
                     _PrivacyBackupSection(
-                      backupFolder: _backupFolder,
-                      retentionCount: _retentionCount,
-                      onFolderChanged: (v) => setState(() => _backupFolder = v),
-                      onRetentionChanged: (v) =>
-                          setState(() => _retentionCount = v),
+                      backupFolder: widget.store.appSettings.backupDirPath,
+                      retentionCount: widget.store.appSettings.backupRetainCount,
+                      onExportBackup: _exportBackup,
+                      onRetentionChanged: (v) => widget.store.updateAppSettings(
+                        widget.store.appSettings.copyWith(backupRetainCount: v),
+                      ),
                       onOpenRestore: _showRestoreModal,
                       onDeleteAll: _showDeleteStep1,
                     ),
@@ -253,12 +361,14 @@ class _NavigationSection extends StatelessWidget {
     this.onOpenPairing,
     this.onOpenLlmSettings,
     this.onOpenExportImport,
+    this.onOpenOnboarding,
   });
 
   final VoidCallback? onOpenCategories;
   final VoidCallback? onOpenPairing;
   final VoidCallback? onOpenLlmSettings;
   final VoidCallback? onOpenExportImport;
+  final VoidCallback? onOpenOnboarding;
 
   @override
   Widget build(BuildContext context) {
@@ -267,28 +377,35 @@ class _NavigationSection extends StatelessWidget {
         children: [
           ListTile(
             leading: const Icon(Icons.category_outlined),
-            title: const Text('카테고리 관리 (SCR-011)'),
+            title: const Text('카테고리 관리'),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenCategories,
           ),
           ListTile(
             leading: const Icon(Icons.qr_code_2),
-            title: const Text('PC LAN 연동 (SCR-002)'),
+            title: const Text('PC LAN 연동'),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenPairing,
           ),
           ListTile(
             leading: const Icon(Icons.memory),
-            title: const Text('PC 로컬 LLM & BYOK (SCR-012)'),
+            title: const Text('PC 로컬 LLM & BYOK'),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenLlmSettings,
           ),
           ListTile(
             leading: const Icon(Icons.import_export),
-            title: const Text('리포트 Export / Import (SCR-009)'),
+            title: const Text('리포트 Export / Import'),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenExportImport,
           ),
+          if (onOpenOnboarding != null)
+            ListTile(
+              leading: const Icon(Icons.waving_hand_outlined),
+              title: const Text('온보딩 다시 보기'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onOpenOnboarding,
+            ),
         ],
       ),
     );
@@ -299,7 +416,7 @@ class _PrivacyBackupSection extends StatelessWidget {
   const _PrivacyBackupSection({
     required this.backupFolder,
     required this.retentionCount,
-    required this.onFolderChanged,
+    required this.onExportBackup,
     required this.onRetentionChanged,
     required this.onOpenRestore,
     required this.onDeleteAll,
@@ -307,7 +424,7 @@ class _PrivacyBackupSection extends StatelessWidget {
 
   final String backupFolder;
   final int retentionCount;
-  final ValueChanged<String> onFolderChanged;
+  final VoidCallback onExportBackup;
   final ValueChanged<int> onRetentionChanged;
   final VoidCallback onOpenRestore;
   final VoidCallback onDeleteAll;
@@ -367,7 +484,7 @@ class _PrivacyBackupSection extends StatelessWidget {
               runSpacing: TdaySpace.s8,
               children: [
                 OutlinedButton(
-                  onPressed: () => onFolderChanged(r'D:\TdayBackups\Daily'),
+                  onPressed: onExportBackup,
                   child: const Text('수동 백업 내보내기'),
                 ),
                 FilledButton.tonal(
@@ -393,7 +510,13 @@ class _PrivacyBackupSection extends StatelessWidget {
 }
 
 class _BackupRestoreDialog extends StatefulWidget {
-  const _BackupRestoreDialog();
+  const _BackupRestoreDialog({
+    required this.store,
+    required this.backupService,
+  });
+
+  final TdayStore store;
+  final LocalBackupService backupService;
 
   @override
   State<_BackupRestoreDialog> createState() => _BackupRestoreDialogState();
@@ -401,31 +524,78 @@ class _BackupRestoreDialog extends StatefulWidget {
 
 class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
   int _step = 0;
-  String _selectedSnapshot = '2026-12-11_daily.tdayenc';
+  List<BackupSnapshotMeta> _snapshots = const [];
+  String? _selectedPath;
+  BackupRestorePreview? _preview;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSnapshots();
+  }
+
+  Future<void> _loadSnapshots() async {
+    final dir = widget.store.appSettings.backupDirPath.isNotEmpty
+        ? widget.store.appSettings.backupDirPath
+        : await widget.backupService.defaultBackupDirectory();
+    final list = await widget.backupService.listSnapshots(dir);
+    if (!mounted) return;
+    setState(() {
+      _snapshots = list;
+      _selectedPath = list.isNotEmpty ? list.first.filePath : null;
+    });
+  }
+
+  Future<void> _nextStep() async {
+    if (_step == 0 && _selectedPath != null) {
+      final prev = await widget.backupService.previewSnapshot(_selectedPath!);
+      if (!mounted) return;
+      setState(() {
+        _preview = prev;
+        _step = 1;
+      });
+    } else if (_step == 1) {
+      setState(() => _step = 2);
+    } else if (_step == 2 && _selectedPath != null) {
+      final data = await widget.backupService.restoreSnapshot(_selectedPath!);
+      widget.store.loadFromJson(data);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _step += 1);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text('백업 복원 (${_step + 1}/3)'),
       content: switch (_step) {
-        0 => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('1단계: 스냅샷 선택'),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                _selectedSnapshot == '2026-12-11_daily.tdayenc'
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
+        0 => _snapshots.isEmpty
+            ? const Text('1단계: 저장된 .tdayenc 스냅샷이 없습니다.')
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: _snapshots
+                    .map(
+                      (s) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          _selectedPath == s.filePath
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off,
+                        ),
+                        title: Text(s.id),
+                        onTap: () => setState(() => _selectedPath = s.filePath),
+                      ),
+                    )
+                    .toList(),
               ),
-              title: const Text('2026-12-11_daily.tdayenc'),
-              onTap: () => setState(() => _selectedSnapshot = '2026-12-11_daily.tdayenc'),
-            ),
-          ],
-        ),
-        1 => Text('2단계: 미리보기\n선택된 스냅샷: $_selectedSnapshot\n활동 42건 · 결제 18건'),
-        _ => const Text('3단계: 적용\n선택한 스냅샷을 현재 로컬 DB에 병합 적용합니다.'),
+        1 => Text(
+            '2단계: 미리보기\n'
+            '스냅샷: ${_preview?.snapshotId ?? '-'} · '
+            '총 ${_preview?.recordCount ?? 0}건',
+          ),
+        _ => const Text('3단계: 적용\n선택한 스냅샷을 현재 로컬 DB에 복원합니다.'),
       },
       actions: [
         TextButton(
@@ -433,13 +603,7 @@ class _BackupRestoreDialogState extends State<_BackupRestoreDialog> {
           child: const Text('취소'),
         ),
         FilledButton(
-          onPressed: () {
-            if (_step < 2) {
-              setState(() => _step += 1);
-            } else {
-              Navigator.of(context).pop();
-            }
-          },
+          onPressed: _nextStep,
           child: Text(_step < 2 ? '다음' : '적용'),
         ),
       ],

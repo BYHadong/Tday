@@ -178,7 +178,12 @@ class _CalendarDayCell extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (hasRoutine)
-                  _Dot(color: isSelected ? scheme.onPrimary : scheme.tertiary),
+                  _Dot(
+                    color: isSelected
+                        ? scheme.onPrimary
+                        : (Theme.of(context).extension<TdayColors>()?.success ??
+                            scheme.tertiary),
+                  ),
                 if (hasRoutine && hasExpense) const SizedBox(width: 3),
                 if (hasExpense)
                   _Dot(color: isSelected ? scheme.onPrimary : scheme.primary),
@@ -212,9 +217,11 @@ class CalendarLegendRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final successColor =
+        Theme.of(context).extension<TdayColors>()?.success ?? scheme.tertiary;
     return Row(
       children: [
-        _Dot(color: scheme.tertiary),
+        _Dot(color: successColor),
         const SizedBox(width: TdaySpace.s4),
         Text('루틴 달성', style: Theme.of(context).textTheme.labelSmall),
         const SizedBox(width: TdaySpace.s16),
@@ -239,6 +246,8 @@ class CalendarDetailPanel extends StatelessWidget {
     required this.onToggleReminder,
     required this.onApproveReservation,
     required this.onConvertToActivity,
+    this.onAddItem,
+    this.onEditItem,
   });
 
   final TdayStore store;
@@ -250,20 +259,43 @@ class CalendarDetailPanel extends StatelessWidget {
   final void Function(String id, bool enabled) onToggleReminder;
   final ValueChanged<Reservation> onApproveReservation;
   final ValueChanged<TodoSchedule> onConvertToActivity;
+  final VoidCallback? onAddItem;
+  final ValueChanged<TodoSchedule>? onEditItem;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SegmentedButton<CalendarDetailTab>(
-          segments: const [
-            ButtonSegment(value: CalendarDetailTab.todo, label: Text('할일')),
-            ButtonSegment(value: CalendarDetailTab.schedule, label: Text('예정')),
-            ButtonSegment(value: CalendarDetailTab.habit, label: Text('습관')),
+        Row(
+          children: [
+            Expanded(
+              child: SegmentedButton<CalendarDetailTab>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: CalendarDetailTab.todo, label: Text('할일')),
+                  ButtonSegment(
+                    value: CalendarDetailTab.schedule,
+                    label: Text('예정'),
+                  ),
+                  ButtonSegment(
+                    value: CalendarDetailTab.habit,
+                    label: Text('습관'),
+                  ),
+                ],
+                selected: {selectedTab},
+                onSelectionChanged: (v) => onTabChanged(v.first),
+              ),
+            ),
+            if (onAddItem != null) ...[
+              const SizedBox(width: TdaySpace.s8),
+              IconButton.filledTonal(
+                tooltip: '항목 추가',
+                onPressed: onAddItem,
+                icon: const Icon(Icons.add),
+              ),
+            ],
           ],
-          selected: {selectedTab},
-          onSelectionChanged: (v) => onTabChanged(v.first),
         ),
         const SizedBox(height: TdaySpace.s12),
         if (selectedTab == CalendarDetailTab.todo)
@@ -271,6 +303,7 @@ class CalendarDetailPanel extends StatelessWidget {
             todos: store.todos.where((t) => t.type == TodoType.todo).toList(),
             onToggle: store.toggleTodo,
             onConvertToActivity: onConvertToActivity,
+            onEdit: onEditItem,
           )
         else if (selectedTab == CalendarDetailTab.schedule)
           _ScheduleTabList(
@@ -281,13 +314,15 @@ class CalendarDetailPanel extends StatelessWidget {
             reminderEnabled: reminderEnabled,
             onToggleReminder: onToggleReminder,
             onApproveReservation: onApproveReservation,
+            onEdit: onEditItem,
           )
         else
           _HabitTabList(
+            store: store,
+            selectedDate: selectedDate,
             habits: store.todos.where((t) => t.type == TodoType.habit).toList(),
-            habitLogs: store.habitLogs,
-            onToggle: store.toggleTodo,
             onConvertToActivity: onConvertToActivity,
+            onEdit: onEditItem,
           ),
       ],
     );
@@ -299,11 +334,13 @@ class _TodoTabList extends StatelessWidget {
     required this.todos,
     required this.onToggle,
     required this.onConvertToActivity,
+    this.onEdit,
   });
 
   final List<TodoSchedule> todos;
   final ValueChanged<String> onToggle;
   final ValueChanged<TodoSchedule> onConvertToActivity;
+  final ValueChanged<TodoSchedule>? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -323,7 +360,16 @@ class _TodoTabList extends StatelessWidget {
             CheckboxListTile(
               value: todos[i].isCompleted,
               onChanged: (_) => onToggle(todos[i].id),
-              title: Text(todos[i].title),
+              title: GestureDetector(
+                onTap: onEdit == null ? null : () => onEdit!(todos[i]),
+                child: Text(todos[i].title),
+              ),
+              subtitle: todos[i].dueAtUtc != null
+                  ? Text(
+                      _formatDue(todos[i].dueAtUtc!),
+                      style: Theme.of(context).textTheme.bodySmall?.tabular,
+                    )
+                  : null,
               secondary: todos[i].isCompleted
                   ? TextButton(
                       onPressed: () => onConvertToActivity(todos[i]),
@@ -336,6 +382,11 @@ class _TodoTabList extends StatelessWidget {
       ),
     );
   }
+
+  String _formatDue(DateTime utc) {
+    final l = utc.toLocal();
+    return '${l.month}.${l.day} ${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+  }
 }
 
 class _ScheduleTabList extends StatelessWidget {
@@ -346,6 +397,7 @@ class _ScheduleTabList extends StatelessWidget {
     required this.reminderEnabled,
     required this.onToggleReminder,
     required this.onApproveReservation,
+    this.onEdit,
   });
 
   final TdayStore store;
@@ -354,6 +406,7 @@ class _ScheduleTabList extends StatelessWidget {
   final Map<String, bool> reminderEnabled;
   final void Function(String id, bool enabled) onToggleReminder;
   final ValueChanged<Reservation> onApproveReservation;
+  final ValueChanged<TodoSchedule>? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -372,8 +425,9 @@ class _ScheduleTabList extends StatelessWidget {
         children: [
           for (final s in schedules) ...[
             ListTile(
+              onTap: onEdit == null ? null : () => onEdit!(s),
               title: Text(s.title),
-              subtitle: _buildChangeLogNote(context, s.id, scheme),
+              subtitle: _buildScheduleSubtitle(context, s, scheme),
               trailing: Switch(
                 value: reminderEnabled[s.id] ?? true,
                 onChanged: (v) => onToggleReminder(s.id, v),
@@ -409,18 +463,25 @@ class _ScheduleTabList extends StatelessWidget {
     );
   }
 
-  Widget? _buildChangeLogNote(
+  Widget? _buildScheduleSubtitle(
     BuildContext context,
-    String entityId,
+    TodoSchedule s,
     ColorScheme scheme,
   ) {
-    final logs = store.changeLogs.where((l) => l.entityId == entityId).toList();
-    if (logs.isEmpty) return null;
+    final logs = store.changeLogs.where((l) => l.entityId == s.id).toList();
+    final timeStr = s.dueAtUtc == null
+        ? null
+        : '${s.dueAtUtc!.toLocal().month}.${s.dueAtUtc!.toLocal().day} ${s.dueAtUtc!.toLocal().hour.toString().padLeft(2, '0')}:${s.dueAtUtc!.toLocal().minute.toString().padLeft(2, '0')}';
+    if (logs.isEmpty) {
+      return timeStr == null
+          ? null
+          : Text(timeStr, style: Theme.of(context).textTheme.bodySmall?.tabular);
+    }
     final latest = logs.last;
     return InkWell(
       onTap: () => store.revertChangeLog(latest.id),
       child: Text(
-        '${latest.oldValue} → ${latest.newValue} (탭하여 되돌리기)',
+        '${timeStr != null ? '$timeStr · ' : ''}${latest.oldValue} → ${latest.newValue} (탭하여 되돌리기)',
         style: Theme.of(context).textTheme.bodySmall?.copyWith(
           color: scheme.tertiary,
         ),
@@ -431,16 +492,18 @@ class _ScheduleTabList extends StatelessWidget {
 
 class _HabitTabList extends StatelessWidget {
   const _HabitTabList({
+    required this.store,
+    required this.selectedDate,
     required this.habits,
-    required this.habitLogs,
-    required this.onToggle,
     required this.onConvertToActivity,
+    this.onEdit,
   });
 
+  final TdayStore store;
+  final DateTime selectedDate;
   final List<TodoSchedule> habits;
-  final List<HabitLog> habitLogs;
-  final ValueChanged<String> onToggle;
   final ValueChanged<TodoSchedule> onConvertToActivity;
+  final ValueChanged<TodoSchedule>? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -460,11 +523,20 @@ class _HabitTabList extends StatelessWidget {
             if (i > 0) const Divider(height: 1),
             _HabitTile(
               habit: habits[i],
-              streakCount: habitLogs
-                  .where((l) => l.todoScheduleId == habits[i].id && l.isCompleted)
-                  .length,
-              onToggle: () => onToggle(habits[i].id),
+              isDoneOnDate: store.isHabitCompletedOn(habits[i].id, selectedDate),
+              streakCount: store.habitStreakDays(
+                habits[i].id,
+                asOfLocal: selectedDate,
+              ),
+              monthlyRate: store.habitMonthlyRate(
+                habits[i].id,
+                selectedDate.year,
+                selectedDate.month,
+              ),
+              onToggle: () =>
+                  store.toggleHabitForDate(habits[i].id, selectedDate),
               onConvert: () => onConvertToActivity(habits[i]),
+              onEdit: onEdit == null ? null : () => onEdit!(habits[i]),
             ),
           ],
         ],
@@ -476,26 +548,35 @@ class _HabitTabList extends StatelessWidget {
 class _HabitTile extends StatelessWidget {
   const _HabitTile({
     required this.habit,
+    required this.isDoneOnDate,
     required this.streakCount,
+    required this.monthlyRate,
     required this.onToggle,
     required this.onConvert,
+    this.onEdit,
   });
 
   final TodoSchedule habit;
+  final bool isDoneOnDate;
   final int streakCount;
+  final double monthlyRate;
   final VoidCallback onToggle;
   final VoidCallback onConvert;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
+    final unit = habit.targetUnit ?? '30분';
+    final pct = (monthlyRate * 100).round();
     return ListTile(
-      leading: Checkbox(value: habit.isCompleted, onChanged: (_) => onToggle()),
+      onTap: onEdit,
+      leading: Checkbox(value: isDoneOnDate, onChanged: (_) => onToggle()),
       title: Text(habit.title),
       subtitle: Text(
-        '연속 $streakCount일 달성 · 30분',
+        '연속 $streakCount일 · 월 $pct% · $unit',
         style: Theme.of(context).textTheme.bodySmall?.tabular,
       ),
-      trailing: habit.isCompleted
+      trailing: isDoneOnDate
           ? FilledButton.tonal(
               onPressed: onConvert,
               child: const Text('일과 전환'),

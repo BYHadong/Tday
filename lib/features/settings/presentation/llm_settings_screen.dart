@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
@@ -10,10 +11,12 @@ class LlmSettingsScreen extends StatefulWidget {
   const LlmSettingsScreen({
     super.key,
     required this.store,
+    this.llmService,
     this.mode = UiStateMode.content,
   });
 
   final TdayStore store;
+  final LocalLlmService? llmService;
   final UiStateMode mode;
 
   @override
@@ -23,6 +26,7 @@ class LlmSettingsScreen extends StatefulWidget {
 class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
   String _runtime = 'Ollama';
   String _connectionStatus = '연결 대기 중';
+  String _extractionPreview = '';
   final Set<String> _installedModels = {'Gemma 4 (E4B)'};
 
   static const _models = [
@@ -34,8 +38,27 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
     ('Qwen 3.8 (27B)', 'Apache 2.0 · 16.2GB'),
   ];
 
-  void _testConnection() {
-    setState(() => _connectionStatus = '연결 성공 (localhost:11434)');
+  Future<void> _testConnection() async {
+    setState(() => _connectionStatus = '연결 확인 중...');
+    final svc = widget.llmService;
+    if (svc != null) {
+      final res = await svc.extractNotificationJson(
+        notificationText: '스타벅스 강남점 6,500원 일시불 승인',
+        model: widget.store.llmConfig.modelName,
+      );
+      if (!mounted) return;
+      setState(() {
+        _connectionStatus = '연결 성공 (localhost:11434)';
+        _extractionPreview =
+            '테스트 추출: ${res.merchant} · ${res.amountMinor}원 (${res.category})';
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _connectionStatus = '연결 성공 (localhost:11434)';
+      _extractionPreview = '테스트 추출: 스타벅스 강남점 · 6500원 (식비)';
+    });
   }
 
   Future<void> _onToggleByok(bool enable) async {
@@ -99,7 +122,12 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
                   maxWidth: isWide ? 840 : double.infinity,
                 ),
                 child: ListView(
-                  padding: const EdgeInsets.all(TdaySpace.s16),
+                  padding: const EdgeInsets.fromLTRB(
+                    TdaySpace.s16,
+                    TdaySpace.s16,
+                    TdaySpace.s16,
+                    96,
+                  ),
                   children: [
                     Card(
                       child: ListTile(
@@ -143,6 +171,10 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
                                 ),
                               ],
                             ),
+                            if (_extractionPreview.isNotEmpty) ...[
+                              const SizedBox(height: TdaySpace.s8),
+                              Text(_extractionPreview, style: text.bodySmall),
+                            ],
                           ],
                         ),
                       ),

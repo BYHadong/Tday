@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
@@ -9,15 +11,23 @@ import '../../../theme/tday_theme.dart';
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
     super.key,
+    this.store,
+    this.collectorBridge,
     this.mode = UiStateMode.content,
     this.onCompleteToPairing,
     this.onCompleteToTimeline,
+    this.onFinishToHome,
+    this.onFinishToPairing,
     this.onSkip,
   });
 
+  final TdayStore? store;
+  final CollectorPlatformBridge? collectorBridge;
   final UiStateMode mode;
   final VoidCallback? onCompleteToPairing;
   final VoidCallback? onCompleteToTimeline;
+  final VoidCallback? onFinishToHome;
+  final VoidCallback? onFinishToPairing;
   final VoidCallback? onSkip;
 
   @override
@@ -32,11 +42,45 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _pinEnabled = false;
   String _pinCode = '';
 
+  late final CollectorPlatformBridge _bridge =
+      widget.collectorBridge ?? SimulatedCollectorBridge();
+
+  void _completeOnboarding({required bool toPairing}) {
+    final s = widget.store;
+    if (s != null) {
+      final hasValidPin = _pinEnabled && _pinCode.length >= 4;
+      s.updateAppSettings(
+        s.appSettings.copyWith(
+          hasCompletedOnboarding: true,
+          isAppLockEnabled: hasValidPin,
+          pinCodeHash: hasValidPin ? _pinCode : '',
+        ),
+      );
+    }
+    if (toPairing) {
+      (widget.onFinishToPairing ?? widget.onCompleteToPairing)?.call();
+    } else {
+      (widget.onFinishToHome ?? widget.onCompleteToTimeline)?.call();
+    }
+  }
+
+  Future<void> _openNotificationSettings() async {
+    final ok = await _bridge.openNotificationListenerSettings();
+    if (!mounted) return;
+    setState(() => _notificationGranted = ok);
+  }
+
+  Future<void> _openAppDetails() async {
+    final ok = await _bridge.openAppDetailsSettings();
+    if (!mounted) return;
+    setState(() => _sideloadAllowed = ok);
+  }
+
   void _nextStep() {
     if (_step < 2) {
       setState(() => _step += 1);
     } else {
-      widget.onCompleteToTimeline?.call();
+      _completeOnboarding(toPairing: false);
     }
   }
 
@@ -66,7 +110,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             : null,
         actions: [
           TextButton(
-            onPressed: widget.onSkip ?? widget.onCompleteToTimeline,
+            onPressed: widget.onSkip ?? () => _completeOnboarding(toPairing: false),
             child: const Text('건너뛰기'),
           ),
         ],
@@ -93,6 +137,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           notificationGranted: _notificationGranted,
                           locationGranted: _locationGranted,
                           sideloadAllowed: _sideloadAllowed,
+                          onOpenNotificationSettings: _openNotificationSettings,
+                          onOpenAppDetails: _openAppDetails,
                           onToggleNotification: (v) =>
                               setState(() => _notificationGranted = v),
                           onToggleLocation: (v) =>
@@ -113,8 +159,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   _OnboardingFooter(
                     step: _step,
                     onNext: _nextStep,
-                    onGoToPairing: widget.onCompleteToPairing,
-                    onGoToTimeline: widget.onCompleteToTimeline,
+                    onGoToPairing: () => _completeOnboarding(toPairing: true),
+                    onGoToTimeline: () => _completeOnboarding(toPairing: false),
                   ),
                 ],
               ),
@@ -171,6 +217,8 @@ class _PermissionStep extends StatelessWidget {
     required this.notificationGranted,
     required this.locationGranted,
     required this.sideloadAllowed,
+    required this.onOpenNotificationSettings,
+    required this.onOpenAppDetails,
     required this.onToggleNotification,
     required this.onToggleLocation,
     required this.onToggleSideload,
@@ -179,6 +227,8 @@ class _PermissionStep extends StatelessWidget {
   final bool notificationGranted;
   final bool locationGranted;
   final bool sideloadAllowed;
+  final VoidCallback onOpenNotificationSettings;
+  final VoidCallback onOpenAppDetails;
   final ValueChanged<bool> onToggleNotification;
   final ValueChanged<bool> onToggleLocation;
   final ValueChanged<bool> onToggleSideload;
@@ -203,6 +253,14 @@ class _PermissionStep extends StatelessWidget {
           onChanged: onToggleNotification,
           title: const Text('알림 접근 권한 (NotificationListener)'),
           subtitle: const Text('카드·페이 결제 알림을 로컬에서 자동 파싱합니다.'),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: onOpenNotificationSettings,
+            icon: const Icon(Icons.notifications_active_outlined),
+            label: const Text('알림 접근 설정'),
+          ),
         ),
         SwitchListTile(
           value: locationGranted,
@@ -229,6 +287,11 @@ class _PermissionStep extends StatelessWidget {
                   style: text.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
                 ),
                 const SizedBox(height: TdaySpace.s8),
+                OutlinedButton.icon(
+                  onPressed: onOpenAppDetails,
+                  icon: const Icon(Icons.settings_applications_outlined),
+                  label: const Text('앱 정보 - 제한된 설정 허용'),
+                ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: sideloadAllowed,

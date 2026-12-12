@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
@@ -8,6 +10,8 @@ import '../../../theme/tday_theme.dart';
 class PairingScreen extends StatefulWidget {
   const PairingScreen({
     super.key,
+    this.store,
+    this.collectorBridge,
     this.mode = UiStateMode.content,
     this.queueCount = 14,
     this.mdnsIp = '192.168.0.12',
@@ -15,6 +19,8 @@ class PairingScreen extends StatefulWidget {
     this.hasNetworkWarning = true,
   });
 
+  final TdayStore? store;
+  final CollectorPlatformBridge? collectorBridge;
   final UiStateMode mode;
   final int queueCount;
   final String mdnsIp;
@@ -40,9 +46,17 @@ class _PairingScreenState extends State<PairingScreen> {
     ),
   ];
 
+  late final CollectorPlatformBridge _bridge =
+      widget.collectorBridge ?? SimulatedCollectorBridge();
+
   Future<void> _syncNow() async {
     setState(() => _isSyncing = true);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await _bridge.drainQueuedNotifications();
+    await _bridge.clearQueuedNotifications();
+    final s = widget.store;
+    if (s != null) {
+      s.updateAppSettings(s.appSettings.copyWith(isLanConnected: true));
+    }
     if (!mounted) return;
     setState(() {
       _isSyncing = false;
@@ -113,7 +127,12 @@ class _PairingScreenState extends State<PairingScreen> {
         emptyTitle: '연결된 기기가 없습니다',
         emptySubtitle: 'PC 허브의 QR 코드를 스캔해 기기를 페어링하세요.',
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(TdaySpace.s16),
+          padding: const EdgeInsets.fromLTRB(
+            TdaySpace.s16,
+            TdaySpace.s16,
+            TdaySpace.s16,
+            96,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

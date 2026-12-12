@@ -12,7 +12,10 @@ class PaymentLog {
     this.activityBlockId,
     this.isCancelled = false,
     this.isRefund = false,
+    this.refundedAmount = 0,
     this.isDutchPay = false,
+    this.originalTotalAmount,
+    this.myShareAmount,
     this.lowConfidenceReview = false,
     this.memo = '',
     this.sourceVersion = SourceVersion.manual,
@@ -28,16 +31,21 @@ class PaymentLog {
   final String? activityBlockId;
   final bool isCancelled;
   final bool isRefund;
+  final int refundedAmount;
   final bool isDutchPay;
+  final int? originalTotalAmount;
+  final int? myShareAmount;
   final bool lowConfidenceReview;
   final String memo;
   final SourceVersion sourceVersion;
   final bool isDeleted;
 
-  /// Effective signed amount for daily/monthly totals.
+  /// Effective signed amount for daily/monthly totals (never negative).
   int get effectiveAmount {
     if (isDeleted || isCancelled) return 0;
-    return isRefund ? -amount : amount;
+    final base = myShareAmount ?? amount;
+    final net = base - refundedAmount;
+    return net < 0 ? 0 : (net > amount ? amount : net);
   }
 
   PaymentLog copyWith({
@@ -50,7 +58,10 @@ class PaymentLog {
     String? activityBlockId,
     bool? isCancelled,
     bool? isRefund,
+    int? refundedAmount,
     bool? isDutchPay,
+    int? originalTotalAmount,
+    int? myShareAmount,
     bool? lowConfidenceReview,
     String? memo,
     SourceVersion? sourceVersion,
@@ -66,7 +77,10 @@ class PaymentLog {
       activityBlockId: activityBlockId ?? this.activityBlockId,
       isCancelled: isCancelled ?? this.isCancelled,
       isRefund: isRefund ?? this.isRefund,
+      refundedAmount: refundedAmount ?? this.refundedAmount,
       isDutchPay: isDutchPay ?? this.isDutchPay,
+      originalTotalAmount: originalTotalAmount ?? this.originalTotalAmount,
+      myShareAmount: myShareAmount ?? this.myShareAmount,
       lowConfidenceReview: lowConfidenceReview ?? this.lowConfidenceReview,
       memo: memo ?? this.memo,
       sourceVersion: sourceVersion ?? this.sourceVersion,

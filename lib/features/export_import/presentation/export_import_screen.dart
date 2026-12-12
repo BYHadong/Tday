@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
@@ -51,7 +50,19 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
   bool _includePayments = true;
   bool _includeSubscriptions = false;
   bool _includeStats = true;
+  bool _skipDuplicates = true;
+  int _dateCol = 0;
+  int _titleCol = 1;
+  int _amountCol = 2;
+  int _categoryCol = 3;
+  final _pasteController = TextEditingController();
   List<ImportedRow> _previewRows = const [];
+
+  @override
+  void dispose() {
+    _pasteController.dispose();
+    super.dispose();
+  }
 
   String _buildPreview() {
     final dateKey = formatDateKey(widget.clock().toLocal());
@@ -81,17 +92,22 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
     };
   }
 
+  void _loadFromCsvText(String csvText) {
+    final normalized = csvText.replaceAll('\t', ',');
+    setState(() {
+      _previewRows = ImportMapper.fromCsv(
+        normalized,
+        existingPayments: widget.store.payments,
+      );
+    });
+  }
+
   void _loadSampleCsv() {
     const sampleCsv =
         '날짜,가맹점,금액,카테고리\n'
         '2026-12-10,성수동 카페,6500,식비\n'
         '2026-12-11,교보문고,18000,학습\n';
-    setState(() {
-      _previewRows = ImportMapper.fromCsv(
-        sampleCsv,
-        existingPayments: widget.store.payments,
-      );
-    });
+    _loadFromCsvText(sampleCsv);
   }
 
   Future<void> _pickFile() async {
@@ -111,7 +127,9 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
   }
 
   void _commitImport() {
-    final toImport = _previewRows.where((r) => !r.isDuplicate).toList();
+    final toImport = _skipDuplicates
+        ? _previewRows.where((r) => !r.isDuplicate).toList()
+        : _previewRows;
     final catId = widget.store.categories.isNotEmpty
         ? widget.store.categories.first.id
         : 'cat_food';
@@ -132,6 +150,19 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
     setState(() => _previewRows = const []);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${toImport.length}건 가져오기가 완료되었습니다.')),
+    );
+  }
+
+  Future<void> _exportReport() async {
+    final content = _buildPreview();
+    await Clipboard.setData(ClipboardData(text: content));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${_format.label} (${content.length}자)가 클립보드에 복사되었습니다.',
+        ),
+      ),
     );
   }
 
@@ -173,16 +204,25 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
                     onToggleSubscriptions: (v) =>
                         setState(() => _includeSubscriptions = v),
                     onToggleStats: (v) => setState(() => _includeStats = v),
-                    onExport: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('${_format.label} 내보내기가 준비되었습니다.'),
-                        ),
-                      );
-                    },
+                    onExport: _exportReport,
                   ),
                   _ImportTab(
                     rows: _previewRows,
+                    skipDuplicates: _skipDuplicates,
+                    dateCol: _dateCol,
+                    titleCol: _titleCol,
+                    amountCol: _amountCol,
+                    categoryCol: _categoryCol,
+                    pasteController: _pasteController,
+                    onToggleSkipDuplicates: (v) =>
+                        setState(() => _skipDuplicates = v),
+                    onDateColChanged: (v) => setState(() => _dateCol = v),
+                    onTitleColChanged: (v) => setState(() => _titleCol = v),
+                    onAmountColChanged: (v) => setState(() => _amountCol = v),
+                    onCategoryColChanged: (v) =>
+                        setState(() => _categoryCol = v),
+                    onParsePasted: () =>
+                        _loadFromCsvText(_pasteController.text),
                     onLoadSample: _loadSampleCsv,
                     onPickFile: _pickFile,
                     onCommit: _commitImport,
@@ -342,7 +382,12 @@ class _ExportTab extends StatelessWidget {
           );
         }
         return ListView(
-          padding: const EdgeInsets.all(TdaySpace.s16),
+          padding: const EdgeInsets.fromLTRB(
+            TdaySpace.s16,
+            TdaySpace.s16,
+            TdaySpace.s16,
+            96,
+          ),
           children: [
             options,
             const SizedBox(height: TdaySpace.s16),
@@ -357,12 +402,36 @@ class _ExportTab extends StatelessWidget {
 class _ImportTab extends StatelessWidget {
   const _ImportTab({
     required this.rows,
+    required this.skipDuplicates,
+    required this.dateCol,
+    required this.titleCol,
+    required this.amountCol,
+    required this.categoryCol,
+    required this.pasteController,
+    required this.onToggleSkipDuplicates,
+    required this.onDateColChanged,
+    required this.onTitleColChanged,
+    required this.onAmountColChanged,
+    required this.onCategoryColChanged,
+    required this.onParsePasted,
     required this.onLoadSample,
     required this.onPickFile,
     required this.onCommit,
   });
 
   final List<ImportedRow> rows;
+  final bool skipDuplicates;
+  final int dateCol;
+  final int titleCol;
+  final int amountCol;
+  final int categoryCol;
+  final TextEditingController pasteController;
+  final ValueChanged<bool> onToggleSkipDuplicates;
+  final ValueChanged<int> onDateColChanged;
+  final ValueChanged<int> onTitleColChanged;
+  final ValueChanged<int> onAmountColChanged;
+  final ValueChanged<int> onCategoryColChanged;
+  final VoidCallback onParsePasted;
   final VoidCallback onLoadSample;
   final VoidCallback onPickFile;
   final VoidCallback onCommit;
@@ -371,10 +440,17 @@ class _ImportTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final newCount = rows.where((r) => !r.isDuplicate).length;
+    final newCount = skipDuplicates
+        ? rows.where((r) => !r.isDuplicate).length
+        : rows.length;
 
     return ListView(
-      padding: const EdgeInsets.all(TdaySpace.s16),
+      padding: const EdgeInsets.fromLTRB(
+        TdaySpace.s16,
+        TdaySpace.s16,
+        TdaySpace.s16,
+        96,
+      ),
       children: [
         Card(
           child: Padding(
@@ -404,6 +480,23 @@ class _ImportTab extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: TdaySpace.s12),
+                TextField(
+                  controller: pasteController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    hintText: 'CSV / TSV 텍스트를 직접 붙여넣기...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: TdaySpace.s8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: onParsePasted,
+                    child: const Text('붙여넣은 데이터 미리보기'),
+                  ),
+                ),
               ],
             ),
           ),
@@ -420,12 +513,46 @@ class _ImportTab extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '매핑 미리보기 (${rows.length}건 · 신규 $newCount건)',
+                        '매핑 미리보기 (${rows.length}건 · 대상 $newCount건)',
                         style: text.titleSmall?.tabular,
                       ),
                       FilledButton(
                         onPressed: newCount > 0 ? onCommit : null,
                         child: const Text('일괄 가져오기'),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    value: skipDuplicates,
+                    onChanged: onToggleSkipDuplicates,
+                    title: const Text('중복 항목 제외 (날짜·금액·내용)'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  const SizedBox(height: TdaySpace.s8),
+                  Wrap(
+                    spacing: TdaySpace.s12,
+                    runSpacing: TdaySpace.s8,
+                    children: [
+                      _ColDropdown(
+                        label: '날짜',
+                        value: dateCol,
+                        onChanged: onDateColChanged,
+                      ),
+                      _ColDropdown(
+                        label: '내용',
+                        value: titleCol,
+                        onChanged: onTitleColChanged,
+                      ),
+                      _ColDropdown(
+                        label: '금액',
+                        value: amountCol,
+                        onChanged: onAmountColChanged,
+                      ),
+                      _ColDropdown(
+                        label: '카테고리',
+                        value: categoryCol,
+                        onChanged: onCategoryColChanged,
                       ),
                     ],
                   ),
@@ -459,6 +586,41 @@ class _ImportTab extends StatelessWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _ColDropdown extends StatelessWidget {
+  const _ColDropdown({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('$label: ', style: Theme.of(context).textTheme.labelMedium),
+        DropdownButton<int>(
+          value: value,
+          isDense: true,
+          items: const [
+            DropdownMenuItem(value: 0, child: Text('열 1')),
+            DropdownMenuItem(value: 1, child: Text('열 2')),
+            DropdownMenuItem(value: 2, child: Text('열 3')),
+            DropdownMenuItem(value: 3, child: Text('열 4')),
+          ],
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
       ],
     );
   }
