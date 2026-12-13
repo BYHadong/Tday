@@ -47,5 +47,19 @@ void main() {
         throwsA(isA<FormatException>()),
       );
     });
+
+    test('hashPin and verifyPin use salted PBKDF2-SHA256', () {
+      final hash1 = TdayCrypto.hashPin('1234', iterations: 50);
+      final hash2 = TdayCrypto.hashPin('1234', iterations: 50);
+
+      expect(hash1, startsWith('pbkdf2_sha256\$50\$'));
+      expect(hash1, isNot(equals(hash2)));
+      expect(TdayCrypto.verifyPin('1234', hash1), isTrue);
+      expect(TdayCrypto.verifyPin('1234', hash2), isTrue);
+      expect(TdayCrypto.verifyPin('9999', hash1), isFalse);
+      expect(TdayCrypto.verifyPin('', hash1), isFalse);
+      expect(TdayCrypto.verifyPin('1234', ''), isFalse);
+      expect(TdayCrypto.verifyPin('1234', 'invalid-format'), isFalse);
+    });
   });
 }

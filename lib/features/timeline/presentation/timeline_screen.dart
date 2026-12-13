@@ -1,6 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
@@ -8,23 +10,22 @@ import '../../../theme/tday_theme.dart';
 import 'timeline_widgets.dart';
 
 /// `SCR-004` Timeline editor with minute-granular blocks, 1:N payments, and notification tray.
-class TimelineScreen extends StatefulWidget {
+class TimelineScreen extends ConsumerStatefulWidget {
   const TimelineScreen({
     super.key,
-    required this.store,
     this.clock = defaultClock,
     this.initialDate,
   });
-
-  final TdayStore store;
   final Clock clock;
   final DateTime? initialDate;
 
   @override
-  State<TimelineScreen> createState() => _TimelineScreenState();
+  ConsumerState<TimelineScreen> createState() => _TimelineScreenState();
 }
 
-class _TimelineScreenState extends State<TimelineScreen> {
+class _TimelineScreenState extends ConsumerState<TimelineScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   late DateTime _selectedDayStart;
 
   @override
@@ -42,16 +43,19 @@ class _TimelineScreenState extends State<TimelineScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.store,
-      builder: (context, _) {
+    return Consumer(
+      builder: (context, ref, _) {
+        ref.watch(tdayStoreProvider);
         final dayBlocks = _blocksForSelectedDay();
-        final unlinked = widget.store.payments
+        final unlinked = _store.payments
             .where((p) => p.activityBlockId == null)
             .toList();
         final isEmpty =
-            widget.store.uiStateMode == UiStateMode.content && dayBlocks.isEmpty;
-        final mode = isEmpty ? UiStateMode.empty : widget.store.uiStateMode;
+            ref.watch(uiStateModeProvider) == UiStateMode.content &&
+            dayBlocks.isEmpty;
+        final mode = isEmpty
+            ? UiStateMode.empty
+            : ref.watch(uiStateModeProvider);
 
         return Scaffold(
           appBar: AppBar(
@@ -94,12 +98,13 @@ class _TimelineScreenState extends State<TimelineScreen> {
             mode: mode,
             emptyTitle: '이 날의 일과가 없습니다',
             emptySubtitle: '상단 + 버튼이나 템플릿으로 첫 일과를 추가해보세요.',
-            onRetry: () => widget.store.setUiStateMode(UiStateMode.content),
+            onRetry: () =>
+                ref.read(uiStateModeProvider.notifier).set(UiStateMode.content),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 1024;
                 final list = _TimelineBlockList(
-                  store: widget.store,
+                  store: _store,
                   blocks: dayBlocks,
                   selectedDayStart: _selectedDayStart,
                   onTapBlock: _openBlockEditor,
@@ -127,8 +132,10 @@ class _TimelineScreenState extends State<TimelineScreen> {
                         padding: const EdgeInsets.all(TdaySpace.s16),
                         child: NotificationLinkTray(
                           unlinkedPayments: unlinked,
-                          onTapLink: (p) => _linkToBlockWithPicker(p, dayBlocks),
-                          onAddManualPayment: () => _addManualPayment(dayBlocks),
+                          onTapLink: (p) =>
+                              _linkToBlockWithPicker(p, dayBlocks),
+                          onAddManualPayment: () =>
+                              _addManualPayment(dayBlocks),
                         ),
                       ),
                     ),
@@ -144,16 +151,15 @@ class _TimelineScreenState extends State<TimelineScreen> {
 
   List<ActivityBlock> _blocksForSelectedDay() {
     final dayEnd = _selectedDayStart.add(const Duration(days: 1));
-    return widget.store.activities.where((a) {
+    return _store.activities.where((a) {
       final s = a.startUtc.toLocal();
       final e = a.endUtc.toLocal();
       return e.isAfter(_selectedDayStart) && s.isBefore(dayEnd);
-    }).toList()
-      ..sort((a, b) => a.startUtc.compareTo(b.startUtc));
+    }).toList()..sort((a, b) => a.startUtc.compareTo(b.startUtc));
   }
 
   void _linkPaymentToBlock(PaymentLog payment, ActivityBlock block) {
-    widget.store.upsertPayment(payment.copyWith(activityBlockId: block.id));
+    _store.upsertPayment(payment.copyWith(activityBlockId: block.id));
   }
 
   void _linkToBlockWithPicker(PaymentLog payment, List<ActivityBlock> blocks) {
@@ -177,9 +183,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
                 for (final b in blocks)
                   ListTile(
                     title: Text(b.title),
-                    subtitle: Text(
-                      b.id == matching.id ? '시간 일치 추천' : b.note,
-                    ),
+                    subtitle: Text(b.id == matching.id ? '시간 일치 추천' : b.note),
                     selected: b.id == matching.id,
                     onTap: () {
                       _linkPaymentToBlock(payment, b);
@@ -201,90 +205,13 @@ class _TimelineScreenState extends State<TimelineScreen> {
   }
 
   void _addManualPayment(List<ActivityBlock> dayBlocks) {
-    final merchantCtrl = TextEditingController();
-    final amountCtrl = TextEditingController(text: '5000');
-    final expenseCats = widget.store.categories
-        .where((c) => c.type != CategoryType.time)
-        .toList();
-    var selectedCat = expenseCats.isNotEmpty
-        ? expenseCats.first.id
-        : widget.store.categories.first.id;
-    String? selectedBlockId = dayBlocks.isNotEmpty ? dayBlocks.first.id : null;
-
     showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('수동 지출 추가'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: merchantCtrl,
-                  decoration: const InputDecoration(labelText: '가맹점'),
-                ),
-                const SizedBox(height: TdaySpace.s8),
-                TextField(
-                  controller: amountCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '금액 (원)'),
-                ),
-                const SizedBox(height: TdaySpace.s8),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedCat,
-                  decoration: const InputDecoration(labelText: '카테고리'),
-                  items: [
-                    for (final c in expenseCats)
-                      DropdownMenuItem(value: c.id, child: Text(c.name)),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => selectedCat = v);
-                  },
-                ),
-                if (dayBlocks.isNotEmpty) ...[
-                  const SizedBox(height: TdaySpace.s8),
-                  DropdownButtonFormField<String?>(
-                    initialValue: selectedBlockId,
-                    decoration: const InputDecoration(labelText: '연결 일과'),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('연결 안 함')),
-                      for (final b in dayBlocks)
-                        DropdownMenuItem(value: b.id, child: Text(b.title)),
-                    ],
-                    onChanged: (v) => setDialogState(() => selectedBlockId = v),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final merchant = merchantCtrl.text.trim();
-                final amount = int.tryParse(amountCtrl.text.trim()) ?? 0;
-                if (merchant.isEmpty || amount <= 0) return;
-                final now = widget.clock().toUtc();
-                widget.store.upsertPayment(
-                  PaymentLog(
-                    id: 'pay_manual_${now.millisecondsSinceEpoch}',
-                    merchant: merchant,
-                    amount: amount,
-                    timestampUtc: now,
-                    categoryId: selectedCat,
-                    activityBlockId: selectedBlockId,
-                  ),
-                );
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('저장'),
-            ),
-          ],
-        ),
+      builder: (ctx) => _ManualPaymentDialog(
+        store: _store,
+        clock: widget.clock,
+        selectedDayStart: _selectedDayStart,
+        dayBlocks: dayBlocks,
       ),
     );
   }
@@ -313,25 +240,57 @@ class _TimelineScreenState extends State<TimelineScreen> {
   }
 
   void _openTemplateDialog() {
-    final timeCats = widget.store.categories
+    final timeCats = _store.categories
         .where((c) => c.type != CategoryType.expense)
         .toList();
     final defaultCat = timeCats.isNotEmpty
         ? timeCats.first.id
-        : widget.store.categories.first.id;
+        : _store.categories.first.id;
     showDialog<void>(
       context: context,
       builder: (context) => RoutineTemplateDialog(
-        templates: widget.store.routineTemplates,
+        templates: _store.routineTemplates,
         defaultCategoryId: defaultCat,
+        categories: _store.categories,
         onApplyTemplate: (tpl) {
-          widget.store.applyRoutineTemplate(tpl.id, _selectedDayStart);
+          final hasOverlap = tpl.blocks.isEmpty
+              ? _store
+                    .findOverlappingActivities(
+                      _selectedDayStart
+                          .add(Duration(minutes: tpl.preferredStartMinuteOfDay))
+                          .toUtc(),
+                      _selectedDayStart
+                          .add(
+                            Duration(
+                              minutes:
+                                  tpl.preferredStartMinuteOfDay +
+                                  tpl.defaultDurationMinutes,
+                            ),
+                          )
+                          .toUtc(),
+                    )
+                    .isNotEmpty
+              : tpl.blocks.any((b) {
+                  final start = _selectedDayStart
+                      .add(Duration(minutes: b.startMinuteOfDay))
+                      .toUtc();
+                  final end = start.add(Duration(minutes: b.durationMinutes));
+                  return _store
+                      .findOverlappingActivities(start, end)
+                      .isNotEmpty;
+                });
+          _store.applyRoutineTemplate(tpl.id, _selectedDayStart);
+          if (hasOverlap && mounted) {
+            ScaffoldMessenger.of(this.context).showSnackBar(
+              const SnackBar(content: Text('루틴 적용 중 기존 일과와 시간이 겹치는 블록이 있습니다.')),
+            );
+          }
         },
         onCreateTemplate: (tpl) {
-          widget.store.upsertRoutineTemplate(tpl);
+          _store.upsertRoutineTemplate(tpl);
         },
         onDeleteTemplate: (id) {
-          widget.store.deleteRoutineTemplate(id);
+          _store.deleteRoutineTemplate(id);
         },
       ),
     );
@@ -342,7 +301,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
       context: context,
       isScrollControlled: true,
       builder: (context) => _BlockEditorSheet(
-        store: widget.store,
+        store: _store,
         clock: widget.clock,
         selectedDayStart: _selectedDayStart,
         existing: existing,
@@ -380,7 +339,7 @@ class _TimelineBlockList extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        96,
+        112,
       ),
       children: [
         if (notes.isNotEmpty) ...[
@@ -406,6 +365,9 @@ class _TimelineBlockList extends StatelessWidget {
             payments: store.payments
                 .where((p) => p.activityBlockId == block.id)
                 .toList(),
+            hasOverlap: store
+                .findOverlappingActivities(block.startUtc, block.endUtc)
+                .any((a) => a.id != block.id),
             onTap: () => onTapBlock(block),
             onAcceptPayment: (p) => onLinkPayment(p, block),
             onAdjustEndMinutes: (delta) {
@@ -452,9 +414,11 @@ class _MobileTrayBar extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: TdaySpace.s16,
-        vertical: TdaySpace.s12,
+      padding: const EdgeInsets.fromLTRB(
+        TdaySpace.s16,
+        TdaySpace.s12,
+        88,
+        TdaySpace.s12,
       ),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
@@ -468,10 +432,7 @@ class _MobileTrayBar extends StatelessWidget {
               style: Theme.of(context).textTheme.titleSmall?.tabular,
             ),
           ),
-          FilledButton.tonal(
-            onPressed: onOpen,
-            child: const Text('연결하기'),
-          ),
+          FilledButton.tonal(onPressed: onOpen, child: const Text('연결하기')),
         ],
       ),
     );
@@ -510,19 +471,22 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
     final existing = widget.existing;
     _titleController = TextEditingController(text: existing?.title ?? '');
     _noteController = TextEditingController(text: existing?.note ?? '');
-    final startLocal = (existing?.startUtc ??
-            widget.selectedDayStart.add(const Duration(hours: 14)))
-        .toLocal();
-    final endLocal = (existing?.endUtc ??
-            widget.selectedDayStart.add(const Duration(hours: 15)))
-        .toLocal();
+    final startLocal =
+        (existing?.startUtc ??
+                widget.selectedDayStart.add(const Duration(hours: 14)))
+            .toLocal();
+    final endLocal =
+        (existing?.endUtc ??
+                widget.selectedDayStart.add(const Duration(hours: 15)))
+            .toLocal();
     _startController = TextEditingController(text: _hhmm(startLocal));
     _endController = TextEditingController(text: _hhmm(endLocal));
-    _endsNextDay = existing?.crossesMidnight ?? false;
+    _endsNextDay = existing?.crossesLocalMidnight ?? false;
     final timeCats = widget.store.categories
         .where((c) => c.type != CategoryType.expense)
         .toList();
-    _categoryId = existing?.categoryId ??
+    _categoryId =
+        existing?.categoryId ??
         (timeCats.isNotEmpty
             ? timeCats.first.id
             : widget.store.categories.first.id);
@@ -545,16 +509,25 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
     final h = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 14) : 14;
     final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
     final base = nextDay ? dayBase.add(const Duration(days: 1)) : dayBase;
-    return DateTime(base.year, base.month, base.day, h.clamp(0, 23), m.clamp(0, 59));
+    return DateTime(
+      base.year,
+      base.month,
+      base.day,
+      h.clamp(0, 23),
+      m.clamp(0, 59),
+    );
   }
 
-  void _save() {
+  Future<void> _save() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
     final now = widget.clock().toUtc();
     final existing = widget.existing;
     final isNew = existing == null || existing.id.isEmpty;
-    final start = _parseHhmm(_startController.text, widget.selectedDayStart).toUtc();
+    final start = _parseHhmm(
+      _startController.text,
+      widget.selectedDayStart,
+    ).toUtc();
     var end = _parseHhmm(
       _endController.text,
       widget.selectedDayStart,
@@ -562,6 +535,30 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
     ).toUtc();
     if (!end.isAfter(start)) {
       end = start.add(const Duration(hours: 1));
+    }
+    final overlaps = widget.store
+        .findOverlappingActivities(start, end)
+        .where((a) => a.id != existing?.id)
+        .toList();
+    if (overlaps.isNotEmpty) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('시간 중복 경고'),
+          content: Text('기존 일과(${overlaps.first.title})와 시간이 겹칩니다. 그래도 저장할까요?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('저장'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
     }
     final note = _hasReceipt
         ? '${_noteController.text.trim()} [영수증 첨부]'.trim()
@@ -579,7 +576,47 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
         updatedAtUtc: now,
       ),
     );
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _confirmDelete() async {
+    final existing = widget.existing;
+    if (existing == null || existing.id.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('일과 삭제'),
+        content: const Text('이 일과를 삭제할까요?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    widget.store.deleteActivity(existing.id);
+    final latest = widget.store.changeLogs.isNotEmpty
+        ? widget.store.changeLogs.last
+        : null;
     Navigator.of(context).pop();
+    if (latest != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('${existing.title} 일과를 삭제했습니다.'),
+          action: SnackBarAction(
+            label: '되돌리기',
+            onPressed: () => widget.store.revertChangeLog(latest.id),
+          ),
+        ),
+      );
+    }
   }
 
   void _openHistory() {
@@ -620,21 +657,30 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-              if (widget.existing != null && widget.existing!.id.isNotEmpty) ...[
+              if (widget.existing != null &&
+                  widget.existing!.id.isNotEmpty) ...[
                 IconButton(
                   tooltip: '일과 삭제',
-                  onPressed: () {
-                    widget.store.deleteActivity(widget.existing!.id);
-                    Navigator.of(context).pop();
-                  },
+                  onPressed: _confirmDelete,
                   icon: const Icon(Icons.delete_outline),
                 ),
-                TextButton(
-                  onPressed: _openHistory,
-                  child: const Text('변경 이력'),
-                ),
+                TextButton(onPressed: _openHistory, child: const Text('변경 이력')),
               ],
             ],
+          ),
+          const SizedBox(height: TdaySpace.s12),
+          DropdownButtonFormField<String>(
+            initialValue: _categoryId,
+            decoration: const InputDecoration(labelText: '카테고리'),
+            items: [
+              for (final c in widget.store.categories.where(
+                (c) => c.type != CategoryType.expense || c.id == _categoryId,
+              ))
+                DropdownMenuItem(value: c.id, child: Text(c.name)),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _categoryId = v);
+            },
           ),
           const SizedBox(height: TdaySpace.s12),
           TextField(
@@ -682,6 +728,162 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
           FilledButton(onPressed: _save, child: const Text('저장')),
         ],
       ),
+    );
+  }
+}
+
+class _ManualPaymentDialog extends StatefulWidget {
+  const _ManualPaymentDialog({
+    required this.store,
+    required this.clock,
+    required this.selectedDayStart,
+    required this.dayBlocks,
+  });
+
+  final TdayStore store;
+  final Clock clock;
+  final DateTime selectedDayStart;
+  final List<ActivityBlock> dayBlocks;
+
+  @override
+  State<_ManualPaymentDialog> createState() => _ManualPaymentDialogState();
+}
+
+class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
+  late final TextEditingController _merchantCtrl;
+  late final TextEditingController _amountCtrl;
+  late final TextEditingController _timeCtrl;
+  late String _selectedCat;
+  String? _selectedBlockId;
+
+  @override
+  void initState() {
+    super.initState();
+    _merchantCtrl = TextEditingController();
+    _amountCtrl = TextEditingController(text: '5000');
+    final nowLocal = widget.clock().toLocal();
+    _timeCtrl = TextEditingController(
+      text:
+          '${nowLocal.hour.toString().padLeft(2, '0')}:${nowLocal.minute.toString().padLeft(2, '0')}',
+    );
+    final expenseCats = widget.store.categories
+        .where((c) => c.type != CategoryType.time)
+        .toList();
+    _selectedCat = expenseCats.isNotEmpty
+        ? expenseCats.first.id
+        : widget.store.categories.first.id;
+    _selectedBlockId = widget.dayBlocks.isNotEmpty
+        ? widget.dayBlocks.first.id
+        : null;
+  }
+
+  @override
+  void dispose() {
+    _merchantCtrl.dispose();
+    _amountCtrl.dispose();
+    _timeCtrl.dispose();
+    super.dispose();
+  }
+
+  DateTime _parseTimestamp() {
+    final parts = _timeCtrl.text.trim().split(':');
+    final nowLocal = widget.clock().toLocal();
+    final h = parts.length == 2
+        ? (int.tryParse(parts[0]) ?? nowLocal.hour).clamp(0, 23)
+        : nowLocal.hour;
+    final m = parts.length == 2
+        ? (int.tryParse(parts[1]) ?? nowLocal.minute).clamp(0, 59)
+        : nowLocal.minute;
+    return DateTime(
+      widget.selectedDayStart.year,
+      widget.selectedDayStart.month,
+      widget.selectedDayStart.day,
+      h,
+      m,
+    ).toUtc();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final expenseCats = widget.store.categories
+        .where((c) => c.type != CategoryType.time)
+        .toList();
+
+    return AlertDialog(
+      title: const Text('수동 지출 추가'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _merchantCtrl,
+              decoration: const InputDecoration(labelText: '가맹점'),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            TextField(
+              controller: _amountCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '금액 (원)'),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            TextField(
+              controller: _timeCtrl,
+              decoration: const InputDecoration(labelText: '결제 시각 (HH:mm)'),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            DropdownButtonFormField<String>(
+              initialValue: _selectedCat,
+              decoration: const InputDecoration(labelText: '카테고리'),
+              items: [
+                for (final c in expenseCats)
+                  DropdownMenuItem(value: c.id, child: Text(c.name)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedCat = v);
+              },
+            ),
+            if (widget.dayBlocks.isNotEmpty) ...[
+              const SizedBox(height: TdaySpace.s8),
+              DropdownButtonFormField<String?>(
+                initialValue: _selectedBlockId,
+                decoration: const InputDecoration(labelText: '연결 일과'),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('연결 안 함')),
+                  for (final b in widget.dayBlocks)
+                    DropdownMenuItem(value: b.id, child: Text(b.title)),
+                ],
+                onChanged: (v) => setState(() => _selectedBlockId = v),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final merchant = _merchantCtrl.text.trim();
+            final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
+            if (merchant.isEmpty || amount <= 0) return;
+            final tsUtc = _parseTimestamp();
+            widget.store.upsertPayment(
+              PaymentLog(
+                id: 'pay_manual_${tsUtc.millisecondsSinceEpoch}',
+                merchant: merchant,
+                amount: amount,
+                timestampUtc: tsUtc,
+                categoryId: _selectedCat,
+                activityBlockId: _selectedBlockId,
+              ),
+            );
+            Navigator.of(context).pop();
+          },
+          child: const Text('저장'),
+        ),
+      ],
     );
   }
 }

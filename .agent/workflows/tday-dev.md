@@ -2,7 +2,7 @@
 description: Tday development workflow - clean code, error gate, two-round screenshot QA saved to docs/screenshots
 ---
 
-1. Read `.claude/skills/tday-dev/SKILL.md` completely, then the three files in `.claude/skills/tday-dev/references/`.
+1. Read `.claude/skills/tday-dev/SKILL.md` completely, then the three files in `.claude/skills/tday-dev/references/`, and `.claude/skills/tday-state-navigation/SKILL.md` when the task touches state, screens, routes or navigation.
 2. Read the parts of `docs/PROJECT_PLAN.md` and `docs/SCREEN_SPEC.md` that the task touches, run `git status`, and write a short plan (files, screens `SCR-xxx`, tests).
 3. Implement development round 1 following `references/clean-code.md`, with tests.
 4. Run the error gate in `references/error-checks.md` until every step passes.

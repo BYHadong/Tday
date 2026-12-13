@@ -81,6 +81,57 @@ ParsedWorkbook parseXlsxBytes(Uint8List bytes) {
 }
 
 Map<String, Uint8List> _readZipEntries(Uint8List bytes) {
+  // Locate End of Central Directory (0x06054b50) scanning backwards.
+  var eocdOffset = -1;
+  final minOffset = bytes.length > 65557 ? bytes.length - 65557 : 0;
+  for (var i = bytes.length - 22; i >= minOffset; i--) {
+    if (_u32(bytes, i) == 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return _readZipEntriesLocalFallback(bytes);
+
+  final cdEntries = _u16(bytes, eocdOffset + 10);
+  var pos = _u32(bytes, eocdOffset + 16);
+  final files = <String, Uint8List>{};
+
+  for (var i = 0; i < cdEntries; i++) {
+    if (pos + 46 > bytes.length || _u32(bytes, pos) != 0x02014b50) break;
+    final method = _u16(bytes, pos + 10);
+    final compSize = _u32(bytes, pos + 20);
+    final nameLen = _u16(bytes, pos + 28);
+    final extraLen = _u16(bytes, pos + 30);
+    final commentLen = _u16(bytes, pos + 32);
+    final localOffset = _u32(bytes, pos + 42);
+
+    if (pos + 46 + nameLen > bytes.length) break;
+    final name = utf8.decode(
+      bytes.sublist(pos + 46, pos + 46 + nameLen),
+      allowMalformed: true,
+    );
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    if (localOffset + 30 > bytes.length ||
+        _u32(bytes, localOffset) != 0x04034b50) {
+      continue;
+    }
+    final lhNameLen = _u16(bytes, localOffset + 26);
+    final lhExtraLen = _u16(bytes, localOffset + 28);
+    final dataStart = localOffset + 30 + lhNameLen + lhExtraLen;
+    if (dataStart + compSize > bytes.length) continue;
+
+    final payload = bytes.sublist(dataStart, dataStart + compSize);
+    if (method == 0) {
+      files[name] = payload;
+    } else if (method == 8) {
+      files[name] = Uint8List.fromList(ZLibDecoder(raw: true).convert(payload));
+    }
+  }
+  return files;
+}
+
+Map<String, Uint8List> _readZipEntriesLocalFallback(Uint8List bytes) {
   final files = <String, Uint8List>{};
   var offset = 0;
   while (offset + 30 <= bytes.length) {
@@ -147,36 +198,55 @@ List<List<String>> _parseWorksheet(String xml, List<String> sharedStrings) {
     final rowXml = rowMatch.group(1) ?? '';
     final cells = <String>[];
     final cellMatches = RegExp(
-      r'<c\b([^>]*)>(.*?)</c>',
+      r'<c\b([^/>]*)(?:/>|>(.*?)</c>)',
       dotAll: true,
     ).allMatches(rowXml);
     for (final cellMatch in cellMatches) {
       final attrs = cellMatch.group(1) ?? '';
       final body = cellMatch.group(2) ?? '';
+      final refMatch = RegExp(r'r="([A-Za-z]+)\d+"').firstMatch(attrs);
+      final targetIdx = refMatch != null
+          ? _colLettersToIndex(refMatch.group(1)!)
+          : cells.length;
+      while (cells.length < targetIdx) {
+        cells.add('');
+      }
       final typeMatch = RegExp(r't="([^"]+)"').firstMatch(attrs);
       final cellType = typeMatch?.group(1) ?? '';
       final vMatch = RegExp(r'<v>(.*?)</v>', dotAll: true).firstMatch(body);
       final rawVal = vMatch?.group(1) ?? '';
+      String value;
       if (cellType == 's') {
         final idx = int.tryParse(rawVal);
-        cells.add(
-          idx != null && idx >= 0 && idx < sharedStrings.length
-              ? sharedStrings[idx]
-              : '',
-        );
+        value = idx != null && idx >= 0 && idx < sharedStrings.length
+            ? sharedStrings[idx]
+            : '';
       } else if (cellType == 'inlineStr') {
         final tMatch = RegExp(
           r'<t\b[^>]*>(.*?)</t>',
           dotAll: true,
         ).firstMatch(body);
-        cells.add(_unescapeXml(tMatch?.group(1) ?? ''));
+        value = _unescapeXml(tMatch?.group(1) ?? '');
       } else {
-        cells.add(_unescapeXml(rawVal));
+        value = _unescapeXml(rawVal);
+      }
+      if (targetIdx < cells.length) {
+        cells[targetIdx] = value;
+      } else {
+        cells.add(value);
       }
     }
     if (cells.isNotEmpty) rows.add(cells);
   }
   return rows;
+}
+
+int _colLettersToIndex(String letters) {
+  var index = 0;
+  for (final code in letters.toUpperCase().codeUnits) {
+    index = index * 26 + (code - 64);
+  }
+  return index - 1;
 }
 
 String _unescapeXml(String s) => s

@@ -9,6 +9,10 @@ Before writing or changing any code in this repository, read and follow
 `.claude/skills/tday-dev/references/`. That skill is the single source of truth
 for this repo and applies to Antigravity as well as Claude Code.
 
+State management (Riverpod) and navigation (go_router) follow
+`.claude/skills/tday-state-navigation/SKILL.md`: read it before changing how a
+widget reads or writes data, adding a screen or route, or navigating.
+
 Summary (the skill file has the details and wins on any conflict):
 
 1. Plan from `docs/PROJECT_PLAN.md`, `docs/SCREEN_SPEC.md`, and the existing code.

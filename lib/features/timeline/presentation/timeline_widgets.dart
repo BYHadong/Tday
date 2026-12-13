@@ -16,6 +16,7 @@ class TimelineBlockCard extends StatelessWidget {
     required this.onTap,
     required this.onAcceptPayment,
     this.onAdjustEndMinutes,
+    this.hasOverlap = false,
   });
 
   final ActivityBlock block;
@@ -25,6 +26,7 @@ class TimelineBlockCard extends StatelessWidget {
   final VoidCallback onTap;
   final ValueChanged<PaymentLog> onAcceptPayment;
   final ValueChanged<int>? onAdjustEndMinutes;
+  final bool hasOverlap;
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +34,26 @@ class TimelineBlockCard extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final split = splitActivityByDay(block, useLocal: true);
     final dayMinutes = split[selectedDayStart] ?? block.durationMinutes;
+    final localStart = block.startUtc.toLocal();
+    final localEnd = block.endUtc.toLocal();
+    final selectedDay = DateTime(
+      selectedDayStart.year,
+      selectedDayStart.month,
+      selectedDayStart.day,
+    );
+    final startDay = DateTime(localStart.year, localStart.month, localStart.day);
+    final endDay = DateTime(localEnd.year, localEnd.month, localEnd.day);
+    final crosses = block.crossesLocalMidnight;
+    final isFromPrevDay = crosses && startDay.isBefore(selectedDay);
+    final isToNextDay = crosses && endDay.isAfter(selectedDay);
+    final timeLabel = isFromPrevDay
+        ? '전일 ${_hhmm(localStart)} ~ ${_hhmm(localEnd)}'
+        : isToNextDay
+            ? '${_hhmm(localStart)} ~ 익일 ${_hhmm(localEnd)}'
+            : '${_hhmm(localStart)}~${_hhmm(localEnd)}';
+    final durationLabel = crosses
+        ? '오늘 ${formatDurationMinutes(dayMinutes)} (총 ${formatDurationMinutes(block.durationMinutes)})'
+        : formatDurationMinutes(dayMinutes);
 
     return DragTarget<PaymentLog>(
       onAcceptWithDetails: (details) => onAcceptPayment(details.data),
@@ -53,13 +75,13 @@ class TimelineBlockCard extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        '${_hhmm(block.startUtc.toLocal())}~${_hhmm(block.endUtc.toLocal())}',
+                        timeLabel,
                         style: tt.labelLarge?.tabular.copyWith(
                           color: cs.primary,
                         ),
                       ),
                       Text(
-                        formatDurationMinutes(dayMinutes),
+                        durationLabel,
                         style: tt.labelSmall?.tabular.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -82,11 +104,17 @@ class TimelineBlockCard extends StatelessWidget {
                           icon: const Icon(Icons.add_circle_outline, size: 16),
                         ),
                       ],
-                      if (block.crossesMidnight)
+                      if (crosses)
                         _StatusPill(
-                          label: '자정연결',
+                          label: isFromPrevDay ? '전일 연결' : '익일 연결',
                           bg: cs.tertiaryContainer,
                           fg: cs.onTertiaryContainer,
+                        ),
+                      if (hasOverlap)
+                        _StatusPill(
+                          label: '시간 겹침',
+                          bg: cs.errorContainer,
+                          fg: cs.onErrorContainer,
                         ),
                       _SourceBadge(sourceVersion: block.sourceVersion),
                     ],
@@ -274,6 +302,7 @@ class RoutineTemplateDialog extends StatefulWidget {
     required this.onApplyTemplate,
     required this.onCreateTemplate,
     required this.onDeleteTemplate,
+    this.categories = const [],
   });
 
   final List<RoutineTemplate> templates;
@@ -281,6 +310,7 @@ class RoutineTemplateDialog extends StatefulWidget {
   final ValueChanged<RoutineTemplate> onApplyTemplate;
   final ValueChanged<RoutineTemplate> onCreateTemplate;
   final ValueChanged<String> onDeleteTemplate;
+  final List<Category> categories;
 
   @override
   State<RoutineTemplateDialog> createState() => _RoutineTemplateDialogState();
@@ -288,11 +318,28 @@ class RoutineTemplateDialog extends StatefulWidget {
 
 class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
   final _nameController = TextEditingController();
+  final _startTimeController = TextEditingController(text: '09:00');
+  final _durationController = TextEditingController(text: '60');
+  late String _categoryId = widget.defaultCategoryId;
 
   @override
   void dispose() {
     _nameController.dispose();
+    _startTimeController.dispose();
+    _durationController.dispose();
     super.dispose();
+  }
+
+  int _parseStartMinutes(String raw) {
+    final parts = raw.trim().split(':');
+    if (parts.length == 2) {
+      final h = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (h != null && m != null && h >= 0 && h < 24 && m >= 0 && m < 60) {
+        return h * 60 + m;
+      }
+    }
+    return 9 * 60;
   }
 
   @override
@@ -328,6 +375,54 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
                   },
                 ),
               const Divider(),
+              if (widget.categories.isNotEmpty) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: widget.categories.any((c) => c.id == _categoryId)
+                      ? _categoryId
+                      : widget.categories.first.id,
+                  decoration: const InputDecoration(
+                    labelText: '카테고리',
+                    isDense: true,
+                  ),
+                  items: widget.categories
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c.id,
+                          child: Text(c.name),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _categoryId = v);
+                  },
+                ),
+                const SizedBox(height: TdaySpace.s8),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _startTimeController,
+                      decoration: const InputDecoration(
+                        labelText: '시작 (HH:mm)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: TdaySpace.s8),
+                  Expanded(
+                    child: TextField(
+                      controller: _durationController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: '시간 (분)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TdaySpace.s8),
               Row(
                 children: [
                   Expanded(
@@ -344,13 +439,18 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
                     onPressed: () {
                       final title = _nameController.text.trim();
                       if (title.isEmpty) return;
+                      final startMin =
+                          _parseStartMinutes(_startTimeController.text);
+                      final duration =
+                          (int.tryParse(_durationController.text.trim()) ?? 60)
+                              .clamp(1, 1440);
                       widget.onCreateTemplate(
                         RoutineTemplate(
                           id: 'tpl_${DateTime.now().millisecondsSinceEpoch}',
                           title: title,
-                          categoryId: widget.defaultCategoryId,
-                          preferredStartMinuteOfDay: 9 * 60,
-                          defaultDurationMinutes: 60,
+                          categoryId: _categoryId,
+                          preferredStartMinuteOfDay: startMin,
+                          defaultDurationMinutes: duration,
                         ),
                       );
                       Navigator.of(context).pop();

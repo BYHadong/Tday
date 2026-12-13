@@ -57,34 +57,37 @@ abstract interface class LocalBackupService {
   Future<BackupSnapshotMeta> exportSnapshot({
     required String backupDirPath,
     required Map<String, Object?> data,
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
     int retainCount = 7,
   });
 
   /// Step 1: Lists available `.tdayenc` snapshots in [backupDirPath], newest first.
   Future<List<BackupSnapshotMeta>> listSnapshots(
     String backupDirPath, {
-    String passphrase = 'tday-local-backup-key',
+    String? passphrase,
   });
 
   /// Step 2: Decrypts and validates a `.tdayenc` snapshot for user preview.
   Future<BackupRestorePreview> previewSnapshot(
     String snapshotPath, {
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   });
 
   /// Step 3: Decrypts and returns the validated snapshot payload for DB restore.
   Future<Map<String, Object?>> restoreSnapshot(
     String snapshotPath, {
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   });
 
   /// Decrypts raw `.tdayenc` bytes (e.g. from file picker or web upload).
   Future<BackupRestorePreview> importSnapshotBytes(
     Uint8List bytes, {
     String snapshotId = 'imported_snapshot',
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   });
+
+  /// Deletes all `.tdayenc` backup snapshots in [backupDirPath] and returns the count deleted.
+  Future<int> deleteAllSnapshots(String backupDirPath);
 
   /// Builds a serialized JSON string suitable for Web download export.
   String buildWebDownloadPayload({

@@ -87,6 +87,48 @@ class PaymentLog {
       isDeleted: isDeleted ?? this.isDeleted,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'timestampUtc': timestampUtc.toIso8601String(),
+    'amount': amount,
+    'currency': currency,
+    'merchant': merchant,
+    'categoryId': categoryId,
+    'activityBlockId': activityBlockId,
+    'isCancelled': isCancelled,
+    'isRefund': isRefund,
+    'refundedAmount': refundedAmount,
+    'isDutchPay': isDutchPay,
+    'originalTotalAmount': originalTotalAmount,
+    'myShareAmount': myShareAmount,
+    'lowConfidenceReview': lowConfidenceReview,
+    'memo': memo,
+    'sourceVersion': sourceVersion.name,
+    'isDeleted': isDeleted,
+  };
+
+  factory PaymentLog.fromJson(Map<String, Object?> json) => PaymentLog(
+    id: json['id'] as String,
+    timestampUtc: DateTime.parse(json['timestampUtc'] as String),
+    amount: json['amount'] as int,
+    currency: json['currency'] as String? ?? 'KRW',
+    merchant: json['merchant'] as String,
+    categoryId: json['categoryId'] as String,
+    activityBlockId: json['activityBlockId'] as String?,
+    isCancelled: json['isCancelled'] as bool? ?? false,
+    isRefund: json['isRefund'] as bool? ?? false,
+    refundedAmount: json['refundedAmount'] as int? ?? 0,
+    isDutchPay: json['isDutchPay'] as bool? ?? false,
+    originalTotalAmount: json['originalTotalAmount'] as int?,
+    myShareAmount: json['myShareAmount'] as int?,
+    lowConfidenceReview: json['lowConfidenceReview'] as bool? ?? false,
+    memo: json['memo'] as String? ?? '',
+    sourceVersion: SourceVersion.values.byName(
+      json['sourceVersion'] as String? ?? 'manual',
+    ),
+    isDeleted: json['isDeleted'] as bool? ?? false,
+  );
 }
 
 /// Recurring subscription tracked in the ledger.
@@ -110,6 +152,28 @@ class Subscription {
   final String categoryId;
   final bool isActive;
   final DateTime nextBillingDateUtc;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'amount': amount,
+    'currency': currency,
+    'billingDay': billingDay,
+    'categoryId': categoryId,
+    'isActive': isActive,
+    'nextBillingDateUtc': nextBillingDateUtc.toIso8601String(),
+  };
+
+  factory Subscription.fromJson(Map<String, Object?> json) => Subscription(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    amount: json['amount'] as int,
+    currency: json['currency'] as String? ?? 'KRW',
+    billingDay: json['billingDay'] as int,
+    categoryId: json['categoryId'] as String,
+    isActive: json['isActive'] as bool? ?? true,
+    nextBillingDateUtc: DateTime.parse(json['nextBillingDateUtc'] as String),
+  );
 }
 
 /// Monthly spending limit for a category.
@@ -143,6 +207,22 @@ class Budget {
       currency: currency ?? this.currency,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'categoryId': categoryId,
+    'monthKey': monthKey,
+    'limitAmount': limitAmount,
+    'currency': currency,
+  };
+
+  factory Budget.fromJson(Map<String, Object?> json) => Budget(
+    id: json['id'] as String,
+    categoryId: json['categoryId'] as String,
+    monthKey: json['monthKey'] as String,
+    limitAmount: json['limitAmount'] as int,
+    currency: json['currency'] as String? ?? 'KRW',
+  );
 }
 
 /// Hierarchical category for time, expense, or both.
@@ -184,4 +264,24 @@ class Category {
       isDefault: isDefault ?? this.isDefault,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'type': type.name,
+    'parentCategoryId': parentCategoryId,
+    'tone': tone.name,
+    'iconName': iconName,
+    'isDefault': isDefault,
+  };
+
+  factory Category.fromJson(Map<String, Object?> json) => Category(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    type: CategoryType.values.byName(json['type'] as String),
+    parentCategoryId: json['parentCategoryId'] as String?,
+    tone: TdayTone.values.byName(json['tone'] as String),
+    iconName: json['iconName'] as String? ?? 'label',
+    isDefault: json['isDefault'] as bool? ?? false,
+  );
 }

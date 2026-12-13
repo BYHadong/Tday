@@ -154,6 +154,56 @@ class TdayCrypto {
     return utf8.decode(plain);
   }
 
+  /// Hashes a user PIN using salted PBKDF2-HMAC-SHA256.
+  ///
+  /// Format: `pbkdf2_sha256$<iterations>$<base64Salt>$<base64DerivedKey>`.
+  static String hashPin(String pin, {int iterations = defaultIterations}) {
+    final salt = randomBytes(saltLength);
+    final dk = deriveKey(
+      passphrase: pin,
+      salt: salt,
+      iterations: iterations,
+    );
+    return 'pbkdf2_sha256\$$iterations\$${base64Encode(salt)}\$${base64Encode(dk)}';
+  }
+
+  /// Verifies [inputPin] against a [storedHash] produced by [hashPin].
+  static bool verifyPin(String inputPin, String storedHash) {
+    if (inputPin.isEmpty || storedHash.isEmpty) {
+      return false;
+    }
+    final parts = storedHash.split('\$');
+    if (parts.length != 4 || parts[0] != 'pbkdf2_sha256') {
+      return false;
+    }
+    final iterations = int.tryParse(parts[1]);
+    if (iterations == null || iterations <= 0) {
+      return false;
+    }
+    final Uint8List salt;
+    final Uint8List expectedDk;
+    try {
+      salt = base64Decode(parts[2]);
+      expectedDk = base64Decode(parts[3]);
+    } on FormatException {
+      return false;
+    }
+    if (salt.isEmpty || expectedDk.isEmpty) {
+      return false;
+    }
+    final actualDk = deriveKey(
+      passphrase: inputPin,
+      salt: salt,
+      iterations: iterations,
+      dkLen: expectedDk.length,
+    );
+    var diff = 0;
+    for (var i = 0; i < expectedDk.length; i++) {
+      diff |= actualDk[i] ^ expectedDk[i];
+    }
+    return diff == 0;
+  }
+
   // ---------------------------------------------------------------------------
   // AES-256-GCM (NIST SP 800-38D)
   // ---------------------------------------------------------------------------

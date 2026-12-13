@@ -1,32 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
 /// SCR-008: 로컬 AI 검색 / 회고 채팅 화면.
-class AiSearchScreen extends StatefulWidget {
-  const AiSearchScreen({
-    super.key,
-    required this.store,
-    this.onCitationTap,
-    this.onOpenSource,
-    this.engine = const HybridSearchEngine(),
-  });
-
-  final TdayStore store;
-  final ValueChanged<RagChunk>? onCitationTap;
-  final void Function(String entityType, String entityId, DateTime date)?
-      onOpenSource;
+class AiSearchScreen extends ConsumerStatefulWidget {
+  const AiSearchScreen({super.key, this.engine = const HybridSearchEngine()});
   final HybridSearchEngine engine;
 
   @override
-  State<AiSearchScreen> createState() => _AiSearchScreenState();
+  ConsumerState<AiSearchScreen> createState() => _AiSearchScreenState();
 }
 
-class _AiSearchScreenState extends State<AiSearchScreen> {
+class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   static const _suggestedPrompts = [
     '이번 주 지출 TOP 3',
     '공부 시간 추이',
@@ -51,33 +45,28 @@ class _AiSearchScreenState extends State<AiSearchScreen> {
     if (trimmed.isEmpty) return;
     _controller.text = trimmed;
     final sw = Stopwatch()..start();
-    final corpus = widget.store.buildLiveSearchCorpus();
-    final hits = widget.engine.search(
-      query: trimmed,
-      chunks: corpus,
-      limit: 6,
-    );
-    final answer = widget.store.answerNaturalQuery(trimmed);
+    final res = _store.queryLocalAi(trimmed);
+    final hits = res.citations
+        .map((c) => SearchHit(chunk: c, score: 1.0))
+        .toList();
     sw.stop();
     setState(() {
       _lastQuery = trimmed;
       _hits = hits;
-      _answer = answer;
+      _answer = res.answer;
       _latencyMs = sw.elapsedMilliseconds == 0 ? 12 : sw.elapsedMilliseconds;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.store,
-      builder: (context, _) {
+    return Consumer(
+      builder: (context, ref, _) {
+        ref.watch(tdayStoreProvider);
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('로컬 AI 검색 / 회고'),
-          ),
+          appBar: AppBar(title: const Text('로컬 AI 검색 / 회고')),
           body: TdayStateView(
-            mode: widget.store.uiStateMode,
+            mode: ref.watch(uiStateModeProvider),
             emptyTitle: '검색할 기록이 아직 없습니다',
             emptySubtitle: '활동이나 결제 내역이 쌓이면 로컬 RAG 검색을 사용할 수 있습니다.',
             child: LayoutBuilder(
@@ -120,22 +109,15 @@ class _AiSearchScreenState extends State<AiSearchScreen> {
                             answer: _answer,
                             hits: _hits,
                             latencyMs: _latencyMs,
-                            onCitationTap: (chunk) {
-                              widget.onCitationTap?.call(chunk);
-                              final parsedDate =
-                                  DateTime.tryParse(chunk.dateKey) ??
-                                  DateTime.now();
-                              widget.onOpenSource?.call(
-                                chunk.sourceType,
-                                chunk.sourceId,
-                                parsedDate,
-                              );
-                            },
+                            onCitationTap: (chunk) => context.push(
+                              chunk.sourceType == 'payment'
+                                  ? TdayRoute.ledger
+                                  : TdayRoute.timeline,
+                            ),
                           )
                         else
                           _EmptyPromptGuide(
-                            chunkCount:
-                                widget.store.buildLiveSearchCorpus().length,
+                            chunkCount: _store.buildLiveSearchCorpus().length,
                           ),
                       ],
                     ),
@@ -151,10 +133,7 @@ class _AiSearchScreenState extends State<AiSearchScreen> {
 }
 
 class _SearchInputBar extends StatelessWidget {
-  const _SearchInputBar({
-    required this.controller,
-    required this.onSubmitted,
-  });
+  const _SearchInputBar({required this.controller, required this.onSubmitted});
 
   final TextEditingController controller;
   final ValueChanged<String> onSubmitted;
@@ -265,7 +244,7 @@ class _AnswerCard extends StatelessWidget {
                     ActionChip(
                       avatar: const Icon(Icons.link, size: 16),
                       label: Text(
-                        '${hit.chunk.dateKey} · ${hit.chunk.sourceType}',
+                        '${hit.chunk.dateKey} · ${_sourceTypeLabel(hit.chunk.sourceType)}',
                         style: text.labelMedium?.tabular,
                       ),
                       onPressed: () => onCitationTap?.call(hit.chunk),
@@ -278,6 +257,15 @@ class _AnswerCard extends StatelessWidget {
       ),
     );
   }
+
+  static String _sourceTypeLabel(String sourceType) => switch (sourceType) {
+    'payment' => '가계부 지출',
+    'activity' => '일과 타임라인',
+    'note' => '빠른 메모',
+    'subscription' => '정기 구독',
+    'todo' => '할일·습관',
+    _ => sourceType,
+  };
 }
 
 class _EmptyPromptGuide extends StatelessWidget {

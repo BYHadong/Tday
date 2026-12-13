@@ -1,8 +1,41 @@
 #include "flutter_window.h"
 
+#include <commdlg.h>
+#include <flutter/standard_method_codec.h>
+#include <wincrypt.h>
+
+#include <fstream>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return std::wstring();
+  int size = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                                 static_cast<int>(utf8.size()), nullptr, 0);
+  std::wstring wide(size, 0);
+  MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                      static_cast<int>(utf8.size()), &wide[0], size);
+  return wide;
+}
+
+std::string WideToUtf8(const std::wstring& wide) {
+  if (wide.empty()) return std::string();
+  int size = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                                 static_cast<int>(wide.size()), nullptr, 0,
+                                 nullptr, nullptr);
+  std::string utf8(size, 0);
+  WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                      static_cast<int>(wide.size()), &utf8[0], size,
+                      nullptr, nullptr);
+  return utf8;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +58,174 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  storage_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.byhadong.tday/storage",
+          &flutter::StandardMethodCodec::GetInstance());
+  storage_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto* args =
+            std::get_if<flutter::EncodableMap>(call.arguments());
+
+        if (call.method_name() == "dpapiProtect") {
+          if (!args) {
+            result->Error("INVALID_ARGS", "Missing arguments");
+            return;
+          }
+          auto it = args->find(flutter::EncodableValue("bytes"));
+          if (it == args->end()) {
+            result->Error("INVALID_ARGS", "Missing bytes");
+            return;
+          }
+          const auto* raw = std::get_if<std::vector<uint8_t>>(&it->second);
+          if (!raw) {
+            result->Error("INVALID_ARGS", "Invalid bytes type");
+            return;
+          }
+          DATA_BLOB input_blob;
+          input_blob.pbData = const_cast<BYTE*>(raw->data());
+          input_blob.cbData = static_cast<DWORD>(raw->size());
+          DATA_BLOB output_blob;
+          if (!CryptProtectData(&input_blob, L"TdayVaultKey", nullptr, nullptr,
+                                nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+                                &output_blob)) {
+            result->Error("DPAPI_ERROR", "CryptProtectData failed");
+            return;
+          }
+          std::vector<uint8_t> protected_bytes(
+              output_blob.pbData, output_blob.pbData + output_blob.cbData);
+          LocalFree(output_blob.pbData);
+          result->Success(flutter::EncodableValue(protected_bytes));
+          return;
+        }
+
+        if (call.method_name() == "dpapiUnprotect") {
+          if (!args) {
+            result->Error("INVALID_ARGS", "Missing arguments");
+            return;
+          }
+          auto it = args->find(flutter::EncodableValue("bytes"));
+          if (it == args->end()) {
+            result->Error("INVALID_ARGS", "Missing bytes");
+            return;
+          }
+          const auto* raw = std::get_if<std::vector<uint8_t>>(&it->second);
+          if (!raw) {
+            result->Error("INVALID_ARGS", "Invalid bytes type");
+            return;
+          }
+          DATA_BLOB input_blob;
+          input_blob.pbData = const_cast<BYTE*>(raw->data());
+          input_blob.cbData = static_cast<DWORD>(raw->size());
+          DATA_BLOB output_blob;
+          if (!CryptUnprotectData(&input_blob, nullptr, nullptr, nullptr,
+                                  nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+                                  &output_blob)) {
+            result->Error("DPAPI_ERROR", "CryptUnprotectData failed");
+            return;
+          }
+          std::vector<uint8_t> plain_bytes(
+              output_blob.pbData, output_blob.pbData + output_blob.cbData);
+          LocalFree(output_blob.pbData);
+          result->Success(flutter::EncodableValue(plain_bytes));
+          return;
+        }
+
+        if (call.method_name() == "pickFile") {
+          wchar_t file_buf[MAX_PATH] = {0};
+          OPENFILENAMEW ofn = {};
+          ofn.lStructSize = sizeof(ofn);
+          ofn.hwndOwner = GetHandle();
+          ofn.lpstrFilter = L"Tday Backups (*.tdayenc)\0*.tdayenc\0All Files (*.*)\0*.*\0";
+          ofn.lpstrFile = file_buf;
+          ofn.nMaxFile = MAX_PATH;
+          ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+          if (!GetOpenFileNameW(&ofn)) {
+            result->Success(flutter::EncodableValue());
+            return;
+          }
+          std::wstring path_w(file_buf);
+          std::ifstream ifs(path_w, std::ios::binary | std::ios::ate);
+          if (!ifs) {
+            result->Error("IO_ERROR", "Failed to open selected file");
+            return;
+          }
+          std::streamsize size = ifs.tellg();
+          ifs.seekg(0, std::ios::beg);
+          std::vector<uint8_t> bytes(static_cast<size_t>(size));
+          if (size > 0 && !ifs.read(reinterpret_cast<char*>(bytes.data()), size)) {
+            result->Error("IO_ERROR", "Failed to read selected file");
+            return;
+          }
+          size_t slash = path_w.find_last_of(L"\\/");
+          std::wstring name_w =
+              (slash == std::wstring::npos) ? path_w : path_w.substr(slash + 1);
+          flutter::EncodableMap map;
+          map[flutter::EncodableValue("name")] =
+              flutter::EncodableValue(WideToUtf8(name_w));
+          map[flutter::EncodableValue("bytes")] =
+              flutter::EncodableValue(bytes);
+          map[flutter::EncodableValue("path")] =
+              flutter::EncodableValue(WideToUtf8(path_w));
+          result->Success(flutter::EncodableValue(map));
+          return;
+        }
+
+        if (call.method_name() == "saveFile") {
+          if (!args) {
+            result->Error("INVALID_ARGS", "Missing arguments");
+            return;
+          }
+          auto name_it = args->find(flutter::EncodableValue("suggestedName"));
+          auto bytes_it = args->find(flutter::EncodableValue("bytes"));
+          if (bytes_it == args->end()) {
+            result->Error("INVALID_ARGS", "Missing bytes");
+            return;
+          }
+          const auto* raw =
+              std::get_if<std::vector<uint8_t>>(&bytes_it->second);
+          if (!raw) {
+            result->Error("INVALID_ARGS", "Invalid bytes type");
+            return;
+          }
+          wchar_t file_buf[MAX_PATH] = {0};
+          if (name_it != args->end()) {
+            if (const auto* s = std::get_if<std::string>(&name_it->second)) {
+              std::wstring suggested_w = Utf8ToWide(*s);
+              wcsncpy_s(file_buf, suggested_w.c_str(), MAX_PATH - 1);
+            }
+          }
+          OPENFILENAMEW ofn = {};
+          ofn.lStructSize = sizeof(ofn);
+          ofn.hwndOwner = GetHandle();
+          ofn.lpstrFilter = L"Tday Backups (*.tdayenc)\0*.tdayenc\0All Files (*.*)\0*.*\0";
+          ofn.lpstrFile = file_buf;
+          ofn.nMaxFile = MAX_PATH;
+          ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+          if (!GetSaveFileNameW(&ofn)) {
+            result->Success(flutter::EncodableValue());
+            return;
+          }
+          std::wstring path_w(file_buf);
+          std::ofstream ofs(path_w, std::ios::binary | std::ios::trunc);
+          if (!ofs) {
+            result->Error("IO_ERROR", "Failed to write file");
+            return;
+          }
+          if (!raw->empty()) {
+            ofs.write(reinterpret_cast<const char*>(raw->data()),
+                      static_cast<std::streamsize>(raw->size()));
+          }
+          ofs.flush();
+          result->Success(flutter::EncodableValue(WideToUtf8(path_w)));
+          return;
+        }
+
+        result->NotImplemented();
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

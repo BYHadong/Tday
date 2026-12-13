@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tday/core/domain/domain.dart';
 import 'package:tday/core/utils/utils.dart';
 
+import 'package:tday/features/export_import/domain/import_mapper.dart';
+
 void main() {
   test('formatKrw formats positive, negative, and zero amounts', () {
     expect(formatKrw(12500), '12,500원');
@@ -51,5 +53,44 @@ void main() {
     final hits = engine.search(query: '김치찌개', chunks: chunks);
     expect(hits, isNotEmpty);
     expect(hits.first.chunk.id, '1');
+  });
+
+  test('ReportFormatter.toPrintableHtml generates full A4 print HTML', () {
+    final html = ReportFormatter.toPrintableHtml(
+      dateKey: '2026-12-13',
+      activities: const [],
+      payments: const [],
+      periodLabel: '이번 주',
+    );
+    expect(html.length, greaterThan(200));
+    expect(html, contains('@media print'));
+    expect(html, contains('A4'));
+  });
+
+  test('ImportMapper.detectColumns and mapTable handle Excel serial dates', () {
+    const table = ParsedImportTable(
+      headers: ['결제일', '가맹점명', '결제금액', '분류'],
+      dataRows: [
+        ['45300', '테스트 카페', '4500', '식비'],
+      ],
+    );
+    final mapping = ImportMapper.detectColumns(table.headers);
+    expect(mapping.dateCol, 0);
+    expect(mapping.titleCol, 1);
+    expect(mapping.amountCol, 2);
+    expect(mapping.categoryCol, 3);
+
+    final rows = ImportMapper.mapTable(
+      table,
+      existingPayments: const [],
+      dateCol: mapping.dateCol,
+      titleCol: mapping.titleCol,
+      amountCol: mapping.amountCol,
+      categoryCol: mapping.categoryCol,
+    );
+    expect(rows.length, 1);
+    expect(rows.first.dateKey, '2024-01-09');
+    expect(rows.first.title, '테스트 카페');
+    expect(rows.first.amountKrw, 4500);
   });
 }

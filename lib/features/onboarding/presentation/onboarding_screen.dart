@@ -1,73 +1,115 @@
+import 'package:flutter/foundation.dart' hide Category;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
-import '../../../core/domain/domain.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
 /// SCR-001: 3-step local-first onboarding, Android 13+ sideload permission
 /// guidance, and optional PIN lock setup.
-class OnboardingScreen extends StatefulWidget {
+class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({
     super.key,
-    this.store,
     this.collectorBridge,
-    this.mode = UiStateMode.content,
-    this.onCompleteToPairing,
-    this.onCompleteToTimeline,
-    this.onFinishToHome,
-    this.onFinishToPairing,
-    this.onSkip,
+    this.isDesktopOverride,
   });
-
-  final TdayStore? store;
   final CollectorPlatformBridge? collectorBridge;
-  final UiStateMode mode;
-  final VoidCallback? onCompleteToPairing;
-  final VoidCallback? onCompleteToTimeline;
-  final VoidCallback? onFinishToHome;
-  final VoidCallback? onFinishToPairing;
-  final VoidCallback? onSkip;
+  final bool? isDesktopOverride;
 
   @override
-  State<OnboardingScreen> createState() => _OnboardingScreenState();
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
+    with WidgetsBindingObserver {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   int _step = 0;
   bool _notificationGranted = false;
   bool _locationGranted = false;
   bool _sideloadAllowed = false;
   bool _pinEnabled = false;
   String _pinCode = '';
+  String _pinConfirm = '';
+  String? _pinError;
 
   late final CollectorPlatformBridge _bridge =
-      widget.collectorBridge ?? SimulatedCollectorBridge();
+      widget.collectorBridge ??
+      (defaultTargetPlatform == TargetPlatform.android
+          ? MethodChannelCollectorBridge()
+          : SimulatedCollectorBridge());
 
-  void _completeOnboarding({required bool toPairing}) {
-    final s = widget.store;
-    if (s != null) {
-      final hasValidPin = _pinEnabled && _pinCode.length >= 4;
-      s.updateAppSettings(
-        s.appSettings.copyWith(
-          hasCompletedOnboarding: true,
-          isAppLockEnabled: hasValidPin,
-          pinCodeHash: hasValidPin ? _pinCode : '',
-        ),
-      );
-    }
-    if (toPairing) {
-      (widget.onFinishToPairing ?? widget.onCompleteToPairing)?.call();
-    } else {
-      (widget.onFinishToHome ?? widget.onCompleteToTimeline)?.call();
+  bool get _isDesktop =>
+      widget.isDesktopOverride ??
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshNotificationPermission();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshNotificationPermission();
     }
   }
 
-  Future<void> _openNotificationSettings() async {
-    final ok = await _bridge.openNotificationListenerSettings();
+  Future<void> _refreshNotificationPermission() async {
+    final granted = await _bridge.isNotificationListenerEnabled();
     if (!mounted) return;
-    setState(() => _notificationGranted = ok);
+    setState(() => _notificationGranted = granted);
+  }
+
+  void _completeOnboarding({required bool toPairing, bool fromSkip = false}) {
+    if (!fromSkip && _pinEnabled) {
+      final isDigits = RegExp(r'^\d{4,6}$').hasMatch(_pinCode);
+      if (!isDigits) {
+        setState(() => _pinError = 'PIN은 4~6자리 숫자로 입력해 주세요.');
+        return;
+      }
+      if (_pinCode != _pinConfirm) {
+        setState(() => _pinError = 'PIN 번호가 일치하지 않습니다.');
+        return;
+      }
+    }
+    final hasValidPin =
+        !fromSkip &&
+        _pinEnabled &&
+        RegExp(r'^\d{4,6}$').hasMatch(_pinCode) &&
+        _pinCode == _pinConfirm;
+    // Onboarding can be reopened from settings; keep an existing PIN unless
+    // the user set a new one here.
+    final settings = _store.appSettings;
+    _store.updateAppSettings(
+      settings.copyWith(
+        hasCompletedOnboarding: true,
+        isAppLockEnabled: hasValidPin || settings.isAppLockEnabled,
+        pinCodeHash: hasValidPin
+            ? TdayCrypto.hashPin(_pinCode)
+            : settings.pinCodeHash,
+      ),
+    );
+    context.go(toPairing && !fromSkip ? TdayRoute.pairing : TdayRoute.home);
+  }
+
+  Future<void> _openNotificationSettings() async {
+    await _bridge.openNotificationListenerSettings();
+    await _refreshNotificationPermission();
   }
 
   Future<void> _openAppDetails() async {
@@ -93,7 +135,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final maxWidth = width >= 1024 ? 640.0 : (width >= 600 ? 520.0 : double.infinity);
+    final maxWidth = width >= 1024
+        ? 640.0
+        : (width >= 600 ? 520.0 : double.infinity);
 
     return Scaffold(
       appBar: AppBar(
@@ -110,13 +154,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             : null,
         actions: [
           TextButton(
-            onPressed: widget.onSkip ?? () => _completeOnboarding(toPairing: false),
+            onPressed: () =>
+                _completeOnboarding(toPairing: false, fromSkip: true),
             child: const Text('건너뛰기'),
           ),
         ],
       ),
       body: TdayStateView(
-        mode: widget.mode,
+        mode: ref.watch(uiStateModeProvider),
         emptyTitle: '온보딩 정보가 없습니다',
         emptySubtitle: '잠시 후 다시 시도해주세요.',
         child: Center(
@@ -133,24 +178,38 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     child: SingleChildScrollView(
                       child: switch (_step) {
                         0 => const _LocalFirstStep(),
-                        1 => _PermissionStep(
-                          notificationGranted: _notificationGranted,
-                          locationGranted: _locationGranted,
-                          sideloadAllowed: _sideloadAllowed,
-                          onOpenNotificationSettings: _openNotificationSettings,
-                          onOpenAppDetails: _openAppDetails,
-                          onToggleNotification: (v) =>
-                              setState(() => _notificationGranted = v),
-                          onToggleLocation: (v) =>
-                              setState(() => _locationGranted = v),
-                          onToggleSideload: (v) =>
-                              setState(() => _sideloadAllowed = v),
-                        ),
+                        1 =>
+                          _isDesktop
+                              ? const _DesktopSetupStep()
+                              : _PermissionStep(
+                                  notificationGranted: _notificationGranted,
+                                  locationGranted: _locationGranted,
+                                  sideloadAllowed: _sideloadAllowed,
+                                  onOpenNotificationSettings:
+                                      _openNotificationSettings,
+                                  onOpenAppDetails: _openAppDetails,
+                                  onToggleNotification: (v) =>
+                                      setState(() => _notificationGranted = v),
+                                  onToggleLocation: (v) =>
+                                      setState(() => _locationGranted = v),
+                                  onToggleSideload: (v) =>
+                                      setState(() => _sideloadAllowed = v),
+                                ),
                         _ => _PinSetupStep(
                           pinEnabled: _pinEnabled,
-                          pinCode: _pinCode,
-                          onTogglePin: (v) => setState(() => _pinEnabled = v),
-                          onPinChanged: (v) => setState(() => _pinCode = v),
+                          pinError: _pinError,
+                          onTogglePin: (v) => setState(() {
+                            _pinEnabled = v;
+                            _pinError = null;
+                          }),
+                          onPinChanged: (v) => setState(() {
+                            _pinCode = v;
+                            _pinError = null;
+                          }),
+                          onPinConfirmChanged: (v) => setState(() {
+                            _pinConfirm = v;
+                            _pinError = null;
+                          }),
                         ),
                       },
                     ),
@@ -189,11 +248,17 @@ class _LocalFirstStep extends StatelessWidget {
             padding: const EdgeInsets.all(TdaySpace.s24),
             child: Column(
               children: [
-                Icon(Icons.phonelink_lock, size: 64, color: scheme.onPrimaryContainer),
+                Icon(
+                  Icons.phonelink_lock,
+                  size: 64,
+                  color: scheme.onPrimaryContainer,
+                ),
                 const SizedBox(height: TdaySpace.s12),
                 Text(
                   '폰 ↔ PC 로컬 LAN 동기화',
-                  style: text.titleMedium?.copyWith(color: scheme.onPrimaryContainer),
+                  style: text.titleMedium?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                  ),
                 ),
               ],
             ),
@@ -202,11 +267,20 @@ class _LocalFirstStep extends StatelessWidget {
         const SizedBox(height: TdaySpace.s24),
         Text('내 폰과 PC에만 저장되는\n완전 로컬 라이프로그 비서', style: text.headlineSmall),
         const SizedBox(height: TdaySpace.s16),
-        const _BulletRow(icon: Icons.shield_outlined, text: '외부 서버 전송 0% — 모든 데이터는 기기 내부에만 보관'),
+        const _BulletRow(
+          icon: Icons.shield_outlined,
+          text: '외부 서버 전송 0% — 모든 데이터는 기기 내부에만 보관',
+        ),
         const SizedBox(height: TdaySpace.s8),
-        const _BulletRow(icon: Icons.auto_awesome_outlined, text: '월 구독료 없는 PC 로컬 AI 일과·지출 정리'),
+        const _BulletRow(
+          icon: Icons.auto_awesome_outlined,
+          text: '월 구독료 없는 PC 로컬 AI 일과·지출 정리',
+        ),
         const SizedBox(height: TdaySpace.s8),
-        const _BulletRow(icon: Icons.wifi_tethering, text: '같은 Wi-Fi에서 TLS 암호화 LAN 직접 동기화'),
+        const _BulletRow(
+          icon: Icons.wifi_tethering,
+          text: '같은 Wi-Fi에서 TLS 암호화 LAN 직접 동기화',
+        ),
       ],
     );
   }
@@ -278,13 +352,17 @@ class _PermissionStep extends StatelessWidget {
               children: [
                 Text(
                   'Android 13+ 사이드로드 설치 시 필수 단계',
-                  style: text.titleSmall?.copyWith(color: scheme.onSecondaryContainer),
+                  style: text.titleSmall?.copyWith(
+                    color: scheme.onSecondaryContainer,
+                  ),
                 ),
                 const SizedBox(height: TdaySpace.s8),
                 Text(
                   'APK로 직접 설치한 경우 알림 접근이 차단될 수 있습니다.\n'
                   '설정 → 앱 → Tday → 앱 정보 → 우측 상단(⋮) → 제한된 설정 허용을 켜주세요.',
-                  style: text.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSecondaryContainer,
+                  ),
                 ),
                 const SizedBox(height: TdaySpace.s8),
                 OutlinedButton.icon(
@@ -307,18 +385,52 @@ class _PermissionStep extends StatelessWidget {
   }
 }
 
+class _DesktopSetupStep extends StatelessWidget {
+  const _DesktopSetupStep();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('데스크톱 로컬 허브 설정', style: text.headlineSmall),
+        const SizedBox(height: TdaySpace.s8),
+        const Text('PC 허브는 모바일 기기의 데이터를 로컬 네트워크로 수신하고 암호화 보관소와 로컬 AI를 실행합니다.'),
+        const SizedBox(height: TdaySpace.s16),
+        const _BulletRow(
+          icon: Icons.folder_special_outlined,
+          text: 'PC 암호화 보관소(SQLite) 및 로컬 백업 경로 자동 구성',
+        ),
+        const SizedBox(height: TdaySpace.s8),
+        const _BulletRow(
+          icon: Icons.memory_outlined,
+          text: 'Ollama 로컬 LLM 연동 준비 (설정에서 모델 선택 가능)',
+        ),
+        const SizedBox(height: TdaySpace.s8),
+        const _BulletRow(
+          icon: Icons.qr_code_2_outlined,
+          text: '모바일 앱에서 QR 스캔으로 즉시 LAN 동기화 연결',
+        ),
+      ],
+    );
+  }
+}
+
 class _PinSetupStep extends StatelessWidget {
   const _PinSetupStep({
     required this.pinEnabled,
-    required this.pinCode,
+    required this.pinError,
     required this.onTogglePin,
     required this.onPinChanged,
+    required this.onPinConfirmChanged,
   });
 
   final bool pinEnabled;
-  final String pinCode;
+  final String? pinError;
   final ValueChanged<bool> onTogglePin;
   final ValueChanged<String> onPinChanged;
+  final ValueChanged<String> onPinConfirmChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -328,26 +440,39 @@ class _PinSetupStep extends StatelessWidget {
       children: [
         Text('앱 잠금 설정 (선택)', style: text.headlineSmall),
         const SizedBox(height: TdaySpace.s8),
-        const Text('로컬 데이터베이스 보호를 위해 4자리 PIN 잠금을 설정할 수 있습니다.'),
+        const Text('로컬 데이터베이스 보호를 위해 4~6자리 PIN 잠금을 설정할 수 있습니다.'),
         const SizedBox(height: TdaySpace.s16),
         SwitchListTile(
           value: pinEnabled,
           onChanged: onTogglePin,
           title: const Text('PIN 잠금 사용'),
-          subtitle: const Text('앱 실행 시 4자리 PIN을 확인합니다.'),
+          subtitle: const Text('앱 실행 시 4~6자리 PIN을 확인합니다.'),
         ),
         if (pinEnabled) ...[
           const SizedBox(height: TdaySpace.s12),
           TextField(
             keyboardType: TextInputType.number,
-            maxLength: 4,
+            maxLength: 6,
             obscureText: true,
             style: text.titleMedium?.tabular,
             decoration: const InputDecoration(
-              labelText: '4자리 PIN 입력',
+              labelText: '4~6자리 PIN 입력',
               border: OutlineInputBorder(),
             ),
             onChanged: onPinChanged,
+          ),
+          const SizedBox(height: TdaySpace.s12),
+          TextField(
+            keyboardType: TextInputType.number,
+            maxLength: 6,
+            obscureText: true,
+            style: text.titleMedium?.tabular,
+            decoration: InputDecoration(
+              labelText: 'PIN 확인',
+              errorText: pinError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: onPinConfirmChanged,
           ),
         ],
       ],
@@ -390,13 +515,10 @@ class _OnboardingFooter extends StatelessWidget {
         FilledButton.icon(
           onPressed: onGoToPairing,
           icon: const Icon(Icons.qr_code_scanner),
-          label: const Text('PC 연결하기 (SCR-002)'),
+          label: const Text('PC 연결하기'),
         ),
         const SizedBox(height: TdaySpace.s8),
-        OutlinedButton(
-          onPressed: onGoToTimeline,
-          child: const Text('바로 시작하기 (SCR-003)'),
-        ),
+        OutlinedButton(onPressed: onGoToTimeline, child: const Text('바로 시작하기')),
       ],
     );
   }

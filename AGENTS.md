@@ -24,4 +24,5 @@ Antigravity, others):
 - Never touch or commit uncommitted changes that are not yours.
 - No network calls to external servers from app code; no analytics/ads SDKs; never log personal data.
 - Money is `int` minor units; UI uses design tokens from `lib/theme/` only.
+- State: Riverpod (`tdayStoreProvider`, `Notifier`s). Navigation: go_router (`TdayRoute` + `context.go`/`context.push`). Rules: `.claude/skills/tday-state-navigation/SKILL.md`.
 - Reply to the user in the language they used.

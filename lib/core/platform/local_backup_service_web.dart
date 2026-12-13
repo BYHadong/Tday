@@ -21,7 +21,7 @@ class WebLocalBackupService implements LocalBackupService {
   Future<BackupSnapshotMeta> exportSnapshot({
     required String backupDirPath,
     required Map<String, Object?> data,
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
     int retainCount = 7,
   }) async {
     throw const LocalBackupException(
@@ -32,7 +32,7 @@ class WebLocalBackupService implements LocalBackupService {
   @override
   Future<List<BackupSnapshotMeta>> listSnapshots(
     String backupDirPath, {
-    String passphrase = 'tday-local-backup-key',
+    String? passphrase,
   }) async {
     return const [];
   }
@@ -40,7 +40,7 @@ class WebLocalBackupService implements LocalBackupService {
   @override
   Future<BackupRestorePreview> previewSnapshot(
     String snapshotPath, {
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   }) async {
     throw const LocalBackupException(
       'File-system backup preview is not supported on Web.',
@@ -50,7 +50,7 @@ class WebLocalBackupService implements LocalBackupService {
   @override
   Future<Map<String, Object?>> restoreSnapshot(
     String snapshotPath, {
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   }) async {
     throw const LocalBackupException(
       'File-system backup restore is not supported on Web.',
@@ -61,7 +61,7 @@ class WebLocalBackupService implements LocalBackupService {
   Future<BackupRestorePreview> importSnapshotBytes(
     Uint8List bytes, {
     String snapshotId = 'imported_snapshot',
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   }) async {
     return decodeEncryptedBackupBytes(
       bytes: bytes,
@@ -69,6 +69,9 @@ class WebLocalBackupService implements LocalBackupService {
       passphrase: passphrase,
     );
   }
+
+  @override
+  Future<int> deleteAllSnapshots(String backupDirPath) async => 0;
 
   @override
   String buildWebDownloadPayload({

@@ -737,6 +737,9 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
     final cats = widget.store.categories
         .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
         .toList();
+    final existing = widget.store.budgets
+        .where((b) => b.categoryId == _categoryId && b.monthKey == widget.monthKey)
+        .firstOrNull;
     return AlertDialog(
       title: const Text('예산 설정 / 수정'),
       content: Column(
@@ -770,6 +773,17 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
         ],
       ),
       actions: [
+        if (existing != null)
+          TextButton(
+            onPressed: () {
+              widget.store.deleteBudget(existing.id);
+              Navigator.of(context).pop();
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: const Text('예산 해제'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('취소'),
@@ -780,7 +794,7 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
             if (limit <= 0) return;
             widget.store.upsertBudget(
               Budget(
-                id: 'bud_${_categoryId}_${widget.monthKey}',
+                id: existing?.id ?? 'bud_${_categoryId}_${widget.monthKey}',
                 categoryId: _categoryId,
                 monthKey: widget.monthKey,
                 limitAmount: limit,
@@ -788,6 +802,170 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
             );
             Navigator.of(context).pop();
           },
+          child: const Text('저장'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Dialog for manually adding a new expense payment.
+class ManualExpenseAddDialog extends StatefulWidget {
+  const ManualExpenseAddDialog({super.key, required this.store});
+
+  final TdayStore store;
+
+  @override
+  State<ManualExpenseAddDialog> createState() => _ManualExpenseAddDialogState();
+}
+
+class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
+  late DateTime _date;
+  late TextEditingController _timeCtrl;
+  late TextEditingController _merchantCtrl;
+  late TextEditingController _amountCtrl;
+  late String _categoryId;
+  String? _activityId;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _date = DateTime(now.year, now.month, now.day);
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    _timeCtrl = TextEditingController(text: '$hh:$mm');
+    _merchantCtrl = TextEditingController();
+    _amountCtrl = TextEditingController();
+    final cats = widget.store.categories
+        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .toList();
+    _categoryId = cats.isNotEmpty ? cats.first.id : 'cat_food';
+  }
+
+  @override
+  void dispose() {
+    _timeCtrl.dispose();
+    _merchantCtrl.dispose();
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null && mounted) {
+      setState(() => _date = picked);
+    }
+  }
+
+  void _save() {
+    final merchant = _merchantCtrl.text.trim();
+    final amount = int.tryParse(_amountCtrl.text.trim().replaceAll(',', '')) ?? 0;
+    if (merchant.isEmpty || amount <= 0) return;
+
+    final timeParts = _timeCtrl.text.trim().split(':');
+    final hour = timeParts.isNotEmpty ? (int.tryParse(timeParts[0]) ?? 12).clamp(0, 23) : 12;
+    final minute = timeParts.length > 1 ? (int.tryParse(timeParts[1]) ?? 0).clamp(0, 59) : 0;
+    final occurredAtUtc = DateTime(_date.year, _date.month, _date.day, hour, minute).toUtc();
+
+    final id = 'pay_manual_${DateTime.now().microsecondsSinceEpoch}';
+    widget.store.upsertPayment(
+      PaymentLog(
+        id: id,
+        timestampUtc: occurredAtUtc,
+        amount: amount,
+        merchant: merchant,
+        categoryId: _categoryId,
+        sourceVersion: SourceVersion.userEdited,
+      ),
+    );
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cats = widget.store.categories
+        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .toList();
+    final dateStr =
+        '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
+
+    return AlertDialog(
+      title: const Text('지출 추가'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _pickDate,
+                    icon: const Icon(Icons.calendar_today, size: 16),
+                    label: Text(dateStr),
+                  ),
+                ),
+                const SizedBox(width: TdaySpace.s8),
+                SizedBox(
+                  width: 96,
+                  child: TextField(
+                    controller: _timeCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '시간 (HH:mm)',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            TextField(
+              controller: _merchantCtrl,
+              decoration: const InputDecoration(labelText: '가맹점 / 내용'),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            TextField(
+              controller: _amountCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '금액 (원)'),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            DropdownButtonFormField<String>(
+              initialValue: cats.any((c) => c.id == _categoryId) ? _categoryId : null,
+              decoration: const InputDecoration(labelText: '카테고리'),
+              items: cats
+                  .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _categoryId = v);
+              },
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            DropdownButtonFormField<String?>(
+              initialValue: _activityId,
+              decoration: const InputDecoration(labelText: '연결된 일과 (선택)'),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('연결 안 함')),
+                ...widget.store.activities.map(
+                  (a) => DropdownMenuItem<String?>(value: a.id, child: Text(a.title)),
+                ),
+              ],
+              onChanged: (v) => setState(() => _activityId = v),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: _save,
           child: const Text('저장'),
         ),
       ],

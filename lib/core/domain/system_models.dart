@@ -15,6 +15,25 @@ class RawNotificationItem {
   final String body;
   final DateTime receivedAtUtc;
   final bool isParsed;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'packageName': packageName,
+    'title': title,
+    'body': body,
+    'receivedAtUtc': receivedAtUtc.toIso8601String(),
+    'isParsed': isParsed,
+  };
+
+  factory RawNotificationItem.fromJson(Map<String, Object?> json) =>
+      RawNotificationItem(
+        id: json['id'] as String,
+        packageName: json['packageName'] as String,
+        title: json['title'] as String,
+        body: json['body'] as String,
+        receivedAtUtc: DateTime.parse(json['receivedAtUtc'] as String),
+        isParsed: json['isParsed'] as bool? ?? false,
+      );
 }
 
 /// Indexed text chunk with optional vector embedding for hybrid RAG search.
@@ -34,6 +53,28 @@ class RagChunk {
   final String dateKey;
   final String text;
   final List<double> embedding;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'sourceType': sourceType,
+    'sourceId': sourceId,
+    'dateKey': dateKey,
+    'text': text,
+    'embedding': embedding,
+  };
+
+  factory RagChunk.fromJson(Map<String, Object?> json) => RagChunk(
+    id: json['id'] as String,
+    sourceType: json['sourceType'] as String,
+    sourceId: json['sourceId'] as String,
+    dateKey: json['dateKey'] as String,
+    text: json['text'] as String,
+    embedding:
+        (json['embedding'] as List<Object?>?)
+            ?.map((e) => (e as num).toDouble())
+            .toList() ??
+        const [],
+  );
 }
 
 /// Paired desktop or mobile device for local LAN sync.
@@ -55,6 +96,28 @@ class PairedDevice {
   final int port;
   final DateTime? lastSyncedAtUtc;
   final bool isConnected;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'platform': platform,
+    'host': host,
+    'port': port,
+    'lastSyncedAtUtc': lastSyncedAtUtc?.toIso8601String(),
+    'isConnected': isConnected,
+  };
+
+  factory PairedDevice.fromJson(Map<String, Object?> json) => PairedDevice(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    platform: json['platform'] as String,
+    host: json['host'] as String,
+    port: json['port'] as int,
+    lastSyncedAtUtc: json['lastSyncedAtUtc'] == null
+        ? null
+        : DateTime.parse(json['lastSyncedAtUtc'] as String),
+    isConnected: json['isConnected'] as bool? ?? false,
+  );
 }
 
 /// Status of an imported Excel/CSV file job.
@@ -132,6 +195,22 @@ class LlmConfig {
       hasApiKey: hasApiKey ?? this.hasApiKey,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'provider': provider,
+    'endpointUrl': endpointUrl,
+    'modelName': modelName,
+    'isLocalOnly': isLocalOnly,
+    'hasApiKey': hasApiKey,
+  };
+
+  factory LlmConfig.fromJson(Map<String, Object?> json) => LlmConfig(
+    provider: json['provider'] as String? ?? 'local',
+    endpointUrl: json['endpointUrl'] as String? ?? 'http://127.0.0.1:11434',
+    modelName: json['modelName'] as String? ?? 'qwen2.5:7b',
+    isLocalOnly: json['isLocalOnly'] as bool? ?? true,
+    hasApiKey: json['hasApiKey'] as bool? ?? false,
+  );
 }
 
 /// Persisted application settings stored in the local vault.
@@ -160,6 +239,7 @@ class AppSettings {
     bool? hasCompletedOnboarding,
     String? languageCode,
     String? pinCodeHash,
+    bool clearPinCodeHash = false,
     bool? isAppLockEnabled,
     String? backupDirPath,
     int? backupRetainCount,
@@ -170,7 +250,7 @@ class AppSettings {
       hasCompletedOnboarding:
           hasCompletedOnboarding ?? this.hasCompletedOnboarding,
       languageCode: languageCode ?? this.languageCode,
-      pinCodeHash: pinCodeHash ?? this.pinCodeHash,
+      pinCodeHash: clearPinCodeHash ? null : (pinCodeHash ?? this.pinCodeHash),
       isAppLockEnabled: isAppLockEnabled ?? this.isAppLockEnabled,
       backupDirPath: backupDirPath ?? this.backupDirPath,
       backupRetainCount: backupRetainCount ?? this.backupRetainCount,

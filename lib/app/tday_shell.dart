@@ -1,10 +1,12 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
+import '../core/navigation/navigation.dart';
 import '../core/utils/utils.dart';
 import '../core/widgets/widgets.dart';
 import '../theme/tday_theme.dart';
-import 'tday_router.dart';
 
 class _NavItem {
   const _NavItem(this.path, this.label, this.icon);
@@ -14,22 +16,39 @@ class _NavItem {
   final IconData icon;
 }
 
-/// Adaptive responsive shell (`<600` Bar, `600..1023` Rail, `>=1024` Drawer).
+/// Adaptive responsive shell around every routed screen except onboarding
+/// and the lock (`<600` bottom bar, `600..1023` rail, `>=1024` sidebar).
+///
+/// Destinations switch with `context.go`, so the bar keeps one entry per tab.
+/// Back on a tab other than home returns to home; back on home leaves the app.
 class TdayShell extends StatelessWidget {
-  const TdayShell({
-    super.key,
-    required this.currentPath,
-    required this.store,
-    required this.onNavigate,
-    required this.body,
-  });
+  const TdayShell({super.key, required this.location, required this.child});
+
+  /// Current router path, used to highlight the active destination.
+  final String location;
+
+  /// The routed screen.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: location == TdayRoute.home,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go(TdayRoute.home);
+      },
+      child: _AdaptiveShell(currentPath: location, body: child),
+    );
+  }
+}
+
+class _AdaptiveShell extends ConsumerWidget {
+  const _AdaptiveShell({required this.currentPath, required this.body});
 
   final String currentPath;
-  final TdayStore store;
-  final ValueChanged<String> onNavigate;
   final Widget body;
 
-  void _openQuickCapture(BuildContext context) {
+  void _openQuickCapture(BuildContext context, TdayStore store) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -40,17 +59,21 @@ class TdayShell extends StatelessWidget {
     );
   }
 
-  void _toggleTheme() {
+  void _toggleTheme(BuildContext context, TdayStore store) {
     final next = switch (store.themeMode) {
-      ThemeMode.system => ThemeMode.light,
+      ThemeMode.system =>
+        Theme.of(context).brightness == Brightness.dark
+            ? ThemeMode.light
+            : ThemeMode.dark,
       ThemeMode.light => ThemeMode.dark,
-      ThemeMode.dark => ThemeMode.system,
+      ThemeMode.dark => ThemeMode.light,
     };
     store.setThemeMode(next);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final store = ref.watch(tdayStoreProvider);
     final s = TdayStrings(languageCode: store.appSettings.languageCode);
     final mobileNavItems = [
       _NavItem(TdayRoute.home, s.home, Icons.home_outlined),
@@ -79,18 +102,23 @@ class TdayShell extends StatelessWidget {
 
     final isLan = store.appSettings.isLanConnected;
     final pending = store.pendingQueueCount;
-    final syncLabel = isLan
-        ? '100% 로컬 처리 · 연결됨'
-        : (pending > 0 ? '대기 큐 $pending건' : '100% 로컬 처리');
+    final syncLabel = isLan ? '100% 로컬 처리 · 연결됨' : '오프라인 · 대기 큐 $pending건';
 
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 1024;
     final isTablet = width >= 600 && width < 1024;
 
     if (isDesktop) {
-      final selectedIndex = desktopNavItems
-          .indexWhere((item) => item.path == currentPath)
-          .clamp(0, desktopNavItems.length - 1);
+      final mappedDesktopPath = switch (currentPath) {
+        TdayRoute.categories ||
+        TdayRoute.llm ||
+        TdayRoute.pairing => TdayRoute.settings,
+        _ => currentPath,
+      };
+      final rawDesktopIndex = desktopNavItems.indexWhere(
+        (item) => item.path == mappedDesktopPath,
+      );
+      final selectedIndex = rawDesktopIndex >= 0 ? rawDesktopIndex : null;
       return Scaffold(
         body: Row(
           children: [
@@ -99,7 +127,7 @@ class TdayShell extends StatelessWidget {
               child: NavigationDrawer(
                 selectedIndex: selectedIndex,
                 onDestinationSelected: (i) =>
-                    onNavigate(desktopNavItems[i].path),
+                    context.go(desktopNavItems[i].path),
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(TdaySpace.s16),
@@ -112,16 +140,21 @@ class TdayShell extends StatelessWidget {
                         const Spacer(),
                         IconButton(
                           tooltip: '테마 전환',
-                          onPressed: _toggleTheme,
+                          onPressed: () => _toggleTheme(context, store),
                           icon: const Icon(Icons.brightness_6_outlined),
                         ),
                       ],
                     ),
                   ),
-                  for (final item in desktopNavItems)
+                  for (var idx = 0; idx < desktopNavItems.length; idx++)
                     NavigationDrawerDestination(
-                      icon: Icon(item.icon),
-                      label: Text(item.label),
+                      icon: Icon(desktopNavItems[idx].icon),
+                      label: Semantics(
+                        button: true,
+                        selected: selectedIndex == idx,
+                        label: desktopNavItems[idx].label,
+                        child: Text(desktopNavItems[idx].label),
+                      ),
                     ),
                   Padding(
                     padding: const EdgeInsets.all(TdaySpace.s16),
@@ -137,18 +170,19 @@ class TdayShell extends StatelessWidget {
           ],
         ),
         floatingActionButton: FloatingActionButton(
-          onPressed: () => _openQuickCapture(context),
+          onPressed: () => _openQuickCapture(context, store),
           tooltip: s.quickCapture,
           child: const Icon(Icons.add),
         ),
       );
     }
 
-    final mobileSelectedIndex = currentPath == TdayRoute.stats
-        ? 3
-        : mobileNavItems
-              .indexWhere((item) => item.path == currentPath)
-              .clamp(0, mobileNavItems.length - 1);
+    final rawMobileIndex = switch (currentPath) {
+      TdayRoute.stats => 3,
+      TdayRoute.categories || TdayRoute.llm || TdayRoute.pairing => 4,
+      _ => mobileNavItems.indexWhere((item) => item.path == currentPath),
+    };
+    final hasActiveTab = rawMobileIndex >= 0;
 
     if (isTablet) {
       return Scaffold(
@@ -157,12 +191,12 @@ class TdayShell extends StatelessWidget {
           actions: [
             IconButton(
               tooltip: s.search,
-              onPressed: () => onNavigate(TdayRoute.search),
+              onPressed: () => context.go(TdayRoute.search),
               icon: const Icon(Icons.search),
             ),
             IconButton(
               tooltip: '테마 전환',
-              onPressed: _toggleTheme,
+              onPressed: () => _toggleTheme(context, store),
               icon: const Icon(Icons.brightness_6_outlined),
             ),
           ],
@@ -170,8 +204,8 @@ class TdayShell extends StatelessWidget {
         body: Row(
           children: [
             NavigationRail(
-              selectedIndex: mobileSelectedIndex,
-              onDestinationSelected: (i) => onNavigate(mobileNavItems[i].path),
+              selectedIndex: hasActiveTab ? rawMobileIndex : null,
+              onDestinationSelected: (i) => context.go(mobileNavItems[i].path),
               labelType: NavigationRailLabelType.all,
               destinations: [
                 for (final item in mobileNavItems)
@@ -185,7 +219,7 @@ class TdayShell extends StatelessWidget {
           ],
         ),
         floatingActionButton: FloatingActionButton(
-          onPressed: () => _openQuickCapture(context),
+          onPressed: () => _openQuickCapture(context, store),
           tooltip: s.quickCapture,
           child: const Icon(Icons.add),
         ),
@@ -198,25 +232,26 @@ class TdayShell extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: s.search,
-            onPressed: () => onNavigate(TdayRoute.search),
+            onPressed: () => context.go(TdayRoute.search),
             icon: const Icon(Icons.search),
           ),
           IconButton(
             tooltip: '테마 전환',
-            onPressed: _toggleTheme,
+            onPressed: () => _toggleTheme(context, store),
             icon: const Icon(Icons.brightness_6_outlined),
           ),
         ],
       ),
       body: body,
       floatingActionButton: FloatingActionButton(
-        onPressed: () => _openQuickCapture(context),
+        onPressed: () => _openQuickCapture(context, store),
         tooltip: s.quickCapture,
         child: const Icon(Icons.add),
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: mobileSelectedIndex,
-        onDestinationSelected: (i) => onNavigate(mobileNavItems[i].path),
+        indicatorColor: hasActiveTab ? null : Colors.transparent,
+        selectedIndex: hasActiveTab ? rawMobileIndex : 0,
+        onDestinationSelected: (i) => context.go(mobileNavItems[i].path),
         destinations: [
           for (final item in mobileNavItems)
             NavigationDestination(icon: Icon(item.icon), label: item.label),

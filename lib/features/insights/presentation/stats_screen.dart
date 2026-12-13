@@ -1,33 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import '../domain/stats_calculator.dart';
 
 /// SCR-007: 통계 & 3축 교차 분석 화면.
-class StatsScreen extends StatefulWidget {
-  const StatsScreen({
-    super.key,
-    required this.store,
-    this.onExportTap,
-    this.onOpenExport,
-    this.onSwitchToLedger,
-    this.clock = defaultClock,
-  });
-
-  final TdayStore store;
-  final VoidCallback? onExportTap;
-  final VoidCallback? onOpenExport;
-  final VoidCallback? onSwitchToLedger;
+class StatsScreen extends ConsumerStatefulWidget {
+  const StatsScreen({super.key, this.clock = defaultClock});
   final Clock clock;
 
   @override
-  State<StatsScreen> createState() => _StatsScreenState();
+  ConsumerState<StatsScreen> createState() => _StatsScreenState();
 }
 
-class _StatsScreenState extends State<StatsScreen> {
+class _StatsScreenState extends ConsumerState<StatsScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   StatsPeriod _period = StatsPeriod.weekly;
   StatsAxis _axis = StatsAxis.cross;
   DateTimeRange? _customRange;
@@ -42,11 +35,9 @@ class _StatsScreenState extends State<StatsScreen> {
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime(now.year + 1, 12, 31),
-      initialDateRange: _customRange ??
-          DateTimeRange(
-            start: now.subtract(const Duration(days: 7)),
-            end: now,
-          ),
+      initialDateRange:
+          _customRange ??
+          DateTimeRange(start: now.subtract(const Duration(days: 7)), end: now),
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -57,29 +48,31 @@ class _StatsScreenState extends State<StatsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.store,
-      builder: (context, _) {
+    return Consumer(
+      builder: (context, ref, _) {
+        ref.watch(tdayStoreProvider);
         final nowLocal = widget.clock().toLocal();
         final stats = StatsCalculator.computeCategoryStats(
-          activities: widget.store.activities,
-          payments: widget.store.payments,
-          categoriesById: widget.store.categoriesById,
+          activities: _store.activities,
+          payments: _store.payments,
+          categoriesById: _store.categoriesById,
+          period: _period,
+          axis: _axis,
+          nowLocal: nowLocal,
+          subscriptions: _store.subscriptions,
+          customStart: _customRange?.start,
+          customEnd: _customRange?.end.add(const Duration(days: 1)),
+        );
+        final heatmap = StatsCalculator.computeHeatmap(
+          activities: _store.activities,
+          payments: _store.payments,
           period: _period,
           axis: _axis,
           nowLocal: nowLocal,
           customStart: _customRange?.start,
           customEnd: _customRange?.end.add(const Duration(days: 1)),
         );
-        final heatmap = StatsCalculator.computeHeatmap(
-          activities: widget.store.activities,
-          payments: widget.store.payments,
-          period: _period,
-          axis: _axis,
-          nowLocal: nowLocal,
-        );
-        final insights = widget.store.leakInsights();
-        final exportAction = widget.onOpenExport ?? widget.onExportTap;
+        final insights = _store.leakInsights();
 
         return Scaffold(
           appBar: AppBar(
@@ -88,7 +81,7 @@ class _StatsScreenState extends State<StatsScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: TdaySpace.s12),
                 child: FilledButton.tonalIcon(
-                  onPressed: exportAction,
+                  onPressed: () => context.push(TdayRoute.exportImport),
                   icon: const Icon(Icons.ios_share, size: 18),
                   label: const Text('리포트 내보내기'),
                 ),
@@ -96,7 +89,7 @@ class _StatsScreenState extends State<StatsScreen> {
             ],
           ),
           body: TdayStateView(
-            mode: widget.store.uiStateMode,
+            mode: ref.watch(uiStateModeProvider),
             emptyTitle: '분석할 기록이 아직 없습니다',
             emptySubtitle: '활동이나 지출을 기록하면 3축 교차 분석이 시작됩니다.',
             child: LayoutBuilder(
@@ -115,7 +108,7 @@ class _StatsScreenState extends State<StatsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (width < 600 && widget.onSwitchToLedger != null) ...[
+                      if (width < 600) ...[
                         SegmentedButton<bool>(
                           showSelectedIcon: false,
                           segments: const [
@@ -130,7 +123,7 @@ class _StatsScreenState extends State<StatsScreen> {
                           ],
                           selected: const {true},
                           onSelectionChanged: (s) {
-                            if (!s.first) widget.onSwitchToLedger?.call();
+                            if (!s.first) context.go(TdayRoute.ledger);
                           },
                         ),
                         const SizedBox(height: TdaySpace.s12),
@@ -296,10 +289,7 @@ class _CategoryComparisonCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final tday = Theme.of(context).extension<TdayColors>()!;
-    final maxMin = stats.fold<int>(
-      1,
-      (m, s) => s.minutes > m ? s.minutes : m,
-    );
+    final maxMin = stats.fold<int>(1, (m, s) => s.minutes > m ? s.minutes : m);
     final maxAmt = stats.fold<int>(
       1,
       (m, s) => s.amountKrw > m ? s.amountKrw : m,
@@ -430,13 +420,16 @@ class _DayHourHeatmapCard extends StatelessWidget {
                                   '${formatKrw(cell.amountKrw)}',
                               child: Container(
                                 height: 22,
-                                margin: const EdgeInsets.symmetric(horizontal: 2),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: cell.intensity == 0
                                       ? cs.surfaceContainerHighest
                                       : cs.primary.withValues(alpha: alpha),
-                                  borderRadius:
-                                      BorderRadius.circular(TdayRadius.xs),
+                                  borderRadius: BorderRadius.circular(
+                                    TdayRadius.xs,
+                                  ),
                                 ),
                               ),
                             );

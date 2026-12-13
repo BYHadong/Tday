@@ -74,6 +74,14 @@ abstract final class TdaySeedData {
       iconName: 'directions_transit',
       isDefault: true,
     ),
+    Category(
+      id: 'cat_etc',
+      name: '기타',
+      type: CategoryType.both,
+      tone: TdayTone.lemon,
+      iconName: 'label',
+      isDefault: true,
+    ),
   ];
 
   static List<ActivityBlock> activities(DateTime nowUtc) => [
@@ -145,24 +153,27 @@ abstract final class TdaySeedData {
     ),
   ];
 
-  static List<Subscription> subscriptions(DateTime nowUtc) => [
-    Subscription(
-      id: 'sub_1',
-      name: '유튜브 프리미엄',
-      amount: 14900,
-      billingDay: 15,
-      categoryId: 'cat_sub',
-      nextBillingDateUtc: DateTime.utc(nowUtc.year, nowUtc.month, 15),
-    ),
-    Subscription(
-      id: 'sub_2',
-      name: '클라우드 백업 200GB',
-      amount: 3300,
-      billingDay: 22,
-      categoryId: 'cat_sub',
-      nextBillingDateUtc: DateTime.utc(nowUtc.year, nowUtc.month, 22),
-    ),
-  ];
+  static List<Subscription> subscriptions(DateTime nowUtc) {
+    final local = nowUtc.toLocal();
+    return [
+      Subscription(
+        id: 'sub_1',
+        name: '유튜브 프리미엄',
+        amount: 14900,
+        billingDay: 15,
+        categoryId: 'cat_sub',
+        nextBillingDateUtc: DateTime(local.year, local.month, 15).toUtc(),
+      ),
+      Subscription(
+        id: 'sub_2',
+        name: '클라우드 백업 200GB',
+        amount: 3300,
+        billingDay: 22,
+        categoryId: 'cat_sub',
+        nextBillingDateUtc: DateTime(local.year, local.month, 22).toUtc(),
+      ),
+    ];
+  }
 
   static List<Budget> budgets(DateTime nowUtc) {
     final local = nowUtc.toLocal();
@@ -198,7 +209,7 @@ abstract final class TdaySeedData {
       id: 'todo_2',
       title: '주간 지출 내역 점검',
       type: TodoType.todo,
-      dueAtUtc: nowUtc.add(const Duration(hours: 6)),
+      dueAtUtc: _localTimeUtc(nowUtc, 18, 0),
       categoryId: 'cat_food',
     ),
     const TodoSchedule(

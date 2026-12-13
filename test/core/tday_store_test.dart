@@ -140,4 +140,94 @@ void main() {
     final answer = store.answerNaturalQuery('베이글');
     expect(answer, contains('성수 베이글'));
   });
+
+  test('full toJson/loadFromJson round-trips all collections and fields', () {
+    final store = TdayStore(seed: true);
+    store.updateAppSettings(
+      store.appSettings.copyWith(pinCodeHash: 'hash_123', isAppLockEnabled: true),
+    );
+    store.upsertPairedDevice(
+      const PairedDevice(
+        id: 'dev_test',
+        name: 'Test PC',
+        platform: 'windows',
+        host: '192.168.0.10',
+        port: 8080,
+      ),
+    );
+
+    final json = store.toJson();
+    expect(json['schemaVersion'], 2);
+
+    final restored = TdayStore(seed: false);
+    restored.loadFromJson(json);
+
+    expect(restored.appSettings.pinCodeHash, 'hash_123');
+    expect(restored.categories.length, store.categories.length);
+    expect(restored.activities.length, store.activities.length);
+    expect(restored.payments.length, store.payments.length);
+    expect(restored.subscriptions.length, store.subscriptions.length);
+    expect(restored.budgets.length, store.budgets.length);
+    expect(restored.todos.length, store.todos.length);
+    expect(restored.habitLogs.length, store.habitLogs.length);
+    expect(restored.quickNotes.length, store.quickNotes.length);
+    expect(restored.routineTemplates.length, store.routineTemplates.length);
+    expect(restored.rawNotifications.length, store.rawNotifications.length);
+    expect(restored.pairedDevices.length, store.pairedDevices.length);
+
+    restored.wipeAllData();
+    expect(restored.appSettings.pinCodeHash, isNull);
+    expect(restored.categories, isNotEmpty);
+  });
+
+  test('upsertBudget deduplicates and budgetProgress includes subscriptions', () {
+    final store = TdayStore(seed: true);
+    final now = DateTime.now().toLocal();
+    final monthKey =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}';
+
+    store.upsertBudget(
+      Budget(
+        id: 'bud_dup_1',
+        categoryId: 'cat_food',
+        monthKey: monthKey,
+        limitAmount: 500000,
+      ),
+    );
+    final foodBudgets = store.budgets
+        .where((b) => b.categoryId == 'cat_food' && b.monthKey == monthKey)
+        .toList();
+    expect(foodBudgets.length, 1);
+    expect(foodBudgets.first.limitAmount, 500000);
+
+    final subProgress = store.budgetProgress('cat_sub', monthKey);
+    expect(subProgress.spent, 18200);
+  });
+
+  test('queryLocalAi handles structured queries and crossesLocalMidnight works', () {
+    final store = TdayStore(seed: true);
+    final topRes = store.queryLocalAi('상위 지출');
+    expect(topRes.answer, contains('상위 지출'));
+    expect(topRes.citations, isNotEmpty);
+
+    final cancelRes = store.queryLocalAi('취소된 결제');
+    expect(cancelRes.answer, contains('없습니다'));
+
+    final studyRes = store.queryLocalAi('학습 시간');
+    expect(studyRes.answer, contains('총'));
+    expect(studyRes.citations, isNotEmpty);
+
+    final start = DateTime(2026, 5, 1, 23, 30);
+    final end = DateTime(2026, 5, 2, 6, 30);
+    final block = ActivityBlock(
+      id: 'night_1',
+      title: 'Sleep',
+      startUtc: start.toUtc(),
+      endUtc: end.toUtc(),
+      categoryId: 'cat_sleep',
+      updatedAtUtc: start.toUtc(),
+    );
+    expect(block.crossesLocalMidnight, isTrue);
+    expect(block.crossesMidnight, isTrue);
+  });
 }

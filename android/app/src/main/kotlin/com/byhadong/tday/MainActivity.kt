@@ -1,11 +1,13 @@
 package com.byhadong.tday
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -14,12 +16,17 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyStore
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
+    private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingSaveResult: MethodChannel.Result? = null
+    private var pendingSaveBytes: ByteArray? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val storageHelper = TdayVaultDbHelper(applicationContext)
@@ -56,6 +63,52 @@ class MainActivity : FlutterActivity() {
                     val dir = java.io.File(filesDir, "backups")
                     if (!dir.exists()) dir.mkdirs()
                     result.success(dir.absolutePath)
+                }
+
+                "getOrCreateDeviceKey" -> {
+                    var secret = storageHelper.readJson(DEVICE_SECRET_KEY)
+                    if (secret.isNullOrEmpty()) {
+                        val bytes = ByteArray(32)
+                        SecureRandom().nextBytes(bytes)
+                        secret = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        storageHelper.writeJson(DEVICE_SECRET_KEY, secret)
+                    }
+                    result.success(secret)
+                }
+
+                "pickFile" -> {
+                    if (pendingPickResult != null) {
+                        result.error("PICK_IN_PROGRESS", "File picker already active", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingPickResult = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    startActivityForResult(intent, REQUEST_PICK_FILE)
+                }
+
+                "saveFile" -> {
+                    if (pendingSaveResult != null) {
+                        result.error("SAVE_IN_PROGRESS", "File saver already active", null)
+                        return@setMethodCallHandler
+                    }
+                    val suggestedName = call.argument<String>("suggestedName") ?: "tday_backup.tdayenc"
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                    if (bytes == null) {
+                        result.error("INVALID_ARGS", "Missing bytes argument", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingSaveResult = result
+                    pendingSaveBytes = bytes
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = mimeType
+                        putExtra(Intent.EXTRA_TITLE, suggestedName)
+                    }
+                    startActivityForResult(intent, REQUEST_SAVE_FILE)
                 }
 
                 else -> result.notImplemented()
@@ -132,9 +185,70 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_PICK_FILE) {
+            val callback = pendingPickResult ?: return
+            pendingPickResult = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                callback.success(null)
+                return
+            }
+            val uri = data.data!!
+            try {
+                var displayName = "imported_file"
+                contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && cursor.moveToFirst()) {
+                        displayName = cursor.getString(nameIdx) ?: displayName
+                    }
+                }
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null) {
+                    callback.success(null)
+                    return
+                }
+                callback.success(
+                    mapOf(
+                        "name" to displayName,
+                        "bytes" to bytes,
+                        "path" to uri.toString()
+                    )
+                )
+            } catch (e: Exception) {
+                callback.error("PICK_FAILED", e.message, null)
+            }
+            return
+        }
+
+        if (requestCode == REQUEST_SAVE_FILE) {
+            val callback = pendingSaveResult ?: return
+            val bytes = pendingSaveBytes
+            pendingSaveResult = null
+            pendingSaveBytes = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null || bytes == null) {
+                callback.success(null)
+                return
+            }
+            val uri = data.data!!
+            try {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                }
+                callback.success(uri.toString())
+            } catch (e: Exception) {
+                callback.error("SAVE_FAILED", e.message, null)
+            }
+        }
+    }
+
     companion object {
         private const val CHANNEL_NAME = "com.byhadong.tday/collector"
         private const val STORAGE_CHANNEL_NAME = "com.byhadong.tday/storage"
+        private const val DEVICE_SECRET_KEY = "__tday_device_secret_v1"
+        private const val REQUEST_PICK_FILE = 4101
+        private const val REQUEST_SAVE_FILE = 4102
     }
 }
 

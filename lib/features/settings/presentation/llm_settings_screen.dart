@@ -1,29 +1,24 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
-import '../../../core/domain/domain.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
 /// SCR-012: PC Local LLM & optional BYOK settings.
-class LlmSettingsScreen extends StatefulWidget {
-  const LlmSettingsScreen({
-    super.key,
-    required this.store,
-    this.llmService,
-    this.mode = UiStateMode.content,
-  });
-
-  final TdayStore store;
+class LlmSettingsScreen extends ConsumerStatefulWidget {
+  const LlmSettingsScreen({super.key, this.llmService});
   final LocalLlmService? llmService;
-  final UiStateMode mode;
 
   @override
-  State<LlmSettingsScreen> createState() => _LlmSettingsScreenState();
+  ConsumerState<LlmSettingsScreen> createState() => _LlmSettingsScreenState();
 }
 
-class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
+class _LlmSettingsScreenState extends ConsumerState<LlmSettingsScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   String _runtime = 'Ollama';
   String _connectionStatus = '연결 대기 중';
   String _extractionPreview = '';
@@ -44,7 +39,7 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
     if (svc != null) {
       final res = await svc.extractNotificationJson(
         notificationText: '스타벅스 강남점 6,500원 일시불 승인',
-        model: widget.store.llmConfig.modelName,
+        model: _store.llmConfig.modelName,
       );
       if (!mounted) return;
       setState(() {
@@ -63,8 +58,8 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
 
   Future<void> _onToggleByok(bool enable) async {
     if (!enable) {
-      widget.store.updateLlmConfig(
-        widget.store.llmConfig.copyWith(isLocalOnly: true, provider: 'local'),
+      _store.updateLlmConfig(
+        _store.llmConfig.copyWith(isLocalOnly: true, provider: 'local'),
       );
       return;
     }
@@ -93,8 +88,8 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
     );
 
     if (consented == true && mounted) {
-      widget.store.updateLlmConfig(
-        widget.store.llmConfig.copyWith(
+      _store.updateLlmConfig(
+        _store.llmConfig.copyWith(
           isLocalOnly: false,
           provider: 'byok',
           hasApiKey: true,
@@ -111,11 +106,11 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('PC 로컬 LLM & BYOK 설정')),
       body: TdayStateView(
-        mode: widget.mode,
-        child: ListenableBuilder(
-          listenable: widget.store,
-          builder: (context, _) {
-            final config = widget.store.llmConfig;
+        mode: ref.watch(uiStateModeProvider),
+        child: Consumer(
+          builder: (context, ref, _) {
+            ref.watch(tdayStoreProvider);
+            final config = _store.llmConfig;
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(
@@ -153,8 +148,14 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
                             const SizedBox(height: TdaySpace.s12),
                             SegmentedButton<String>(
                               segments: const [
-                                ButtonSegment(value: 'Ollama', label: Text('Ollama')),
-                                ButtonSegment(value: 'llama.cpp', label: Text('llama.cpp')),
+                                ButtonSegment(
+                                  value: 'Ollama',
+                                  label: Text('Ollama'),
+                                ),
+                                ButtonSegment(
+                                  value: 'llama.cpp',
+                                  label: Text('llama.cpp'),
+                                ),
                                 ButtonSegment(value: 'MLX', label: Text('MLX')),
                               ],
                               selected: {_runtime},
@@ -194,10 +195,13 @@ class _LlmSettingsScreenState extends State<LlmSettingsScreen> {
                               return ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(m.$1),
-                                subtitle: Text(m.$2, style: text.bodySmall?.tabular),
+                                subtitle: Text(
+                                  m.$2,
+                                  style: text.bodySmall?.tabular,
+                                ),
                                 trailing: installed
                                     ? FilledButton.tonal(
-                                        onPressed: () => widget.store.updateLlmConfig(
+                                        onPressed: () => _store.updateLlmConfig(
                                           config.copyWith(modelName: m.$1),
                                         ),
                                         child: Text(active ? '활성됨' : '활성화'),

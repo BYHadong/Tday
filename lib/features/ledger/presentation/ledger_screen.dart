@@ -1,6 +1,9 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
@@ -11,25 +14,17 @@ import 'ledger_widgets.dart';
 enum LedgerSegment { expenses, subscriptions, budgets }
 
 /// SCR-005: 가계부 & 구독/고정비 관리 (Mobile + PC).
-class LedgerScreen extends StatefulWidget {
-  const LedgerScreen({
-    super.key,
-    required this.store,
-    this.onOpenStats,
-    this.onOpenExportImport,
-    this.clock,
-  });
-
-  final TdayStore store;
-  final VoidCallback? onOpenStats;
-  final VoidCallback? onOpenExportImport;
+class LedgerScreen extends ConsumerStatefulWidget {
+  const LedgerScreen({super.key, this.clock});
   final Clock? clock;
 
   @override
-  State<LedgerScreen> createState() => _LedgerScreenState();
+  ConsumerState<LedgerScreen> createState() => _LedgerScreenState();
 }
 
-class _LedgerScreenState extends State<LedgerScreen> {
+class _LedgerScreenState extends ConsumerState<LedgerScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   LedgerSegment _segment = LedgerSegment.expenses;
   String _searchQuery = '';
   String _selectedCategoryId = 'all';
@@ -46,7 +41,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
 
   List<PaymentLog> _filteredPayments() {
     final q = _searchQuery.trim().toLowerCase();
-    return widget.store.payments.where((p) {
+    return _store.payments.where((p) {
       if (q.isNotEmpty && !p.merchant.toLowerCase().contains(q)) return false;
       if (_selectedCategoryId != 'all' && p.categoryId != _selectedCategoryId) {
         return false;
@@ -64,45 +59,54 @@ class _LedgerScreenState extends State<LedgerScreen> {
   void _openReviewDialog(List<PaymentLog> items) {
     showDialog<void>(
       context: context,
-      builder: (_) => LowConfidenceReviewDialog(store: widget.store, items: items),
+      builder: (_) => LowConfidenceReviewDialog(store: _store, items: items),
     );
   }
 
   void _openEditDialog(PaymentLog payment) {
     showDialog<void>(
       context: context,
-      builder: (_) => PaymentEditDialog(store: widget.store, payment: payment),
+      builder: (_) => PaymentEditDialog(store: _store, payment: payment),
     );
   }
 
   void _openCsvUpload() {
     showDialog<int>(
       context: context,
-      builder: (_) => CsvStatementUploadDialog(store: widget.store),
+      builder: (_) => CsvStatementUploadDialog(store: _store),
     );
   }
 
   void _openSubscriptionDialog([Subscription? sub]) {
     showDialog<void>(
       context: context,
-      builder: (_) =>
-          SubscriptionEditDialog(store: widget.store, subscription: sub),
+      builder: (_) => SubscriptionEditDialog(store: _store, subscription: sub),
     );
   }
 
   void _openBudgetDialog() {
     showDialog<void>(
       context: context,
-      builder: (_) => BudgetEditDialog(store: widget.store, monthKey: _monthKey),
+      builder: (_) => BudgetEditDialog(store: _store, monthKey: _monthKey),
+    );
+  }
+
+  void _openAddExpenseDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => ManualExpenseAddDialog(store: _store),
     );
   }
 
   void _bulkChangeCategory(String categoryId) {
     for (final id in _selectedIds) {
-      final p = widget.store.payments.where((e) => e.id == id).firstOrNull;
+      final p = _store.payments.where((e) => e.id == id).firstOrNull;
       if (p != null) {
-        widget.store.upsertPayment(
-          p.copyWith(categoryId: categoryId, sourceVersion: SourceVersion.userEdited),
+        _store.upsertPayment(
+          p.copyWith(
+            categoryId: categoryId,
+            sourceVersion: SourceVersion.userEdited,
+          ),
         );
       }
     }
@@ -111,11 +115,11 @@ class _LedgerScreenState extends State<LedgerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.store,
-      builder: (context, _) {
+    return Consumer(
+      builder: (context, ref, _) {
+        ref.watch(tdayStoreProvider);
         return TdayStateView(
-          mode: widget.store.uiStateMode,
+          mode: ref.watch(uiStateModeProvider),
           emptyTitle: '가계부 내역이 없습니다',
           emptySubtitle: '결제 알림이나 명세서 CSV로 지출을 기록해보세요.',
           child: LayoutBuilder(
@@ -123,7 +127,11 @@ class _LedgerScreenState extends State<LedgerScreen> {
               final width = constraints.maxWidth;
               final isDesktop = width >= 1024;
               final isMobile = width < 600;
-              return _buildBody(context, isDesktop: isDesktop, isMobile: isMobile);
+              return _buildBody(
+                context,
+                isDesktop: isDesktop,
+                isMobile: isMobile,
+              );
             },
           ),
         );
@@ -137,14 +145,14 @@ class _LedgerScreenState extends State<LedgerScreen> {
     required bool isMobile,
   }) {
     final payments = _filteredPayments();
-    final lowConfidence = widget.store.payments
+    final lowConfidence = _store.payments
         .where((p) => p.lowConfidenceReview)
         .toList();
-    final totalProgress = widget.store.monthlyTotalBudgetProgress(_monthKey);
+    final totalProgress = _store.monthlyTotalBudgetProgress(_monthKey);
     final pad = isMobile ? TdaySpace.s16 : TdaySpace.s24;
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(pad, pad, pad, 96),
+      padding: EdgeInsets.fromLTRB(pad, pad, pad, 112),
       children: [
         _buildHeader(context, isMobile: isMobile),
         const SizedBox(height: TdaySpace.s12),
@@ -154,7 +162,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
           LedgerBudgetSummaryCard(
             monthLabel: '${_nowUtc.toLocal().month}월',
             spentAmount: totalProgress.spent,
-            budgetLimit: totalProgress.limit > 0 ? totalProgress.limit : 1650000,
+            budgetLimit: totalProgress.limit,
           ),
           if (lowConfidence.isNotEmpty) ...[
             const SizedBox(height: TdaySpace.s12),
@@ -169,8 +177,8 @@ class _LedgerScreenState extends State<LedgerScreen> {
           if (isDesktop)
             PaymentDataTable(
               payments: payments,
-              categories: widget.store.categories,
-              activities: widget.store.activities,
+              categories: _store.categories,
+              activities: _store.activities,
               selectedIds: _selectedIds,
               onToggleSelect: (id) {
                 setState(() {
@@ -182,19 +190,19 @@ class _LedgerScreenState extends State<LedgerScreen> {
           else
             PaymentDateGroupList(
               payments: payments,
-              categories: widget.store.categories,
+              categories: _store.categories,
               onTapPayment: _openEditDialog,
             ),
         ] else if (_segment == LedgerSegment.subscriptions) ...[
           SubscriptionListView(
-            subscriptions: widget.store.subscriptions,
+            subscriptions: _store.subscriptions,
             nowUtc: _nowUtc,
             onAddSubscription: () => _openSubscriptionDialog(),
             onTapSubscription: _openSubscriptionDialog,
           ),
         ] else ...[
           BudgetProgressListView(
-            store: widget.store,
+            store: _store,
             monthKey: _monthKey,
             onEditBudget: _openBudgetDialog,
           ),
@@ -205,19 +213,18 @@ class _LedgerScreenState extends State<LedgerScreen> {
 
   Widget _buildHeader(BuildContext context, {required bool isMobile}) {
     final scheme = Theme.of(context).colorScheme;
-    const strings = TdayStrings();
+    final strings = TdayStrings(languageCode: _store.appSettings.languageCode);
     return Row(
       children: [
         Text(strings.ledger, style: Theme.of(context).textTheme.headlineSmall),
-        if (isMobile && widget.onOpenStats != null) ...[
+        if (isMobile) ...[
           const SizedBox(width: TdaySpace.s12),
           TextButton(
-            onPressed: widget.onOpenStats,
+            onPressed: () => context.go(TdayRoute.stats),
             child: Text(
               strings.stats,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
         ],
@@ -227,24 +234,35 @@ class _LedgerScreenState extends State<LedgerScreen> {
           onPressed: () => setState(() => _showSearch = !_showSearch),
           icon: const Icon(Icons.search),
         ),
-        if (widget.onOpenExportImport != null)
+        IconButton(
+          tooltip: '내보내기/가져오기',
+          onPressed: () => context.push(TdayRoute.exportImport),
+          icon: const Icon(Icons.import_export),
+        ),
+        if (isMobile) ...[
           IconButton(
-            tooltip: '내보내기/가져오기',
-            onPressed: widget.onOpenExportImport,
-            icon: const Icon(Icons.import_export),
+            tooltip: '지출 추가',
+            onPressed: _openAddExpenseDialog,
+            icon: const Icon(Icons.add),
           ),
-        if (isMobile)
           IconButton(
             tooltip: '명세서 CSV 업로드',
             onPressed: _openCsvUpload,
             icon: const Icon(Icons.upload_file),
-          )
-        else
+          ),
+        ] else ...[
+          FilledButton.tonalIcon(
+            onPressed: _openAddExpenseDialog,
+            icon: const Icon(Icons.add),
+            label: const Text('+ 지출 추가'),
+          ),
+          const SizedBox(width: TdaySpace.s8),
           FilledButton.tonalIcon(
             onPressed: _openCsvUpload,
             icon: const Icon(Icons.upload_file),
             label: const Text('+ 명세서 CSV'),
           ),
+        ],
       ],
     );
   }
@@ -253,7 +271,10 @@ class _LedgerScreenState extends State<LedgerScreen> {
     return SegmentedButton<LedgerSegment>(
       segments: const [
         ButtonSegment(value: LedgerSegment.expenses, label: Text('지출 내역')),
-        ButtonSegment(value: LedgerSegment.subscriptions, label: Text('구독·고정비')),
+        ButtonSegment(
+          value: LedgerSegment.subscriptions,
+          label: Text('구독·고정비'),
+        ),
         ButtonSegment(value: LedgerSegment.budgets, label: Text('정산·예산')),
       ],
       selected: {_segment},
@@ -262,8 +283,10 @@ class _LedgerScreenState extends State<LedgerScreen> {
   }
 
   Widget _buildFilterBar(BuildContext context, {required bool isDesktop}) {
-    final expenseCats = widget.store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+    final expenseCats = _store.categories
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .toList();
 
     return Column(

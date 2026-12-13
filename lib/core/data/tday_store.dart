@@ -33,7 +33,10 @@ class LeakInsight {
   final int impactAmount;
 }
 
-/// Reactive central store for Tday lifelog data, persistence, and UI state.
+/// Reactive central store for Tday lifelog data and its persistence.
+///
+/// Widgets reach it through `tdayStoreProvider` (Riverpod), never through
+/// constructor parameters.
 class TdayStore extends ChangeNotifier {
   TdayStore({Clock? clock, bool seed = true, this.onPersist})
     : _clock = clock ?? defaultClock {
@@ -45,7 +48,6 @@ class TdayStore extends ChangeNotifier {
   final Clock _clock;
   final Future<void> Function(Map<String, Object?>)? onPersist;
 
-  UiStateMode _uiStateMode = UiStateMode.content;
   ThemeMode _themeMode = ThemeMode.system;
   LlmConfig _llmConfig = const LlmConfig();
   AppSettings _appSettings = const AppSettings();
@@ -64,7 +66,6 @@ class TdayStore extends ChangeNotifier {
   final List<PairedDevice> _pairedDevices = [];
   final List<RagChunk> _ragChunks = [];
 
-  UiStateMode get uiStateMode => _uiStateMode;
   ThemeMode get themeMode => _themeMode;
   LlmConfig get llmConfig => _llmConfig;
   AppSettings get appSettings => _appSettings;
@@ -101,12 +102,6 @@ class TdayStore extends ChangeNotifier {
     if (hook != null) {
       unawaited(hook(toJson()));
     }
-  }
-
-  void setUiStateMode(UiStateMode mode) {
-    if (_uiStateMode == mode) return;
-    _uiStateMode = mode;
-    notifyListeners();
   }
 
   void setThemeMode(ThemeMode mode) {
@@ -173,8 +168,11 @@ class TdayStore extends ChangeNotifier {
     _changeLogs.clear();
     _pairedDevices.clear();
     _ragChunks.clear();
+    _categories
+      ..clear()
+      ..addAll(TdaySeedData.categories());
     _appSettings = _appSettings.copyWith(
-      pinCodeHash: null,
+      clearPinCodeHash: true,
       isAppLockEnabled: false,
       isLanConnected: false,
       isVaultInitialized: true,
@@ -282,11 +280,26 @@ class TdayStore extends ChangeNotifier {
   }
 
   void upsertBudget(Budget budget) {
-    final idx = _budgets.indexWhere((b) => b.id == budget.id);
+    final idx = _budgets.indexWhere(
+      (b) =>
+          b.id == budget.id ||
+          (b.categoryId == budget.categoryId && b.monthKey == budget.monthKey),
+    );
     if (idx == -1) {
       _budgets.add(budget);
     } else {
-      _budgets[idx] = budget;
+      final existing = _budgets[idx];
+      final updated = budget.id == existing.id
+          ? budget
+          : budget.copyWith(id: existing.id);
+      _budgets[idx] = updated;
+      for (var i = _budgets.length - 1; i >= 0; i--) {
+        if (i != idx &&
+            _budgets[i].categoryId == updated.categoryId &&
+            _budgets[i].monthKey == updated.monthKey) {
+          _budgets.removeAt(i);
+        }
+      }
     }
     _commit();
   }
@@ -591,14 +604,20 @@ class TdayStore extends ChangeNotifier {
       (b) => b!.categoryId == categoryId && b.monthKey == monthKey,
       orElse: () => null,
     );
-    final spent = payments
+    final paymentSpend = payments
         .where(
           (p) =>
               p.categoryId == categoryId &&
               formatDateKey(p.timestampUtc.toLocal()).startsWith(monthKey),
         )
         .fold<int>(0, (sum, p) => sum + p.effectiveAmount);
-    return BudgetProgress(spent: spent, limit: budget?.limitAmount ?? 0);
+    final subSpend = _subscriptions
+        .where((s) => s.isActive && s.categoryId == categoryId)
+        .fold<int>(0, (sum, s) => sum + s.amount);
+    return BudgetProgress(
+      spent: paymentSpend + subSpend,
+      limit: budget?.limitAmount ?? 0,
+    );
   }
 
   BudgetProgress monthlyTotalBudgetProgress(String monthKey) {
@@ -618,15 +637,21 @@ class TdayStore extends ChangeNotifier {
 
   List<LeakInsight> leakInsights() {
     final insights = <LeakInsight>[];
-    final cafeSpend = payments
-        .where((p) => p.categoryId == 'cat_cafe')
-        .fold<int>(0, (s, p) => s + p.effectiveAmount);
+    final cafePayments = payments
+        .where((p) => p.categoryId == 'cat_cafe' && p.effectiveAmount > 0)
+        .toList();
+    final cafeSpend = cafePayments.fold<int>(
+      0,
+      (s, p) => s + p.effectiveAmount,
+    );
     if (cafeSpend > 0) {
+      final topMerchant = cafePayments.first.merchant;
       insights.add(
         LeakInsight(
           id: 'leak_cafe',
           title: '오후 카페 지출 집중',
-          description: '근무·학습 블록 직후 카페 지출이 반복되고 있습니다.',
+          description:
+              '$topMerchant 등 카페 지출 ${cafePayments.length}건, 총 ${formatKrw(cafeSpend)}입니다.',
           impactAmount: cafeSpend,
         ),
       );
@@ -634,11 +659,13 @@ class TdayStore extends ChangeNotifier {
     final activeSubs = _subscriptions.where((s) => s.isActive).toList();
     final subTotal = activeSubs.fold<int>(0, (s, sub) => s + sub.amount);
     if (subTotal > 0) {
+      final subNames = activeSubs.take(2).map((s) => s.name).join(', ');
       insights.add(
         LeakInsight(
           id: 'leak_sub',
           title: '고정 구독 점검',
-          description: '활성 구독 ${activeSubs.length}건의 월간 고정 지출입니다.',
+          description:
+              '$subNames 등 활성 구독 ${activeSubs.length}건, 월 ${formatKrw(subTotal)}입니다.',
           impactAmount: subTotal,
         ),
       );
@@ -646,32 +673,47 @@ class TdayStore extends ChangeNotifier {
     return insights;
   }
 
+  RagChunk _paymentToChunk(PaymentLog p) {
+    final catName = categoryById(p.categoryId)?.name ?? p.categoryId;
+    final status = p.isCancelled
+        ? '취소됨'
+        : (p.isRefund || p.refundedAmount > 0 ? '부분환불' : '정상');
+    return RagChunk(
+      id: 'live_pay_${p.id}',
+      sourceType: 'payment',
+      sourceId: p.id,
+      dateKey: formatDateKey(p.timestampUtc.toLocal()),
+      text:
+          '${p.merchant} ${formatKrw(p.effectiveAmount)} [$catName/$status] ${p.memo}'
+              .trim(),
+    );
+  }
+
+  RagChunk _activityToChunk(ActivityBlock a) {
+    final catName = categoryById(a.categoryId)?.name ?? a.categoryId;
+    return RagChunk(
+      id: 'live_act_${a.id}',
+      sourceType: 'activity',
+      sourceId: a.id,
+      dateKey: formatDateKey(a.startUtc.toLocal()),
+      text: '${a.title} [$catName] ${a.note}'.trim(),
+    );
+  }
+
   List<RagChunk> buildLiveSearchCorpus() {
-    final chunks = <RagChunk>[..._ragChunks];
+    final chunks = <RagChunk>[];
+    final seen = <String>{};
+
     for (final a in activities) {
-      chunks.add(
-        RagChunk(
-          id: 'live_act_${a.id}',
-          sourceType: 'activity',
-          sourceId: a.id,
-          dateKey: formatDateKey(a.startUtc.toLocal()),
-          text: '${a.title} ${a.note}'.trim(),
-        ),
-      );
+      seen.add('activity:${a.id}');
+      chunks.add(_activityToChunk(a));
     }
     for (final p in payments) {
-      chunks.add(
-        RagChunk(
-          id: 'live_pay_${p.id}',
-          sourceType: 'payment',
-          sourceId: p.id,
-          dateKey: formatDateKey(p.timestampUtc.toLocal()),
-          text: '${p.merchant} ${formatKrw(p.effectiveAmount)} ${p.memo}'
-              .trim(),
-        ),
-      );
+      seen.add('payment:${p.id}');
+      chunks.add(_paymentToChunk(p));
     }
     for (final n in quickNotes) {
+      seen.add('note:${n.id}');
       chunks.add(
         RagChunk(
           id: 'live_note_${n.id}',
@@ -682,22 +724,202 @@ class TdayStore extends ChangeNotifier {
         ),
       );
     }
+    for (final s in _subscriptions.where((s) => s.isActive)) {
+      seen.add('subscription:${s.id}');
+      chunks.add(
+        RagChunk(
+          id: 'live_sub_${s.id}',
+          sourceType: 'subscription',
+          sourceId: s.id,
+          dateKey: formatDateKey(s.nextBillingDateUtc.toLocal()),
+          text: '${s.name} ${formatKrw(s.amount)} 매월 ${s.billingDay}일',
+        ),
+      );
+    }
+    for (final t in todos) {
+      seen.add('todo:${t.id}');
+      chunks.add(
+        RagChunk(
+          id: 'live_todo_${t.id}',
+          sourceType: 'todo',
+          sourceId: t.id,
+          dateKey: formatDateKey((t.dueAtUtc ?? _clock()).toLocal()),
+          text: t.title,
+        ),
+      );
+    }
+    for (final c in _ragChunks) {
+      if (!seen.contains('${c.sourceType}:${c.sourceId}')) {
+        chunks.add(c);
+      }
+    }
     return chunks;
   }
 
-  String answerNaturalQuery(String query) {
+  ({String answer, List<RagChunk> citations}) queryLocalAi(String query) {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      return (answer: '검색어를 입력해 주세요.', citations: const []);
+    }
+    final lower = trimmed.toLowerCase();
+
+    // 1. Cancelled / refunded payments
+    if (lower.contains('취소') || lower.contains('환불')) {
+      final matched = _payments
+          .where(
+            (p) =>
+                !p.isDeleted &&
+                (p.isCancelled || p.isRefund || p.refundedAmount > 0),
+          )
+          .toList();
+      if (matched.isEmpty) {
+        return (answer: '현재 취소되거나 환불된 결제 내역이 없습니다.', citations: const []);
+      }
+      final lines = [
+        for (var i = 0; i < matched.length; i++)
+          '${i + 1}. ${matched[i].merchant} (${formatKrw(matched[i].amount)}) - ${matched[i].isCancelled ? '취소됨' : '환불 ${formatKrw(matched[i].refundedAmount)}'}',
+      ].join('\n');
+      return (
+        answer: '취소/환불 결제 내역 ${matched.length}건입니다:\n$lines',
+        citations: matched.map(_paymentToChunk).toList(),
+      );
+    }
+
+    // 2. Top expenses
+    if (lower.contains('top') ||
+        lower.contains('상위') ||
+        lower.contains('가장 많이') ||
+        lower.contains('이번 주 지출')) {
+      final nowLocal = _clock().toLocal();
+      var candidates = payments.where(
+        (p) => !p.isCancelled && p.effectiveAmount > 0,
+      );
+      if (lower.contains('이번 주')) {
+        final weekStart = DateTime(
+          nowLocal.year,
+          nowLocal.month,
+          nowLocal.day,
+        ).subtract(const Duration(days: 6));
+        candidates = candidates.where(
+          (p) => !p.timestampUtc.toLocal().isBefore(weekStart),
+        );
+      } else if (lower.contains('이번 달')) {
+        final monthKey =
+            '${nowLocal.year.toString().padLeft(4, '0')}-${nowLocal.month.toString().padLeft(2, '0')}';
+        candidates = candidates.where(
+          (p) => formatDateKey(p.timestampUtc.toLocal()).startsWith(monthKey),
+        );
+      }
+      final sorted = candidates.toList()
+        ..sort((a, b) => b.effectiveAmount.compareTo(a.effectiveAmount));
+      final top = sorted.take(3).toList();
+      if (top.isEmpty) {
+        return (answer: '해당 기간의 지출 내역이 없습니다.', citations: const []);
+      }
+      final total = top.fold<int>(0, (s, p) => s + p.effectiveAmount);
+      final lines = [
+        for (var i = 0; i < top.length; i++)
+          '${i + 1}. ${top[i].merchant}: ${formatKrw(top[i].effectiveAmount)}',
+      ].join('\n');
+      return (
+        answer: '상위 지출 ${top.length}건 (합계 ${formatKrw(total)}):\n$lines',
+        citations: top.map(_paymentToChunk).toList(),
+      );
+    }
+
+    // 3. Time / study trends
+    if (lower.contains('시간') ||
+        lower.contains('추이') ||
+        lower.contains('공부') ||
+        lower.contains('학습') ||
+        lower.contains('운동') ||
+        lower.contains('수면') ||
+        lower.contains('업무')) {
+      final keywordMap = {
+        '공부': 'cat_study',
+        '학습': 'cat_study',
+        '운동': 'cat_health',
+        '수면': 'cat_sleep',
+        '업무': 'cat_work',
+      };
+      String? targetCatId;
+      for (final entry in keywordMap.entries) {
+        if (lower.contains(entry.key)) {
+          targetCatId = entry.value;
+          break;
+        }
+      }
+      final matched = activities.where((a) {
+        if (targetCatId != null) return a.categoryId == targetCatId;
+        return true;
+      }).toList();
+      if (matched.isEmpty) {
+        return (answer: '일치하는 시간 기록이 없습니다.', citations: const []);
+      }
+      final totalMins = matched.fold<int>(0, (s, a) => s + a.durationMinutes);
+      final lines = matched
+          .take(5)
+          .map(
+            (a) => '• ${a.title} (${formatDurationMinutes(a.durationMinutes)})',
+          )
+          .join('\n');
+      return (
+        answer:
+            '총 ${formatDurationMinutes(totalMins)} (${matched.length}건):\n$lines',
+        citations: matched.take(5).map(_activityToChunk).toList(),
+      );
+    }
+
+    // 4. Total / sum
+    if (lower.contains('총금액') ||
+        lower.contains('합계') ||
+        lower.contains('얼마') ||
+        lower.contains('총 지출')) {
+      final stopWords = {'총금액', '합계', '얼마', '총', '지출', '은', '는', '이', '가'};
+      final tokens = lower
+          .split(RegExp(r'\s+'))
+          .where((t) => t.isNotEmpty && !stopWords.contains(t))
+          .toList();
+      final matched = payments.where((p) {
+        if (p.isCancelled || p.effectiveAmount <= 0) return false;
+        if (tokens.isEmpty) return true;
+        final catName = categoryById(p.categoryId)?.name.toLowerCase() ?? '';
+        final haystack =
+            '${p.merchant.toLowerCase()} $catName ${p.memo.toLowerCase()}';
+        return tokens.any((t) => haystack.contains(t));
+      }).toList();
+      final total = matched.fold<int>(0, (s, p) => s + p.effectiveAmount);
+      return (
+        answer: '총 ${matched.length}건 합계 ${formatKrw(total)}입니다.',
+        citations: matched.take(5).map(_paymentToChunk).toList(),
+      );
+    }
+
+    // 5. Default hybrid search
     final hits = const HybridSearchEngine().search(
       query: query,
       chunks: buildLiveSearchCorpus(),
-      limit: 3,
+      limit: 5,
     );
     if (hits.isEmpty) {
-      return '"$query"와 일치하는 로컬 기록을 찾지 못했습니다.';
+      return (answer: '"$query"와 일치하는 로컬 기록을 찾지 못했습니다.', citations: const []);
     }
     final summary = hits
         .map((h) => '• [${h.chunk.dateKey}] ${h.chunk.text}')
         .join('\n');
-    return '로컬 기록 ${hits.length}건을 찾았습니다:\n$summary';
+    return (
+      answer: '로컬 기록 ${hits.length}건을 찾았습니다:\n$summary',
+      citations: hits.map((h) => h.chunk).toList(),
+    );
+  }
+
+  String answerNaturalQuery(String query) => queryLocalAi(query).answer;
+
+  Category? categoryById(String id) {
+    for (final c in _categories) {
+      if (c.id == id) return c;
+    }
+    return null;
   }
 
   void upsertCategory(Category category) {
@@ -710,42 +932,89 @@ class TdayStore extends ChangeNotifier {
     _commit();
   }
 
+  void deleteCategory(String id) {
+    for (var i = 0; i < _categories.length; i++) {
+      if (_categories[i].parentCategoryId == id) {
+        _categories[i] = Category(
+          id: _categories[i].id,
+          name: _categories[i].name,
+          type: _categories[i].type,
+          parentCategoryId: null,
+          tone: _categories[i].tone,
+          iconName: _categories[i].iconName,
+          isDefault: _categories[i].isDefault,
+        );
+      }
+    }
+    for (var i = 0; i < _activities.length; i++) {
+      if (_activities[i].categoryId == id) {
+        _activities[i] = _activities[i].copyWith(categoryId: 'cat_work');
+      }
+    }
+    for (var i = 0; i < _payments.length; i++) {
+      if (_payments[i].categoryId == id) {
+        _payments[i] = _payments[i].copyWith(categoryId: 'cat_food');
+      }
+    }
+    _categories.removeWhere((c) => c.id == id);
+    _commit();
+  }
+
+  void upsertPairedDevice(PairedDevice device) {
+    final idx = _pairedDevices.indexWhere((d) => d.id == device.id);
+    if (idx == -1) {
+      _pairedDevices.add(device);
+    } else {
+      _pairedDevices[idx] = device;
+    }
+    _commit();
+  }
+
+  void removePairedDevice(String id) {
+    _pairedDevices.removeWhere((d) => d.id == id);
+    _commit();
+  }
+
+  void markAllNotificationsParsed() {
+    for (var i = 0; i < _rawNotifications.length; i++) {
+      final n = _rawNotifications[i];
+      if (!n.isParsed) {
+        _rawNotifications[i] = RawNotificationItem(
+          id: n.id,
+          packageName: n.packageName,
+          title: n.title,
+          body: n.body,
+          receivedAtUtc: n.receivedAtUtc,
+          isParsed: true,
+        );
+      }
+    }
+    _commit();
+  }
+
   void updateLlmConfig(LlmConfig config) {
     _llmConfig = config;
     _commit();
   }
 
   Map<String, Object?> toJson() => {
+    'schemaVersion': 2,
     'themeMode': _themeMode.name,
     'appSettings': _appSettings.toJson(),
-    'activities': [
-      for (final a in _activities)
-        {
-          'id': a.id,
-          'title': a.title,
-          'startUtc': a.startUtc.toIso8601String(),
-          'endUtc': a.endUtc.toIso8601String(),
-          'categoryId': a.categoryId,
-          'note': a.note,
-          'sourceVersion': a.sourceVersion.name,
-          'isDeleted': a.isDeleted,
-          'updatedAtUtc': a.updatedAtUtc.toIso8601String(),
-        },
-    ],
-    'payments': [
-      for (final p in _payments)
-        {
-          'id': p.id,
-          'timestampUtc': p.timestampUtc.toIso8601String(),
-          'amount': p.amount,
-          'merchant': p.merchant,
-          'categoryId': p.categoryId,
-          'isCancelled': p.isCancelled,
-          'refundedAmount': p.refundedAmount,
-          'myShareAmount': p.myShareAmount,
-          'isDeleted': p.isDeleted,
-        },
-    ],
+    'llmConfig': _llmConfig.toJson(),
+    'categories': _categories.map((c) => c.toJson()).toList(),
+    'activities': _activities.map((a) => a.toJson()).toList(),
+    'payments': _payments.map((p) => p.toJson()).toList(),
+    'subscriptions': _subscriptions.map((s) => s.toJson()).toList(),
+    'budgets': _budgets.map((b) => b.toJson()).toList(),
+    'todos': _todos.map((t) => t.toJson()).toList(),
+    'habitLogs': _habitLogs.map((h) => h.toJson()).toList(),
+    'quickNotes': _quickNotes.map((n) => n.toJson()).toList(),
+    'routineTemplates': _routineTemplates.map((r) => r.toJson()).toList(),
+    'rawNotifications': _rawNotifications.map((n) => n.toJson()).toList(),
+    'changeLogs': _changeLogs.map((c) => c.toJson()).toList(),
+    'pairedDevices': _pairedDevices.map((d) => d.toJson()).toList(),
+    'ragChunks': _ragChunks.map((r) => r.toJson()).toList(),
   };
 
   void loadFromJson(Map<String, Object?> json) {
@@ -760,42 +1029,122 @@ class TdayStore extends ChangeNotifier {
     if (settingsRaw is Map<String, Object?>) {
       _appSettings = AppSettings.fromJson(settingsRaw);
     }
+    final llmRaw = json['llmConfig'];
+    if (llmRaw is Map<String, Object?>) {
+      _llmConfig = LlmConfig.fromJson(llmRaw);
+    }
+    final catsRaw = json['categories'];
+    if (catsRaw is List) {
+      _categories
+        ..clear()
+        ..addAll(
+          catsRaw.whereType<Map<String, Object?>>().map(Category.fromJson),
+        );
+    }
+    if (_categories.isEmpty) {
+      _categories.addAll(TdaySeedData.categories());
+    }
     final actsRaw = json['activities'];
     if (actsRaw is List) {
-      _activities.clear();
-      for (final item in actsRaw.whereType<Map<String, Object?>>()) {
-        _activities.add(
-          ActivityBlock(
-            id: item['id'] as String? ?? '',
-            title: item['title'] as String? ?? '',
-            startUtc: DateTime.parse(item['startUtc'] as String),
-            endUtc: DateTime.parse(item['endUtc'] as String),
-            categoryId: item['categoryId'] as String? ?? 'cat_work',
-            note: item['note'] as String? ?? '',
-            isDeleted: item['isDeleted'] as bool? ?? false,
-            updatedAtUtc: DateTime.parse(item['updatedAtUtc'] as String),
-          ),
+      _activities
+        ..clear()
+        ..addAll(
+          actsRaw.whereType<Map<String, Object?>>().map(ActivityBlock.fromJson),
         );
-      }
     }
     final paysRaw = json['payments'];
     if (paysRaw is List) {
-      _payments.clear();
-      for (final item in paysRaw.whereType<Map<String, Object?>>()) {
-        _payments.add(
-          PaymentLog(
-            id: item['id'] as String? ?? '',
-            timestampUtc: DateTime.parse(item['timestampUtc'] as String),
-            amount: item['amount'] as int? ?? 0,
-            merchant: item['merchant'] as String? ?? '',
-            categoryId: item['categoryId'] as String? ?? 'cat_food',
-            isCancelled: item['isCancelled'] as bool? ?? false,
-            refundedAmount: item['refundedAmount'] as int? ?? 0,
-            myShareAmount: item['myShareAmount'] as int?,
-            isDeleted: item['isDeleted'] as bool? ?? false,
+      _payments
+        ..clear()
+        ..addAll(
+          paysRaw.whereType<Map<String, Object?>>().map(PaymentLog.fromJson),
+        );
+    }
+    final subsRaw = json['subscriptions'];
+    if (subsRaw is List) {
+      _subscriptions
+        ..clear()
+        ..addAll(
+          subsRaw.whereType<Map<String, Object?>>().map(Subscription.fromJson),
+        );
+    }
+    final budsRaw = json['budgets'];
+    if (budsRaw is List) {
+      _budgets
+        ..clear()
+        ..addAll(
+          budsRaw.whereType<Map<String, Object?>>().map(Budget.fromJson),
+        );
+    }
+    final todosRaw = json['todos'];
+    if (todosRaw is List) {
+      _todos
+        ..clear()
+        ..addAll(
+          todosRaw.whereType<Map<String, Object?>>().map(TodoSchedule.fromJson),
+        );
+    }
+    final habitsRaw = json['habitLogs'];
+    if (habitsRaw is List) {
+      _habitLogs
+        ..clear()
+        ..addAll(
+          habitsRaw.whereType<Map<String, Object?>>().map(HabitLog.fromJson),
+        );
+    }
+    final notesRaw = json['quickNotes'];
+    if (notesRaw is List) {
+      _quickNotes
+        ..clear()
+        ..addAll(
+          notesRaw.whereType<Map<String, Object?>>().map(QuickNote.fromJson),
+        );
+    }
+    final routinesRaw = json['routineTemplates'];
+    if (routinesRaw is List) {
+      _routineTemplates
+        ..clear()
+        ..addAll(
+          routinesRaw.whereType<Map<String, Object?>>().map(
+            RoutineTemplate.fromJson,
           ),
         );
-      }
+    }
+    final notifsRaw = json['rawNotifications'];
+    if (notifsRaw is List) {
+      _rawNotifications
+        ..clear()
+        ..addAll(
+          notifsRaw.whereType<Map<String, Object?>>().map(
+            RawNotificationItem.fromJson,
+          ),
+        );
+    }
+    final changesRaw = json['changeLogs'];
+    if (changesRaw is List) {
+      _changeLogs
+        ..clear()
+        ..addAll(
+          changesRaw.whereType<Map<String, Object?>>().map(ChangeLog.fromJson),
+        );
+    }
+    final devicesRaw = json['pairedDevices'];
+    if (devicesRaw is List) {
+      _pairedDevices
+        ..clear()
+        ..addAll(
+          devicesRaw.whereType<Map<String, Object?>>().map(
+            PairedDevice.fromJson,
+          ),
+        );
+    }
+    final chunksRaw = json['ragChunks'];
+    if (chunksRaw is List) {
+      _ragChunks
+        ..clear()
+        ..addAll(
+          chunksRaw.whereType<Map<String, Object?>>().map(RagChunk.fromJson),
+        );
     }
     notifyListeners();
   }

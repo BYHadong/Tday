@@ -1,8 +1,13 @@
-import 'package:flutter/services.dart';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/platform.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
@@ -27,23 +32,24 @@ enum ExportFormat {
 }
 
 /// SCR-009: 리포트 내보내기 & 데이터 가져오기 화면.
-class ExportImportScreen extends StatefulWidget {
+class ExportImportScreen extends ConsumerStatefulWidget {
   const ExportImportScreen({
     super.key,
-    required this.store,
     this.clock = defaultClock,
     this.onPickImportBytes,
+    this.fileService,
   });
-
-  final TdayStore store;
   final Clock clock;
   final Future<Uint8List?> Function()? onPickImportBytes;
+  final PlatformFileService? fileService;
 
   @override
-  State<ExportImportScreen> createState() => _ExportImportScreenState();
+  ConsumerState<ExportImportScreen> createState() => _ExportImportScreenState();
 }
 
-class _ExportImportScreenState extends State<ExportImportScreen> {
+class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   ExportPeriod _period = ExportPeriod.weekly;
   ExportFormat _format = ExportFormat.pdf;
   bool _includeActivities = true;
@@ -56,7 +62,10 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
   int _amountCol = 2;
   int _categoryCol = 3;
   final _pasteController = TextEditingController();
+  ParsedImportTable _importTable = ParsedImportTable.empty;
   List<ImportedRow> _previewRows = const [];
+  late final PlatformFileService _fileService =
+      widget.fileService ?? createPlatformFileService();
 
   @override
   void dispose() {
@@ -64,42 +73,93 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
     super.dispose();
   }
 
+  bool _inPeriod(DateTime utcTime) {
+    final nowLocal = widget.clock().toLocal();
+    final local = utcTime.toLocal();
+    return switch (_period) {
+      ExportPeriod.weekly => !local.isBefore(
+        DateTime(
+          nowLocal.year,
+          nowLocal.month,
+          nowLocal.day,
+        ).subtract(const Duration(days: 6)),
+      ),
+      ExportPeriod.monthly =>
+        local.year == nowLocal.year && local.month == nowLocal.month,
+      ExportPeriod.all => true,
+    };
+  }
+
   String _buildPreview() {
     final dateKey = formatDateKey(widget.clock().toLocal());
     final activities = _includeActivities
-        ? widget.store.activities
+        ? _store.activities.where((a) => _inPeriod(a.startUtc)).toList()
         : const <ActivityBlock>[];
     final payments = _includePayments
-        ? widget.store.payments
+        ? _store.payments.where((p) => _inPeriod(p.timestampUtc)).toList()
         : const <PaymentLog>[];
+    final subscriptions = _includeSubscriptions
+        ? _store.subscriptions
+        : const <Subscription>[];
+    final statsSummary = _includeStats
+        ? '활동 ${activities.length}건 · 지출 ${payments.length}건'
+        : null;
 
     return switch (_format) {
       ExportFormat.markdown => ReportFormatter.toObsidianMarkdown(
         dateKey: dateKey,
         activities: activities,
         payments: payments,
-        categoriesById: widget.store.categoriesById,
+        categoriesById: _store.categoriesById,
+        periodLabel: _period.label,
+        subscriptions: subscriptions,
+        statsSummary: statsSummary,
       ),
       ExportFormat.csv => ReportFormatter.toPaymentsCsv(
         payments: payments,
-        categoriesById: widget.store.categoriesById,
+        categoriesById: _store.categoriesById,
+        periodLabel: _period.label,
+        subscriptions: subscriptions,
+        statsSummary: statsSummary,
       ),
       ExportFormat.pdf => ReportFormatter.toPrintableHtml(
         dateKey: dateKey,
         activities: activities,
         payments: payments,
+        categoriesById: _store.categoriesById,
+        periodLabel: _period.label,
+        subscriptions: subscriptions,
+        statsSummary: statsSummary,
       ),
     };
   }
 
+  void _recomputePreview() {
+    _previewRows = ImportMapper.mapTable(
+      _importTable,
+      existingPayments: _store.payments,
+      dateCol: _dateCol,
+      titleCol: _titleCol,
+      amountCol: _amountCol,
+      categoryCol: _categoryCol,
+    );
+  }
+
+  void _applyTable(ParsedImportTable table) {
+    final mapping = ImportMapper.detectColumns(table.headers);
+    setState(() {
+      _importTable = table;
+      _dateCol = mapping.dateCol;
+      _titleCol = mapping.titleCol;
+      _amountCol = mapping.amountCol;
+      _categoryCol = mapping.categoryCol;
+      _recomputePreview();
+    });
+  }
+
   void _loadFromCsvText(String csvText) {
     final normalized = csvText.replaceAll('\t', ',');
-    setState(() {
-      _previewRows = ImportMapper.fromCsv(
-        normalized,
-        existingPayments: widget.store.payments,
-      );
-    });
+    _applyTable(ImportMapper.parseCsvTable(normalized));
   }
 
   void _loadSampleCsv() {
@@ -111,43 +171,63 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
   }
 
   Future<void> _pickFile() async {
-    final picker = widget.onPickImportBytes;
-    if (picker == null) {
-      _loadSampleCsv();
-      return;
-    }
-    final bytes = await picker();
-    if (bytes == null || !mounted) return;
-    setState(() {
-      _previewRows = ImportMapper.fromXlsxBytes(
-        bytes,
-        existingPayments: widget.store.payments,
+    Uint8List? bytes;
+    if (widget.onPickImportBytes != null) {
+      bytes = await widget.onPickImportBytes!();
+    } else {
+      final picked = await _fileService.pickFile(
+        allowedExtensions: const ['csv', 'xlsx', 'tsv'],
       );
-    });
+      bytes = picked?.bytes;
+    }
+    if (bytes == null || !mounted) return;
+    final isZip = bytes.length >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4B;
+    if (isZip) {
+      _applyTable(ImportMapper.parseXlsxTable(bytes));
+    } else {
+      final text = utf8
+          .decode(bytes, allowMalformed: true)
+          .replaceAll('\t', ',');
+      _applyTable(ImportMapper.parseCsvTable(text));
+    }
+  }
+
+  String _resolveCategoryId(String categoryName) {
+    final trimmed = categoryName.trim();
+    if (trimmed.isNotEmpty) {
+      final match = _store.categories
+          .where((c) => c.name == trimmed)
+          .firstOrNull;
+      if (match != null) return match.id;
+    }
+    if (_store.categories.any((c) => c.id == 'cat_etc')) {
+      return 'cat_etc';
+    }
+    return 'cat_food';
   }
 
   void _commitImport() {
     final toImport = _skipDuplicates
         ? _previewRows.where((r) => !r.isDuplicate).toList()
         : _previewRows;
-    final catId = widget.store.categories.isNotEmpty
-        ? widget.store.categories.first.id
-        : 'cat_food';
     for (var i = 0; i < toImport.length; i++) {
       final row = toImport[i];
       final parsedDate = DateTime.tryParse(row.dateKey) ?? widget.clock();
-      widget.store.upsertPayment(
+      _store.upsertPayment(
         PaymentLog(
           id: 'imp_${widget.clock().millisecondsSinceEpoch}_$i',
           timestampUtc: parsedDate.toUtc(),
           amount: row.amountKrw,
           merchant: row.title,
-          categoryId: catId,
+          categoryId: _resolveCategoryId(row.categoryName),
           sourceVersion: SourceVersion.imported,
         ),
       );
     }
-    setState(() => _previewRows = const []);
+    setState(() {
+      _importTable = ParsedImportTable.empty;
+      _previewRows = const [];
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${toImport.length}건 가져오기가 완료되었습니다.')),
     );
@@ -155,12 +235,28 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
 
   Future<void> _exportReport() async {
     final content = _buildPreview();
-    await Clipboard.setData(ClipboardData(text: content));
+    final dateKey = formatDateKey(widget.clock().toLocal());
+    final (ext, mime) = switch (_format) {
+      ExportFormat.csv => ('csv', 'text/csv'),
+      ExportFormat.markdown => ('md', 'text/markdown'),
+      ExportFormat.pdf => ('html', 'text/html'),
+    };
+    final utf8Bytes = utf8.encode(content);
+    final bytes = _format == ExportFormat.csv
+        ? Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8Bytes])
+        : Uint8List.fromList(utf8Bytes);
+    final saved = await _fileService.saveFile(
+      suggestedName: 'tday_report_$dateKey.$ext',
+      bytes: bytes,
+      mimeType: mime,
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '${_format.label} (${content.length}자)가 클립보드에 복사되었습니다.',
+          saved != null
+              ? '${_format.label} 파일이 저장되었습니다.'
+              : '${_format.label} 내보내기가 취소되었습니다.',
         ),
       ),
     );
@@ -168,9 +264,9 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.store,
-      builder: (context, _) {
+    return Consumer(
+      builder: (context, ref, _) {
+        ref.watch(tdayStoreProvider);
         return DefaultTabController(
           length: 2,
           child: Scaffold(
@@ -184,7 +280,7 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
               ),
             ),
             body: TdayStateView(
-              mode: widget.store.uiStateMode,
+              mode: ref.watch(uiStateModeProvider),
               child: TabBarView(
                 children: [
                   _ExportTab(
@@ -208,6 +304,7 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
                   ),
                   _ImportTab(
                     rows: _previewRows,
+                    headers: _importTable.headers,
                     skipDuplicates: _skipDuplicates,
                     dateCol: _dateCol,
                     titleCol: _titleCol,
@@ -216,11 +313,22 @@ class _ExportImportScreenState extends State<ExportImportScreen> {
                     pasteController: _pasteController,
                     onToggleSkipDuplicates: (v) =>
                         setState(() => _skipDuplicates = v),
-                    onDateColChanged: (v) => setState(() => _dateCol = v),
-                    onTitleColChanged: (v) => setState(() => _titleCol = v),
-                    onAmountColChanged: (v) => setState(() => _amountCol = v),
-                    onCategoryColChanged: (v) =>
-                        setState(() => _categoryCol = v),
+                    onDateColChanged: (v) => setState(() {
+                      _dateCol = v;
+                      _recomputePreview();
+                    }),
+                    onTitleColChanged: (v) => setState(() {
+                      _titleCol = v;
+                      _recomputePreview();
+                    }),
+                    onAmountColChanged: (v) => setState(() {
+                      _amountCol = v;
+                      _recomputePreview();
+                    }),
+                    onCategoryColChanged: (v) => setState(() {
+                      _categoryCol = v;
+                      _recomputePreview();
+                    }),
                     onParsePasted: () =>
                         _loadFromCsvText(_pasteController.text),
                     onLoadSample: _loadSampleCsv,
@@ -344,7 +452,10 @@ class _ExportTab extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('A4 리포트 실시간 미리보기', style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              'A4 리포트 실시간 미리보기',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             const SizedBox(height: TdaySpace.s12),
             Container(
               width: double.infinity,
@@ -402,6 +513,7 @@ class _ExportTab extends StatelessWidget {
 class _ImportTab extends StatelessWidget {
   const _ImportTab({
     required this.rows,
+    required this.headers,
     required this.skipDuplicates,
     required this.dateCol,
     required this.titleCol,
@@ -420,6 +532,7 @@ class _ImportTab extends StatelessWidget {
   });
 
   final List<ImportedRow> rows;
+  final List<String> headers;
   final bool skipDuplicates;
   final int dateCol;
   final int titleCol;
@@ -537,21 +650,25 @@ class _ImportTab extends StatelessWidget {
                       _ColDropdown(
                         label: '날짜',
                         value: dateCol,
+                        headers: headers,
                         onChanged: onDateColChanged,
                       ),
                       _ColDropdown(
                         label: '내용',
                         value: titleCol,
+                        headers: headers,
                         onChanged: onTitleColChanged,
                       ),
                       _ColDropdown(
                         label: '금액',
                         value: amountCol,
+                        headers: headers,
                         onChanged: onAmountColChanged,
                       ),
                       _ColDropdown(
                         label: '카테고리',
                         value: categoryCol,
+                        headers: headers,
                         onChanged: onCategoryColChanged,
                       ),
                     ],
@@ -595,28 +712,38 @@ class _ColDropdown extends StatelessWidget {
   const _ColDropdown({
     required this.label,
     required this.value,
+    required this.headers,
     required this.onChanged,
   });
 
   final String label;
   final int value;
+  final List<String> headers;
   final ValueChanged<int> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final count = headers.isNotEmpty ? headers.length : 4;
+    final items = List.generate(
+      count,
+      (i) => DropdownMenuItem(
+        value: i,
+        child: Text(
+          headers.isNotEmpty && headers[i].isNotEmpty
+              ? '${i + 1}: ${headers[i]}'
+              : '열 ${i + 1}',
+        ),
+      ),
+    );
+    final safeValue = value >= 0 && value < count ? value : 0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('$label: ', style: Theme.of(context).textTheme.labelMedium),
         DropdownButton<int>(
-          value: value,
+          value: safeValue,
           isDense: true,
-          items: const [
-            DropdownMenuItem(value: 0, child: Text('열 1')),
-            DropdownMenuItem(value: 1, child: Text('열 2')),
-            DropdownMenuItem(value: 2, child: Text('열 3')),
-            DropdownMenuItem(value: 3, child: Text('열 4')),
-          ],
+          items: items,
           onChanged: (v) {
             if (v != null) onChanged(v);
           },

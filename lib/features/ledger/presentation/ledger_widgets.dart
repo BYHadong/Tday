@@ -58,7 +58,7 @@ class LedgerBudgetSummaryCard extends StatelessWidget {
                 ),
                 const SizedBox(width: TdaySpace.s8),
                 Text(
-                  '예산 ${formatKrw(budgetLimit)}',
+                  budgetLimit <= 0 ? '예산 미설정' : '예산 ${formatKrw(budgetLimit)}',
                   style: Theme.of(context).textTheme.bodySmall?.tabular.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -66,18 +66,22 @@ class LedgerBudgetSummaryCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: TdaySpace.s12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(TdayRadius.full),
-              child: LinearProgressIndicator(
-                value: ratio.clamp(0.0, 1.0),
-                minHeight: 8,
-                color: progressColor,
-                backgroundColor: scheme.surfaceContainerHighest,
+            ExcludeSemantics(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+                child: LinearProgressIndicator(
+                  value: ratio.clamp(0.0, 1.0),
+                  minHeight: 8,
+                  color: progressColor,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                ),
               ),
             ),
             const SizedBox(height: TdaySpace.s8),
             Text(
-              '예산의 $percent% 사용',
+              budgetLimit <= 0
+                  ? '정산·예산 탭에서 목표 예산을 설정하세요'
+                  : '예산의 $percent% 사용',
               style: Theme.of(context).textTheme.bodySmall?.tabular.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -588,13 +592,18 @@ class _BudgetRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ratio = progress.ratio;
-    final barColor = ratio >= 1.0
+    final hasLimit = progress.limit > 0;
+    final ratio = hasLimit ? progress.ratio : 0.0;
+    final barColor = !hasLimit
+        ? scheme.onSurfaceVariant
+        : ratio >= 1.0
         ? scheme.error
         : ratio >= 0.8
         ? scheme.tertiary
         : scheme.primary;
-    final statusText = ratio >= 1.0
+    final statusText = !hasLimit
+        ? '예산 미설정'
+        : ratio >= 1.0
         ? '초과'
         : ratio >= 0.8
         ? '주의'
@@ -615,19 +624,23 @@ class _BudgetRow extends StatelessWidget {
             ),
             const Spacer(),
             Text(
-              '${formatKrw(progress.spent)} / ${formatKrw(progress.limit)}',
+              hasLimit
+                  ? '${formatKrw(progress.spent)} / ${formatKrw(progress.limit)}'
+                  : '${formatKrw(progress.spent)} / 미설정',
               style: Theme.of(context).textTheme.bodySmall?.tabular,
             ),
           ],
         ),
         const SizedBox(height: TdaySpace.s4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(TdayRadius.full),
-          child: LinearProgressIndicator(
-            value: ratio.clamp(0.0, 1.0),
-            minHeight: 8,
-            color: barColor,
-            backgroundColor: scheme.surfaceContainerHighest,
+        ExcludeSemantics(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(TdayRadius.full),
+            child: LinearProgressIndicator(
+              value: hasLimit ? ratio.clamp(0.0, 1.0) : 0.0,
+              minHeight: 8,
+              color: barColor,
+              backgroundColor: scheme.surfaceContainerHighest,
+            ),
           ),
         ),
       ],

@@ -77,6 +77,7 @@ abstract final class StatsCalculator {
     required StatsPeriod period,
     required DateTime nowLocal,
     StatsAxis axis = StatsAxis.cross,
+    List<Subscription> subscriptions = const [],
     DateTime? customStart,
     DateTime? customEnd,
   }) {
@@ -99,6 +100,19 @@ abstract final class StatsCalculator {
       if (endCutoff != null && local.isAfter(endCutoff)) continue;
       amountByCat[pay.categoryId] =
           (amountByCat[pay.categoryId] ?? 0) + pay.effectiveAmount;
+    }
+
+    if (axis != StatsAxis.time) {
+      for (final sub in subscriptions) {
+        if (!sub.isActive) continue;
+        final scaled = switch (period) {
+          StatsPeriod.weekly => (sub.amount / 4.33).round(),
+          StatsPeriod.monthly => sub.amount,
+          StatsPeriod.yearly => sub.amount * 12,
+          StatsPeriod.custom => sub.amount,
+        };
+        amountByCat[sub.categoryId] = (amountByCat[sub.categoryId] ?? 0) + scaled;
+      }
     }
 
     final catIds = {...minutesByCat.keys, ...amountByCat.keys};
@@ -136,14 +150,18 @@ abstract final class StatsCalculator {
     required StatsPeriod period,
     required StatsAxis axis,
     required DateTime nowLocal,
+    DateTime? customStart,
+    DateTime? customEnd,
   }) {
-    final cutoff = _cutoff(nowLocal, period);
+    final cutoff = _cutoff(nowLocal, period, customStart: customStart);
+    final endCutoff = period == StatsPeriod.custom ? customEnd : null;
     final minutesGrid = List.generate(7, (_) => List<int>.filled(6, 0));
     final amountGrid = List.generate(7, (_) => List<int>.filled(6, 0));
 
     for (final act in activities) {
       final local = act.startUtc.toLocal();
       if (local.isBefore(cutoff)) continue;
+      if (endCutoff != null && local.isAfter(endCutoff)) continue;
       final wd = local.weekday - 1;
       final slot = local.hour ~/ 4;
       minutesGrid[wd][slot] += act.durationMinutes;
@@ -152,6 +170,7 @@ abstract final class StatsCalculator {
     for (final pay in payments) {
       final local = pay.timestampUtc.toLocal();
       if (local.isBefore(cutoff)) continue;
+      if (endCutoff != null && local.isAfter(endCutoff)) continue;
       final wd = local.weekday - 1;
       final slot = local.hour ~/ 4;
       amountGrid[wd][slot] += pay.effectiveAmount;

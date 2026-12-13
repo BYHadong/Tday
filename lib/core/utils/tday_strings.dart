@@ -17,4 +17,12 @@ class TdayStrings {
   String get save => isEnglish ? 'Save' : '저장';
   String get cancel => isEnglish ? 'Cancel' : '취소';
   String get revert => isEnglish ? 'Revert' : '되돌리기';
+  String get write => isEnglish ? 'Write' : '기록';
+  String get writeAndTimeline => isEnglish ? 'Write & Timeline' : '기록 · 타임라인';
+  String get ledgerAndStats => isEnglish ? 'Ledger & Stats' : '가계 · 통계';
+  String get settingsTitle => isEnglish ? 'Settings' : '설정';
+  String get exportImport => isEnglish ? 'Export / Import' : '내보내기 / 가져오기';
+  String get categories => isEnglish ? 'Categories' : '카테고리 관리';
+  String get pairing => isEnglish ? 'Device Pairing' : '기기 페어링';
+  String get llmSettings => isEnglish ? 'AI / LLM Settings' : 'AI / LLM 설정';
 }

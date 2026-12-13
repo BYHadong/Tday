@@ -15,6 +15,7 @@ void main() {
       });
 
       var tick = 0;
+      const passphrase = 'test-backup-passphrase';
       final service = createLocalBackupService(
         nowUtc: () => DateTime.utc(2026, 12, 12, 0, 0, ++tick),
       );
@@ -22,33 +23,53 @@ void main() {
       await service.exportSnapshot(
         backupDirPath: tempDir.path,
         data: {'v': 1},
+        passphrase: passphrase,
         retainCount: 2,
       );
       await service.exportSnapshot(
         backupDirPath: tempDir.path,
         data: {'v': 2},
+        passphrase: passphrase,
         retainCount: 2,
       );
       final meta3 = await service.exportSnapshot(
         backupDirPath: tempDir.path,
         data: {'v': 3},
+        passphrase: passphrase,
         retainCount: 2,
       );
 
       expect(meta3.filePath.endsWith('.tdayenc'), isTrue);
       expect(meta3.isEncryptedEnvelope, isTrue);
 
-      final snapshots = await service.listSnapshots(tempDir.path);
-      expect(snapshots, hasLength(2));
+      final snapshotsNoPass = await service.listSnapshots(tempDir.path);
+      expect(snapshotsNoPass, hasLength(2));
+      expect(snapshotsNoPass.first.recordCount, 0);
 
-      final preview = await service.previewSnapshot(snapshots.first.filePath);
+      final snapshots = await service.listSnapshots(
+        tempDir.path,
+        passphrase: passphrase,
+      );
+      expect(snapshots, hasLength(2));
+      expect(snapshots.first.recordCount, 1);
+
+      final preview = await service.previewSnapshot(
+        snapshots.first.filePath,
+        passphrase: passphrase,
+      );
       expect(preview.payload['v'], 3);
 
-      final restored = await service.restoreSnapshot(snapshots.first.filePath);
+      final restored = await service.restoreSnapshot(
+        snapshots.first.filePath,
+        passphrase: passphrase,
+      );
       expect(restored['v'], 3);
 
       final bytes = await File(snapshots.first.filePath).readAsBytes();
-      final imported = await service.importSnapshotBytes(bytes);
+      final imported = await service.importSnapshotBytes(
+        bytes,
+        passphrase: passphrase,
+      );
       expect(imported.payload['v'], 3);
 
       expect(
@@ -58,6 +79,10 @@ void main() {
         ),
         throwsA(isA<LocalBackupException>()),
       );
+
+      final deletedCount = await service.deleteAllSnapshots(tempDir.path);
+      expect(deletedCount, 2);
+      expect(await service.listSnapshots(tempDir.path), isEmpty);
     });
 
     test('defaultBackupDirectory returns platform-aware path', () async {

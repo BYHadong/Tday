@@ -5,6 +5,8 @@ import 'package:tday/core/domain/domain.dart';
 import 'package:tday/features/insights/insights.dart';
 import 'package:tday/theme/tday_theme.dart';
 
+import '../../helpers/tday_test_app.dart';
+
 void main() {
   Widget wrap(Widget child, {Size size = const Size(390, 844)}) {
     return MediaQuery(
@@ -20,16 +22,9 @@ void main() {
     tester,
   ) async {
     final store = TdayStore(clock: () => DateTime.utc(2026, 12, 11));
-    var exported = false;
-
-    await tester.pumpWidget(
-      wrap(
-        StatsScreen(
-          store: store,
-          clock: () => DateTime.utc(2026, 12, 11),
-          onExportTap: () => exported = true,
-        ),
-      ),
+    final router = await tester.pumpRoutedScreen(
+      StatsScreen(clock: () => DateTime.utc(2026, 12, 11)),
+      store: store,
     );
 
     expect(find.text('통계 & 3축 교차 분석'), findsOneWidget);
@@ -41,7 +36,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('리포트 내보내기'));
-    expect(exported, isTrue);
+    await tester.pumpAndSettle();
+    expect(currentPath(router), TdayRoute.exportImport);
   });
 
   testWidgets('StatsScreen renders wide layout and empty state', (
@@ -49,12 +45,10 @@ void main() {
   ) async {
     final store = TdayStore(clock: () => DateTime.utc(2026, 12, 11));
 
-    await tester.pumpWidget(
+    await tester.pumpTday(
+      store: store,
       wrap(
-        StatsScreen(
-          store: store,
-          clock: () => DateTime.utc(2026, 12, 11),
-        ),
+        StatsScreen(clock: () => DateTime.utc(2026, 12, 11)),
         size: const Size(1440, 900),
       ),
     );
@@ -62,7 +56,7 @@ void main() {
     expect(find.text('카테고리별 시간 vs 지출 비교'), findsOneWidget);
     expect(find.text('요일 × 시간대 소비·활동 히트맵'), findsOneWidget);
 
-    store.setUiStateMode(UiStateMode.empty);
+    tester.setTdayUiState(UiStateMode.empty);
     await tester.pumpAndSettle();
     expect(find.text('분석할 기록이 아직 없습니다'), findsOneWidget);
   });

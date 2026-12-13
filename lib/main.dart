@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/tday_app.dart';
@@ -10,14 +11,18 @@ const String _vaultKey = 'tday_store_v1';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final vault = createLocalVaultStorage();
-  final raw = await vault.readJson(_vaultKey);
+  final vault = await openLocalVaultStorage();
   Map<String, Object?>? saved;
-  if (raw != null && raw.isNotEmpty) {
-    final decoded = jsonDecode(raw);
-    if (decoded is Map<String, Object?>) {
-      saved = decoded;
+  try {
+    final raw = await vault.readJson(_vaultKey);
+    if (raw != null && raw.isNotEmpty) {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, Object?>) {
+        saved = decoded;
+      }
     }
+  } catch (_) {
+    saved = null;
   }
   final store = TdayStore(
     seed: saved == null,
@@ -26,5 +31,10 @@ Future<void> main() async {
   if (saved != null) {
     store.loadFromJson(saved);
   }
-  runApp(TdayApp(store: store));
+  runApp(
+    ProviderScope(
+      overrides: [tdayStoreSourceProvider.overrideWithValue(store)],
+      child: const TdayApp(),
+    ),
+  );
 }

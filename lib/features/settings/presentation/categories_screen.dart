@@ -1,6 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart' hide TdayTone;
@@ -8,23 +10,17 @@ import '../../../theme/tday_theme.dart' as theme show TdayTone;
 
 /// SCR-011: Hierarchical category management with TIME/EXPENSE/BOTH tabs,
 /// reorder, and 7-pastel TdayTone + icon picker.
-class CategoriesScreen extends StatefulWidget {
-  const CategoriesScreen({
-    super.key,
-    required this.store,
-    this.mode = UiStateMode.content,
-  });
-
-  final TdayStore store;
-  final UiStateMode mode;
+class CategoriesScreen extends ConsumerStatefulWidget {
+  const CategoriesScreen({super.key});
 
   @override
-  State<CategoriesScreen> createState() => _CategoriesScreenState();
+  ConsumerState<CategoriesScreen> createState() => _CategoriesScreenState();
 }
 
-class _CategoriesScreenState extends State<CategoriesScreen> {
+class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
   CategoryType _selectedType = CategoryType.time;
-  final Set<String> _deletedIds = {};
 
   void _openCategoryDialog({Category? existing, String? parentId}) {
     showDialog<void>(
@@ -34,8 +30,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         initialTone: existing?.tone ?? TdayTone.sky,
         initialIcon: existing?.iconName ?? 'label',
         onSave: (name, tone, iconName) {
-          final id = existing?.id ?? 'cat_${DateTime.now().microsecondsSinceEpoch}';
-          widget.store.upsertCategory(
+          final id =
+              existing?.id ?? 'cat_${DateTime.now().microsecondsSinceEpoch}';
+          _store.upsertCategory(
             Category(
               id: id,
               name: name,
@@ -64,14 +61,16 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         ],
       ),
       body: TdayStateView(
-        mode: widget.mode,
-        child: ListenableBuilder(
-          listenable: widget.store,
-          builder: (context, _) {
-            final filtered = widget.store.categories
-                .where((c) => c.type == _selectedType && !_deletedIds.contains(c.id))
+        mode: ref.watch(uiStateModeProvider),
+        child: Consumer(
+          builder: (context, ref, _) {
+            ref.watch(tdayStoreProvider);
+            final filtered = _store.categories
+                .where((c) => c.type == _selectedType)
                 .toList();
-            final parents = filtered.where((c) => c.parentCategoryId == null).toList();
+            final parents = filtered
+                .where((c) => c.parentCategoryId == null)
+                .toList();
 
             return Column(
               children: [
@@ -94,14 +93,17 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                       ),
                     ],
                     selected: {_selectedType},
-                    onSelectionChanged: (s) => setState(() => _selectedType = s.first),
+                    onSelectionChanged: (s) =>
+                        setState(() => _selectedType = s.first),
                   ),
                 ),
                 Expanded(
                   child: parents.isEmpty
                       ? const Center(child: Text('등록된 카테고리가 없습니다.'))
                       : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s16),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TdaySpace.s16,
+                          ),
                           itemCount: parents.length,
                           itemBuilder: (context, idx) {
                             final parent = parents[idx];
@@ -112,8 +114,9 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                               parent: parent,
                               children: children,
                               onEdit: (c) => _openCategoryDialog(existing: c),
-                              onAddChild: () => _openCategoryDialog(parentId: parent.id),
-                              onDelete: (id) => setState(() => _deletedIds.add(id)),
+                              onAddChild: () =>
+                                  _openCategoryDialog(parentId: parent.id),
+                              onDelete: (id) => _store.deleteCategory(id),
                             );
                           },
                         ),
@@ -156,7 +159,9 @@ class _CategoryParentCard extends StatelessWidget {
               children: [
                 CircleAvatar(
                   radius: 14,
-                  backgroundColor: colors?.pastel(theme.TdayTone.values[parent.tone.index]),
+                  backgroundColor: colors?.pastel(
+                    theme.TdayTone.values[parent.tone.index],
+                  ),
                   child: Icon(
                     Icons.folder_outlined,
                     size: 16,
@@ -165,7 +170,10 @@ class _CategoryParentCard extends StatelessWidget {
                 ),
                 const SizedBox(width: TdaySpace.s8),
                 Expanded(
-                  child: Text(parent.name, style: Theme.of(context).textTheme.titleMedium),
+                  child: Text(
+                    parent.name,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
                 IconButton(
                   tooltip: '소분류 추가',
@@ -193,7 +201,9 @@ class _CategoryParentCard extends StatelessWidget {
                     .map(
                       (c) => InputChip(
                         label: Text(c.name),
-                        backgroundColor: colors?.pastel(theme.TdayTone.values[c.tone.index]),
+                        backgroundColor: colors?.pastel(
+                          theme.TdayTone.values[c.tone.index],
+                        ),
                         onPressed: () => onEdit(c),
                         onDeleted: () => onDelete(c.id),
                       ),
@@ -226,8 +236,9 @@ class _CategoryEditDialog extends StatefulWidget {
 }
 
 class _CategoryEditDialogState extends State<_CategoryEditDialog> {
-  late final TextEditingController _nameController =
-      TextEditingController(text: widget.initialName);
+  late final TextEditingController _nameController = TextEditingController(
+    text: widget.initialName,
+  );
   late TdayTone _tone = widget.initialTone;
   late String _icon = widget.initialIcon;
 
@@ -265,7 +276,9 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                   (t) => ChoiceChip(
                     label: Text(t.name),
                     selected: _tone == t,
-                    selectedColor: colors?.pastel(theme.TdayTone.values[t.index]),
+                    selectedColor: colors?.pastel(
+                      theme.TdayTone.values[t.index],
+                    ),
                     onSelected: (_) => setState(() => _tone = t),
                   ),
                 )

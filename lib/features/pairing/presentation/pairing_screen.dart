@@ -1,62 +1,59 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
 /// SCR-002: PC-mobile QR pairing, LAN sync status, and network diagnostics.
-class PairingScreen extends StatefulWidget {
+class PairingScreen extends ConsumerStatefulWidget {
   const PairingScreen({
     super.key,
-    this.store,
     this.collectorBridge,
-    this.mode = UiStateMode.content,
-    this.queueCount = 14,
+    this.queueCount,
     this.mdnsIp = '192.168.0.12',
     this.dedicatedPort = 42817,
-    this.hasNetworkWarning = true,
+    this.hasNetworkWarning = false,
+    this.initialDevices,
   });
-
-  final TdayStore? store;
   final CollectorPlatformBridge? collectorBridge;
-  final UiStateMode mode;
-  final int queueCount;
+  final int? queueCount;
   final String mdnsIp;
   final int dedicatedPort;
   final bool hasNetworkWarning;
+  final List<PairedDevice>? initialDevices;
 
   @override
-  State<PairingScreen> createState() => _PairingScreenState();
+  ConsumerState<PairingScreen> createState() => _PairingScreenState();
 }
 
-class _PairingScreenState extends State<PairingScreen> {
-  late int _queueCount = widget.queueCount;
-  String _lastSyncedLabel = '10분 전';
+class _PairingScreenState extends ConsumerState<PairingScreen> {
+  TdayStore get _store => ref.read(tdayStoreProvider);
+
+  late int _queueCount = widget.queueCount ?? _store.pendingQueueCount;
+  late final List<PairedDevice> _devices = List<PairedDevice>.from(
+    widget.initialDevices ?? _store.pairedDevices,
+  );
+  late String _lastSyncedLabel = _devices.isEmpty ? '동기화 기록 없음' : '10분 전';
   bool _isSyncing = false;
-  final List<PairedDevice> _devices = [
-    const PairedDevice(
-      id: 'dev_1',
-      name: 'Galaxy S25',
-      platform: 'Android',
-      host: '192.168.0.24',
-      port: 42817,
-      isConnected: true,
-    ),
-  ];
 
   late final CollectorPlatformBridge _bridge =
       widget.collectorBridge ?? SimulatedCollectorBridge();
 
   Future<void> _syncNow() async {
+    if (_devices.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('연결된 PC 허브가 없습니다. 먼저 기기를 페어링해 주세요.')),
+      );
+      return;
+    }
     setState(() => _isSyncing = true);
     await _bridge.drainQueuedNotifications();
     await _bridge.clearQueuedNotifications();
-    final s = widget.store;
-    if (s != null) {
-      s.updateAppSettings(s.appSettings.copyWith(isLanConnected: true));
-    }
+    _store.updateAppSettings(_store.appSettings.copyWith(isLanConnected: true));
     if (!mounted) return;
     setState(() {
       _isSyncing = false;
@@ -123,7 +120,7 @@ class _PairingScreenState extends State<PairingScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('PC 연결 및 동기화')),
       body: TdayStateView(
-        mode: widget.mode,
+        mode: ref.watch(uiStateModeProvider),
         emptyTitle: '연결된 기기가 없습니다',
         emptySubtitle: 'PC 허브의 QR 코드를 스캔해 기기를 페어링하세요.',
         child: SingleChildScrollView(
@@ -149,9 +146,12 @@ class _PairingScreenState extends State<PairingScreen> {
                         mdnsIp: widget.mdnsIp,
                         port: widget.dedicatedPort,
                         devices: _devices,
-                        onDisconnect: (id) => setState(
-                          () => _devices.removeWhere((d) => d.id == id),
-                        ),
+                        onDisconnect: (id) {
+                          _store.removePairedDevice(id);
+                          setState(
+                            () => _devices.removeWhere((d) => d.id == id),
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(width: TdaySpace.s16),
@@ -160,6 +160,7 @@ class _PairingScreenState extends State<PairingScreen> {
                         queueCount: _queueCount,
                         lastSyncedLabel: _lastSyncedLabel,
                         isSyncing: _isSyncing,
+                        hasDevices: _devices.isNotEmpty,
                         onSyncNow: _syncNow,
                         onManualIp: _showManualIpDialog,
                       ),
@@ -171,6 +172,7 @@ class _PairingScreenState extends State<PairingScreen> {
                   queueCount: _queueCount,
                   lastSyncedLabel: _lastSyncedLabel,
                   isSyncing: _isSyncing,
+                  hasDevices: _devices.isNotEmpty,
                   onSyncNow: _syncNow,
                   onManualIp: _showManualIpDialog,
                 ),
@@ -179,9 +181,10 @@ class _PairingScreenState extends State<PairingScreen> {
                   mdnsIp: widget.mdnsIp,
                   port: widget.dedicatedPort,
                   devices: _devices,
-                  onDisconnect: (id) => setState(
-                    () => _devices.removeWhere((d) => d.id == id),
-                  ),
+                  onDisconnect: (id) {
+                    _store.removePairedDevice(id);
+                    setState(() => _devices.removeWhere((d) => d.id == id));
+                  },
                 ),
               ],
             ],
@@ -203,7 +206,10 @@ class _DiagnosticsBanner extends StatelessWidget {
     return Card(
       color: scheme.errorContainer,
       child: ListTile(
-        leading: Icon(Icons.warning_amber_rounded, color: scheme.onErrorContainer),
+        leading: Icon(
+          Icons.warning_amber_rounded,
+          color: scheme.onErrorContainer,
+        ),
         title: Text(
           '공용 Wi-Fi / VPN / 방화벽 감지됨',
           style: TextStyle(color: scheme.onErrorContainer),
@@ -270,12 +276,25 @@ class _DesktopHubCard extends StatelessWidget {
             Text('Tday 전용 포트: $port (허용됨)', style: text.bodyMedium?.tabular),
             const Divider(height: TdaySpace.s24),
             Text('연결된 기기 (${devices.length})', style: text.titleSmall?.tabular),
+            if (devices.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: TdaySpace.s8),
+                child: Text(
+                  '연결된 기기 없음',
+                  style: text.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ...devices.map(
               (d) => ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.smartphone),
                 title: Text(d.name),
-                subtitle: Text('${d.host}:${d.port}', style: text.bodySmall?.tabular),
+                subtitle: Text(
+                  '${d.host}:${d.port}',
+                  style: text.bodySmall?.tabular,
+                ),
                 trailing: TextButton(
                   onPressed: () => onDisconnect(d.id),
                   child: const Text('해제'),
@@ -294,6 +313,7 @@ class _MobileSyncCard extends StatelessWidget {
     required this.queueCount,
     required this.lastSyncedLabel,
     required this.isSyncing,
+    required this.hasDevices,
     required this.onSyncNow,
     required this.onManualIp,
   });
@@ -301,6 +321,7 @@ class _MobileSyncCard extends StatelessWidget {
   final int queueCount;
   final String lastSyncedLabel;
   final bool isSyncing;
+  final bool hasDevices;
   final VoidCallback onSyncNow;
   final VoidCallback onManualIp;
 
@@ -314,6 +335,15 @@ class _MobileSyncCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('동기화 상태', style: text.titleMedium),
+            if (!hasDevices) ...[
+              const SizedBox(height: TdaySpace.s4),
+              Text(
+                '로컬 전용 모드 (연결된 PC 없음)',
+                style: text.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: TdaySpace.s12),
             Text('대기 큐: $queueCount건', style: text.titleLarge?.tabular),
             const SizedBox(height: TdaySpace.s4),

@@ -43,7 +43,7 @@ class IoLocalBackupService implements LocalBackupService {
   Future<BackupSnapshotMeta> exportSnapshot({
     required String backupDirPath,
     required Map<String, Object?> data,
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
     int retainCount = 7,
   }) async {
     if (retainCount < 1) {
@@ -82,7 +82,7 @@ class IoLocalBackupService implements LocalBackupService {
   @override
   Future<List<BackupSnapshotMeta>> listSnapshots(
     String backupDirPath, {
-    String passphrase = 'tday-local-backup-key',
+    String? passphrase,
   }) async {
     final dir = Directory(backupDirPath);
     if (!await dir.exists()) return const [];
@@ -100,13 +100,25 @@ class IoLocalBackupService implements LocalBackupService {
     files.sort((a, b) => b.path.compareTo(a.path));
     final metas = <BackupSnapshotMeta>[];
     for (final file in files) {
-      final preview = await previewSnapshot(file.path, passphrase: passphrase);
+      final id = file.uri.pathSegments.last.replaceAll('.tdayenc', '');
+      var createdAt = _parseTimestampFromId(id) ??
+          (await file.stat()).modified.toUtc();
+      var recordCount = 0;
+      if (passphrase != null && passphrase.isNotEmpty) {
+        try {
+          final preview = await previewSnapshot(file.path, passphrase: passphrase);
+          createdAt = preview.createdAtUtc;
+          recordCount = preview.recordCount;
+        } on LocalBackupException {
+          // Keep metadata entry even if passphrase differs for this snapshot.
+        }
+      }
       metas.add(
         BackupSnapshotMeta(
-          id: preview.snapshotId,
+          id: id,
           filePath: file.path,
-          createdAtUtc: preview.createdAtUtc,
-          recordCount: preview.recordCount,
+          createdAtUtc: createdAt,
+          recordCount: recordCount,
           isEncryptedEnvelope: true,
         ),
       );
@@ -114,10 +126,18 @@ class IoLocalBackupService implements LocalBackupService {
     return metas;
   }
 
+  DateTime? _parseTimestampFromId(String id) {
+    const prefix = 'tday_backup_';
+    if (!id.startsWith(prefix)) return null;
+    final ms = int.tryParse(id.substring(prefix.length));
+    if (ms == null) return null;
+    return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+
   @override
   Future<BackupRestorePreview> previewSnapshot(
     String snapshotPath, {
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   }) async {
     final file = File(snapshotPath);
     if (!await file.exists()) {
@@ -135,7 +155,7 @@ class IoLocalBackupService implements LocalBackupService {
   @override
   Future<Map<String, Object?>> restoreSnapshot(
     String snapshotPath, {
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   }) async {
     final preview = await previewSnapshot(snapshotPath, passphrase: passphrase);
     return preview.payload;
@@ -145,13 +165,27 @@ class IoLocalBackupService implements LocalBackupService {
   Future<BackupRestorePreview> importSnapshotBytes(
     Uint8List bytes, {
     String snapshotId = 'imported_snapshot',
-    String passphrase = 'tday-local-backup-key',
+    required String passphrase,
   }) async {
     return decodeEncryptedBackupBytes(
       bytes: bytes,
       snapshotId: snapshotId,
       passphrase: passphrase,
     );
+  }
+
+  @override
+  Future<int> deleteAllSnapshots(String backupDirPath) async {
+    final dir = Directory(backupDirPath);
+    if (!await dir.exists()) return 0;
+    var deleted = 0;
+    await for (final entity in dir.list()) {
+      if (entity is File && entity.path.endsWith('.tdayenc')) {
+        await entity.delete();
+        deleted++;
+      }
+    }
+    return deleted;
   }
 
   @override

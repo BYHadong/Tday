@@ -32,8 +32,18 @@ class ActivityBlock {
     return diff < 0 ? 0 : diff;
   }
 
+  /// Whether this block crosses local midnight.
+  bool get crossesLocalMidnight {
+    final localStart = startUtc.toLocal();
+    final localEnd = endUtc.toLocal();
+    return localStart.year != localEnd.year ||
+        localStart.month != localEnd.month ||
+        localStart.day != localEnd.day;
+  }
+
   /// Whether this block crosses local or UTC midnight.
   bool get crossesMidnight =>
+      crossesLocalMidnight ||
       startUtc.year != endUtc.year ||
       startUtc.month != endUtc.month ||
       startUtc.day != endUtc.day;
@@ -63,6 +73,34 @@ class ActivityBlock {
       updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'startUtc': startUtc.toIso8601String(),
+    'endUtc': endUtc.toIso8601String(),
+    'categoryId': categoryId,
+    'locationVisitId': locationVisitId,
+    'note': note,
+    'sourceVersion': sourceVersion.name,
+    'isDeleted': isDeleted,
+    'updatedAtUtc': updatedAtUtc.toIso8601String(),
+  };
+
+  factory ActivityBlock.fromJson(Map<String, Object?> json) => ActivityBlock(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    startUtc: DateTime.parse(json['startUtc'] as String),
+    endUtc: DateTime.parse(json['endUtc'] as String),
+    categoryId: json['categoryId'] as String,
+    locationVisitId: json['locationVisitId'] as String?,
+    note: json['note'] as String? ?? '',
+    sourceVersion: SourceVersion.values.byName(
+      json['sourceVersion'] as String? ?? 'manual',
+    ),
+    isDeleted: json['isDeleted'] as bool? ?? false,
+    updatedAtUtc: DateTime.parse(json['updatedAtUtc'] as String),
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -141,6 +179,34 @@ class LocationVisit {
       isDeleted: isDeleted ?? this.isDeleted,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'placeName': placeName,
+    'latitude': latitude,
+    'longitude': longitude,
+    'arrivedAtUtc': arrivedAtUtc.toIso8601String(),
+    'departedAtUtc': departedAtUtc?.toIso8601String(),
+    'categoryId': categoryId,
+    'sourceVersion': sourceVersion.name,
+    'isDeleted': isDeleted,
+  };
+
+  factory LocationVisit.fromJson(Map<String, Object?> json) => LocationVisit(
+    id: json['id'] as String,
+    placeName: json['placeName'] as String,
+    latitude: (json['latitude'] as num).toDouble(),
+    longitude: (json['longitude'] as num).toDouble(),
+    arrivedAtUtc: DateTime.parse(json['arrivedAtUtc'] as String),
+    departedAtUtc: json['departedAtUtc'] == null
+        ? null
+        : DateTime.parse(json['departedAtUtc'] as String),
+    categoryId: json['categoryId'] as String?,
+    sourceVersion: SourceVersion.values.byName(
+      json['sourceVersion'] as String? ?? 'aiDraft',
+    ),
+    isDeleted: json['isDeleted'] as bool? ?? false,
+  );
 }
 
 /// Single block inside a [RoutineTemplate].
@@ -156,6 +222,21 @@ class RoutineTemplateBlock {
   final String categoryId;
   final int startMinuteOfDay;
   final int durationMinutes;
+
+  Map<String, Object?> toJson() => {
+    'title': title,
+    'categoryId': categoryId,
+    'startMinuteOfDay': startMinuteOfDay,
+    'durationMinutes': durationMinutes,
+  };
+
+  factory RoutineTemplateBlock.fromJson(Map<String, Object?> json) =>
+      RoutineTemplateBlock(
+        title: json['title'] as String,
+        categoryId: json['categoryId'] as String,
+        startMinuteOfDay: json['startMinuteOfDay'] as int,
+        durationMinutes: json['durationMinutes'] as int,
+      );
 }
 
 /// Reusable routine template for quick activity creation.
@@ -179,6 +260,42 @@ class RoutineTemplate {
   final List<int> weekdays;
   final List<RoutineTemplateBlock> blocks;
   final bool isActive;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'categoryId': categoryId,
+    'defaultDurationMinutes': defaultDurationMinutes,
+    'preferredStartMinuteOfDay': preferredStartMinuteOfDay,
+    'weekdays': weekdays,
+    'blocks': blocks.map((b) => b.toJson()).toList(),
+    'isActive': isActive,
+  };
+
+  factory RoutineTemplate.fromJson(Map<String, Object?> json) =>
+      RoutineTemplate(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        categoryId: json['categoryId'] as String,
+        defaultDurationMinutes: json['defaultDurationMinutes'] as int,
+        preferredStartMinuteOfDay:
+            json['preferredStartMinuteOfDay'] as int? ?? 540,
+        weekdays:
+            (json['weekdays'] as List<Object?>?)
+                ?.map((e) => e as int)
+                .toList() ??
+            const [1, 2, 3, 4, 5],
+        blocks:
+            (json['blocks'] as List<Object?>?)
+                ?.map(
+                  (e) => RoutineTemplateBlock.fromJson(
+                    e as Map<String, Object?>,
+                  ),
+                )
+                .toList() ??
+            const [],
+        isActive: json['isActive'] as bool? ?? true,
+      );
 }
 
 /// Short 3-second memo captured from the quick-capture sheet.
@@ -232,6 +349,34 @@ class QuickNote {
       isDeleted: isDeleted ?? this.isDeleted,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'content': content,
+    'createdAtUtc': createdAtUtc.toIso8601String(),
+    'activityBlockId': activityBlockId,
+    'amount': amount,
+    'mood': mood,
+    'receiptPath': receiptPath,
+    'isProcessed': isProcessed,
+    'sourceVersion': sourceVersion.name,
+    'isDeleted': isDeleted,
+  };
+
+  factory QuickNote.fromJson(Map<String, Object?> json) => QuickNote(
+    id: json['id'] as String,
+    content: json['content'] as String,
+    createdAtUtc: DateTime.parse(json['createdAtUtc'] as String),
+    activityBlockId: json['activityBlockId'] as String?,
+    amount: json['amount'] as int?,
+    mood: json['mood'] as String?,
+    receiptPath: json['receiptPath'] as String?,
+    isProcessed: json['isProcessed'] as bool? ?? false,
+    sourceVersion: SourceVersion.values.byName(
+      json['sourceVersion'] as String? ?? 'manual',
+    ),
+    isDeleted: json['isDeleted'] as bool? ?? false,
+  );
 }
 
 /// Upcoming reservation extracted from notifications or entered manually.
@@ -253,6 +398,28 @@ class Reservation {
   final String confirmationCode;
   final SourceVersion sourceVersion;
   final bool isDeleted;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'placeName': placeName,
+    'scheduledAtUtc': scheduledAtUtc.toIso8601String(),
+    'confirmationCode': confirmationCode,
+    'sourceVersion': sourceVersion.name,
+    'isDeleted': isDeleted,
+  };
+
+  factory Reservation.fromJson(Map<String, Object?> json) => Reservation(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    placeName: json['placeName'] as String,
+    scheduledAtUtc: DateTime.parse(json['scheduledAtUtc'] as String),
+    confirmationCode: json['confirmationCode'] as String? ?? '',
+    sourceVersion: SourceVersion.values.byName(
+      json['sourceVersion'] as String? ?? 'aiDraft',
+    ),
+    isDeleted: json['isDeleted'] as bool? ?? false,
+  );
 }
 
 /// Local file or receipt image attached to a record.
@@ -274,4 +441,24 @@ class Attachment {
   final int byteSize;
   final DateTime createdAtUtc;
   final String linkedEntityId;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'fileName': fileName,
+    'mimeType': mimeType,
+    'localPath': localPath,
+    'byteSize': byteSize,
+    'createdAtUtc': createdAtUtc.toIso8601String(),
+    'linkedEntityId': linkedEntityId,
+  };
+
+  factory Attachment.fromJson(Map<String, Object?> json) => Attachment(
+    id: json['id'] as String,
+    fileName: json['fileName'] as String,
+    mimeType: json['mimeType'] as String,
+    localPath: json['localPath'] as String,
+    byteSize: json['byteSize'] as int,
+    createdAtUtc: DateTime.parse(json['createdAtUtc'] as String),
+    linkedEntityId: json['linkedEntityId'] as String,
+  );
 }

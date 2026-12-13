@@ -1,6 +1,27 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/data/data.dart';
+import '../core/platform/tday_crypto.dart';
 import '../theme/tday_theme.dart';
+import 'app_lock.dart';
+
+/// `/lock` route: [TdayLockScreen] wired to the stored PIN hash and
+/// [appLockProvider]. The router leaves this route once the app is unlocked.
+class TdayLockRoute extends ConsumerWidget {
+  const TdayLockRoute({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pinHash = ref.watch(
+      tdayStoreProvider.select((s) => s.appSettings.pinCodeHash ?? ''),
+    );
+    return TdayLockScreen(
+      expectedHash: pinHash,
+      onUnlocked: ref.read(appLockProvider.notifier).unlock,
+    );
+  }
+}
 
 /// Full-screen PIN lock gate shown on cold start and app resume.
 class TdayLockScreen extends StatefulWidget {
@@ -29,8 +50,7 @@ class _TdayLockScreenState extends State<TdayLockScreen> {
 
   void _verify() {
     final input = _controller.text.trim();
-    if (input == widget.expectedHash ||
-        input.hashCode.toString() == widget.expectedHash) {
+    if (TdayCrypto.verifyPin(input, widget.expectedHash)) {
       widget.onUnlocked();
     } else {
       setState(() => _errorText = 'PIN 번호가 일치하지 않습니다.');

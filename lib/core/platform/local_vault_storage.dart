@@ -1,5 +1,6 @@
 import 'local_vault_storage_web.dart'
     if (dart.library.io) 'local_vault_storage_io.dart' as impl;
+import 'platform_file_service.dart';
 
 /// Encrypted local key-value/JSON vault storage for Tday state.
 abstract interface class LocalVaultStorage {
@@ -32,8 +33,18 @@ class InMemoryVaultStorage implements LocalVaultStorage {
   }
 }
 
+Future<LocalVaultStorage> openLocalVaultStorage({
+  String? desktopVaultPath,
+}) async {
+  final passphrase = await createPlatformFileService().resolveDeviceSecretKey();
+  return impl.createLocalVaultStorageImpl(
+    passphrase: passphrase,
+    desktopVaultPath: desktopVaultPath,
+  );
+}
+
 LocalVaultStorage createLocalVaultStorage({
-  String passphrase = 'tday-local-device-vault',
+  required String passphrase,
   String? desktopVaultPath,
 }) =>
     impl.createLocalVaultStorageImpl(

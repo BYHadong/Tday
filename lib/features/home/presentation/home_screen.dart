@@ -1,112 +1,101 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/navigation/navigation.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import 'home_widgets.dart';
 
 /// `SCR-003` Home dashboard showing today's budget, active time, timeline, and todos.
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({
-    super.key,
-    required this.store,
-    this.clock = defaultClock,
-    this.onOpenTimeline,
-    this.onOpenPairing,
-    this.onOpenSearch,
-    this.onOpenStats,
-    this.onOpenCalendar,
-    this.onOpenSubscriptions,
-  });
+class HomeScreen extends ConsumerWidget {
+  const HomeScreen({super.key, this.clock = defaultClock});
 
-  final TdayStore store;
   final Clock clock;
-  final ValueChanged<String?>? onOpenTimeline;
-  final VoidCallback? onOpenPairing;
-  final VoidCallback? onOpenSearch;
-  final VoidCallback? onOpenStats;
-  final VoidCallback? onOpenCalendar;
-  final VoidCallback? onOpenSubscriptions;
 
   @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final now = clock().toLocal();
-        final dayStart = DateTime(now.year, now.month, now.day);
-        final todayBlocks = _blocksForDay(dayStart);
-        final isEmpty =
-            store.uiStateMode == UiStateMode.content &&
-            todayBlocks.isEmpty &&
-            store.todos.isEmpty;
-        final mode = isEmpty ? UiStateMode.empty : store.uiStateMode;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final store = ref.watch(tdayStoreProvider);
+    final uiMode = ref.watch(uiStateModeProvider);
+    final now = clock().toLocal();
+    final dayStart = DateTime(now.year, now.month, now.day);
+    final todayBlocks = _blocksForDay(store, dayStart);
+    final isEmpty =
+        uiMode == UiStateMode.content &&
+        todayBlocks.isEmpty &&
+        store.todos.isEmpty;
+    final mode = isEmpty ? UiStateMode.empty : uiMode;
 
-        return Scaffold(
-          body: SafeArea(
-            child: Column(
-              children: [
-                _HomeHeader(
-                  now: now,
-                  isConnected: store.appSettings.isLanConnected,
-                  pendingSyncCount: store.changeLogs.length,
-                  onOpenSearch: onOpenSearch,
-                  onOpenPairing: onOpenPairing,
-                ),
-                Expanded(
-                  child: TdayStateView(
-                    mode: mode,
-                    emptyTitle: '오늘 기록이 아직 없습니다',
-                    emptySubtitle: '첫 일과를 기록해 오늘의 시간과 예산을 확인하세요.',
-                    onRetry: () => store.setUiStateMode(UiStateMode.content),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isWide = constraints.maxWidth >= 1024;
-                        final isMedium = constraints.maxWidth >= 600;
-                        if (isWide) {
-                          return _DesktopHomeBody(
-                            store: store,
-                            now: now,
-                            dayStart: dayStart,
-                            todayBlocks: todayBlocks,
-                            onOpenTimeline: onOpenTimeline,
-                            onOpenStats: onOpenStats,
-                            onOpenCalendar: onOpenCalendar,
-                            onOpenSubscriptions: onOpenSubscriptions,
-                          );
-                        }
-                        return _CompactHomeBody(
-                          store: store,
-                          now: now,
-                          dayStart: dayStart,
-                          todayBlocks: todayBlocks,
-                          isMedium: isMedium,
-                          onOpenTimeline: onOpenTimeline,
-                          onOpenStats: onOpenStats,
-                          onOpenCalendar: onOpenCalendar,
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
+    void openTimeline(String? _) => context.go(TdayRoute.timeline);
+    void openStats() => context.push(TdayRoute.stats);
+    void openCalendar() => context.go(TdayRoute.calendar);
+    void openSubscriptions() => context.go(TdayRoute.ledger);
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            _HomeHeader(
+              now: now,
+              isConnected: store.appSettings.isLanConnected,
+              pendingSyncCount: store.pendingQueueCount,
+              onOpenSearch: () => context.push(TdayRoute.search),
+              onOpenPairing: () => context.push(TdayRoute.pairing),
             ),
-          ),
-        );
-      },
+            Expanded(
+              child: TdayStateView(
+                mode: mode,
+                emptyTitle: '오늘 기록이 아직 없습니다',
+                emptySubtitle: '첫 일과를 기록해 오늘의 시간과 예산을 확인하세요.',
+                onRetry: () => ref
+                    .read(uiStateModeProvider.notifier)
+                    .set(UiStateMode.content),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 1024;
+                    final isMedium = constraints.maxWidth >= 600;
+                    if (isWide) {
+                      return _DesktopHomeBody(
+                        store: store,
+                        now: now,
+                        dayStart: dayStart,
+                        todayBlocks: todayBlocks,
+                        onOpenTimeline: openTimeline,
+                        onOpenStats: openStats,
+                        onOpenCalendar: openCalendar,
+                        onOpenSubscriptions: openSubscriptions,
+                      );
+                    }
+                    return _CompactHomeBody(
+                      store: store,
+                      now: now,
+                      dayStart: dayStart,
+                      todayBlocks: todayBlocks,
+                      isMedium: isMedium,
+                      onOpenTimeline: openTimeline,
+                      onOpenStats: openStats,
+                      onOpenCalendar: openCalendar,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  List<ActivityBlock> _blocksForDay(DateTime dayStart) {
+  List<ActivityBlock> _blocksForDay(TdayStore store, DateTime dayStart) {
     final dayEnd = dayStart.add(const Duration(days: 1));
     return store.activities.where((a) {
       final s = a.startUtc.toLocal();
       final e = a.endUtc.toLocal();
       return e.isAfter(dayStart) && s.isBefore(dayEnd);
-    }).toList()
-      ..sort((a, b) => a.startUtc.compareTo(b.startUtc));
+    }).toList()..sort((a, b) => a.startUtc.compareTo(b.startUtc));
   }
 }
 
@@ -156,9 +145,7 @@ class _HomeHeader extends StatelessWidget {
             borderRadius: BorderRadius.circular(TdayRadius.full),
             child: TdaySyncStatusPill(
               isConnected: isConnected,
-              label: isConnected
-                  ? null
-                  : '오프라인 · 대기 큐 $pendingSyncCount건',
+              label: isConnected ? null : '오프라인 · 대기 큐 $pendingSyncCount건',
             ),
           ),
         ],
@@ -195,7 +182,7 @@ class _CompactHomeBody extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        96,
+        112,
       ),
       children: [
         _SummaryRingsRow(store: store, now: now, onOpenStats: onOpenStats),
@@ -271,7 +258,7 @@ class _DesktopHomeBody extends StatelessWidget {
         TdaySpace.s24,
         TdaySpace.s24,
         TdaySpace.s24,
-        96,
+        112,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,7 +326,7 @@ class _DesktopHomeBody extends StatelessWidget {
             final t = p.timestampUtc.toLocal();
             return !t.isBefore(day) && t.isBefore(next) && !p.isCancelled;
           })
-          .fold<int>(0, (sum, p) => sum + p.amount);
+          .fold<int>(0, (sum, p) => sum + p.effectiveAmount);
     });
   }
 }
@@ -463,7 +450,7 @@ class _TodayTimelineCard extends StatelessWidget {
                   title: Row(
                     children: [
                       Expanded(child: Text(block.title)),
-                      if (block.crossesMidnight)
+                      if (block.crossesLocalMidnight)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: TdaySpace.s8,
@@ -471,7 +458,9 @@ class _TodayTimelineCard extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: cs.tertiaryContainer,
-                            borderRadius: BorderRadius.circular(TdayRadius.full),
+                            borderRadius: BorderRadius.circular(
+                              TdayRadius.full,
+                            ),
                           ),
                           child: Text(
                             '자정 연결',
@@ -483,7 +472,9 @@ class _TodayTimelineCard extends StatelessWidget {
                     ],
                   ),
                   subtitle: Text(
-                    '${_hhmm(block.startUtc.toLocal())}~${_hhmm(block.endUtc.toLocal())}',
+                    block.crossesLocalMidnight
+                        ? '${_hhmm(block.startUtc.toLocal())}~익일 ${_hhmm(block.endUtc.toLocal())}'
+                        : '${_hhmm(block.startUtc.toLocal())}~${_hhmm(block.endUtc.toLocal())}',
                     style: tt.bodySmall?.tabular.copyWith(
                       color: cs.onSurfaceVariant,
                     ),
@@ -513,7 +504,7 @@ class _BlockExpenseText extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = payments
         .where((p) => !p.isCancelled)
-        .fold<int>(0, (sum, p) => sum + p.amount);
+        .fold<int>(0, (sum, p) => sum + p.effectiveAmount);
     if (total <= 0) return const SizedBox.shrink();
     return Text(
       formatKrw(total),
@@ -532,7 +523,9 @@ class _UpcomingTodosCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final pendingTodos = store.todos.where((t) => !t.isCompleted).toList();
+    final pendingTodos = store.todos
+        .where((t) => t.type != TodoType.habit && !t.isCompleted)
+        .toList();
     final pendingCount = pendingTodos.length;
 
     return Card(
@@ -544,7 +537,10 @@ class _UpcomingTodosCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text('다가오는 Todo ($pendingCount)', style: tt.titleMedium),
+                  child: Text(
+                    '다가오는 Todo ($pendingCount)',
+                    style: tt.titleMedium,
+                  ),
                 ),
                 if (onOpenCalendar != null)
                   TextButton(
@@ -614,7 +610,8 @@ class _QuickNoteInboxCard extends StatelessWidget {
                   for (final note in notes.take(4))
                     InputChip(
                       label: Text(note.content),
-                      onPressed: () => store.convertQuickNoteToActivity(note.id),
+                      onPressed: () =>
+                          store.convertQuickNoteToActivity(note.id),
                       deleteIcon: const Icon(Icons.payments_outlined, size: 16),
                       deleteButtonTooltipMessage: '지출로 전환',
                       onDeleted: () => store.convertQuickNoteToPayment(note.id),

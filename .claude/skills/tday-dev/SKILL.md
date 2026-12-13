@@ -14,11 +14,13 @@ Supporting references (read them when the phase points to them):
 - `references/clean-code.md` - coding rules for this repo (read before writing code)
 - `references/error-checks.md` - exact commands and pass criteria for the error gate
 - `references/screenshot-qa.md` - how to run the app, capture, name, review and clean up screenshots
+- `../tday-state-navigation/SKILL.md` - Riverpod state and go_router navigation rules (read it for any change that touches data in widgets, screens, routes or navigation)
 
 ## Project facts (source of truth: the repo itself)
 
 - Branch for development: `dev`. Do not commit to `master`. `design/` (Figma exports) lives only on the `figma-design` branch and is git-ignored on `dev`.
 - Toolchain: Flutter 3.50.x stable, Dart SDK `^3.14.3` (see `pubspec.yaml`). Lints: `flutter_lints` via `analysis_options.yaml`.
+- State management: `flutter_riverpod` 3 (`tdayStoreProvider`, `Notifier`s). Navigation: `go_router` 18 (`tdayRouterProvider`, paths in `TdayRoute`). Both are decided; follow the `tday-state-navigation` skill and do not introduce alternatives.
 - Material widgets come from `package:material_ui` (the decoupled Material package). Use the same import style the existing files use; do not mix in `package:flutter/material.dart`.
 - Design tokens live in `lib/theme/` (`TdayTheme`, `TdayColors`, `TdayColorSchemes`, `TdaySpace`, `TdayRadius`, `TdayTypography`). UI code uses these, never raw values.
 - Product spec: `docs/PROJECT_PLAN.md` (features F-01..F-05, architecture, data model). Screen spec: `docs/SCREEN_SPEC.md` (screen IDs `SCR-xxx`, breakpoints, tokens). Read the sections relevant to the task before planning.
@@ -30,7 +32,7 @@ Supporting references (read them when the phase points to them):
 1. Read the task, then the matching parts of `docs/PROJECT_PLAN.md` and `docs/SCREEN_SPEC.md` (feature ID, screen ID, data model entities).
 2. Read the existing code you will touch and its neighbours. Reuse what exists before adding anything new.
 3. Run `git status` and note any uncommitted changes that are not yours. Never overwrite, revert, reformat or commit them unless the user asks.
-4. Write a short plan: files to add/change, the screens affected (by `SCR-xxx` and route), and the tests you will add. If the task needs a new package or an architectural choice that is not yet made in the repo (state management, routing, database), state the choice and the reason in the plan; ask the user first when the choice is hard to reverse.
+4. Write a short plan: files to add/change, the screens affected (by `SCR-xxx` and route), and the tests you will add. If the task needs a new package or an architectural choice that is not yet made in the repo (for example the database; state management and routing are already decided - see the `tday-state-navigation` skill), state the choice and the reason in the plan; ask the user first when the choice is hard to reverse.
 
 ## Phase 1 - First development round
 

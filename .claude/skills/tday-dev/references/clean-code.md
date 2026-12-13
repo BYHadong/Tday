@@ -29,7 +29,7 @@ unrelated code.
 ```
 lib/
   main.dart                 # bootstrap only: error hooks, theme, root widget
-  app/                      # root app widget, router, app-wide providers
+  app/                      # root app widget, go_router config, shell, app-wide providers
   core/                     # framework-free helpers: result types, money, time, logging
   theme/                    # design tokens and ThemeData (TdayTheme, TdayColors, TdaySpace, ...)
   features/<feature>/
@@ -43,6 +43,12 @@ test/                       # mirrors lib/ paths: test/features/<feature>/...
 - Dependencies point inward: `presentation -> domain <- data`. `domain` never imports Flutter, `data`, or `presentation`.
 - A feature does not import another feature's `data/` or `presentation/`. Share through `core/` or a domain interface.
 - Platform/native code (Kotlin `NotificationListenerService`, geofencing, SQLCipher, mDNS) sits behind a Dart interface in `data/` so it can be faked in tests and on desktop/web.
+
+### State and navigation
+
+- Widgets get data from Riverpod providers (`ref.watch(tdayStoreProvider)`), never from a `TdayStore` constructor parameter.
+- Screens navigate with go_router (`context.go` / `context.push` + `TdayRoute`), never with callbacks passed down from the app.
+- Full rules, file map and test helpers: `.claude/skills/tday-state-navigation/SKILL.md`.
 
 ## 4. Dart
 

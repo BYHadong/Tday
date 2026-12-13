@@ -5,6 +5,8 @@ import 'package:tday/core/domain/domain.dart';
 import 'package:tday/features/search/search.dart';
 import 'package:tday/theme/tday_theme.dart';
 
+import '../../helpers/tday_test_app.dart';
+
 void main() {
   Widget wrap(Widget child, {Size size = const Size(390, 844)}) {
     return MediaQuery(
@@ -20,15 +22,9 @@ void main() {
     tester,
   ) async {
     final store = TdayStore(clock: () => DateTime.utc(2026, 12, 11));
-    RagChunk? tapped;
-
-    await tester.pumpWidget(
-      wrap(
-        AiSearchScreen(
-          store: store,
-          onCitationTap: (c) => tapped = c,
-        ),
-      ),
+    final router = await tester.pumpRoutedScreen(
+      const AiSearchScreen(),
+      store: store,
     );
 
     expect(find.text('로컬 AI 검색 / 회고'), findsOneWidget);
@@ -44,7 +40,8 @@ void main() {
       );
       await tester.ensureVisible(chip);
       await tester.tap(chip, warnIfMissed: false);
-      expect(tapped, isNotNull);
+      await tester.pumpAndSettle();
+      expect(currentPath(router), anyOf(TdayRoute.ledger, TdayRoute.timeline));
     }
   });
 
@@ -53,16 +50,14 @@ void main() {
   ) async {
     final store = TdayStore(clock: () => DateTime.utc(2026, 12, 11));
 
-    await tester.pumpWidget(
-      wrap(
-        AiSearchScreen(store: store),
-        size: const Size(1440, 900),
-      ),
+    await tester.pumpTday(
+      store: store,
+      wrap(AiSearchScreen(), size: const Size(1440, 900)),
     );
 
     expect(find.text('이번 주 지출 TOP 3'), findsOneWidget);
 
-    store.setUiStateMode(UiStateMode.empty);
+    tester.setTdayUiState(UiStateMode.empty);
     await tester.pumpAndSettle();
     expect(find.text('검색할 기록이 아직 없습니다'), findsOneWidget);
   });
