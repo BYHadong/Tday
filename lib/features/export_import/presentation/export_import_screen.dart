@@ -481,7 +481,12 @@ class _ExportTab extends StatelessWidget {
       builder: (context, constraints) {
         if (constraints.maxWidth >= 1024) {
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(TdaySpace.s16),
+            padding: const EdgeInsets.fromLTRB(
+              TdaySpace.s16,
+              TdaySpace.s16,
+              TdaySpace.s16,
+              TdaySpace.fabClearance,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -497,7 +502,7 @@ class _ExportTab extends StatelessWidget {
             TdaySpace.s16,
             TdaySpace.s16,
             TdaySpace.s16,
-            96,
+            TdaySpace.fabClearance,
           ),
           children: [
             options,
@@ -562,7 +567,7 @@ class _ImportTab extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        96,
+        TdaySpace.fabClearance,
       ),
       children: [
         Card(

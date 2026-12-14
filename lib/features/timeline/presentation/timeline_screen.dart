@@ -339,7 +339,7 @@ class _TimelineBlockList extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        112,
+        TdaySpace.fabClearance,
       ),
       children: [
         if (notes.isNotEmpty) ...[

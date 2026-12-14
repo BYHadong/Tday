@@ -83,7 +83,7 @@ class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
                         TdaySpace.s16,
                         TdaySpace.s16,
                         TdaySpace.s16,
-                        96,
+                        TdaySpace.fabClearance,
                       ),
                       children: [
                         _SearchInputBar(
@@ -114,6 +114,7 @@ class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
                                   ? TdayRoute.ledger
                                   : TdayRoute.timeline,
                             ),
+                            onOpenLedger: () => context.push(TdayRoute.ledger),
                           )
                         else
                           _EmptyPromptGuide(
@@ -172,6 +173,7 @@ class _AnswerCard extends StatelessWidget {
     required this.hits,
     required this.latencyMs,
     this.onCitationTap,
+    this.onOpenLedger,
   });
 
   final String query;
@@ -179,6 +181,7 @@ class _AnswerCard extends StatelessWidget {
   final List<SearchHit> hits;
   final int latencyMs;
   final ValueChanged<RagChunk>? onCitationTap;
+  final VoidCallback? onOpenLedger;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +220,23 @@ class _AnswerCard extends StatelessWidget {
                 '일치하는 로컬 기록을 찾지 못했습니다. 다른 키워드로 질의해 보세요.',
                 style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               )
-            else if (hits.isNotEmpty) ...[
+            else if (hits.isEmpty && answer.isNotEmpty) ...[
+              Text(
+                '조건에 해당하는 근거 레코드가 없습니다.',
+                style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              if (query.contains('취소') ||
+                  query.contains('환불') ||
+                  query.contains('결제') ||
+                  query.contains('지출')) ...[
+                const SizedBox(height: TdaySpace.s12),
+                OutlinedButton.icon(
+                  onPressed: onOpenLedger,
+                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  label: const Text('가계부에서 전체 결제 확인'),
+                ),
+              ],
+            ] else if (hits.isNotEmpty) ...[
               Text(
                 '로컬 인덱스에서 ${hits.length}건의 근거를 찾았습니다:',
                 style: text.bodyMedium,

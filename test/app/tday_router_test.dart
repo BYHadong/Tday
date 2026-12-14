@@ -89,6 +89,23 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
   });
 
+  testWidgets('FAB hides while scrolled down and returns on scroll up', (
+    tester,
+  ) async {
+    await tester.pumpWidget(tdayRoutedApp(deepLink: '#/timeline'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+
+    final list = find.byType(Scrollable).first;
+    await tester.drag(list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingActionButton), findsNothing);
+
+    await tester.drag(list, const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+  });
+
   testWidgets('first launch shows onboarding and skip goes home for good', (
     tester,
   ) async {
@@ -131,5 +148,48 @@ void main() {
     );
     expect(container.read(appLockProvider), isFalse);
     expect(container.read(tdayRouterProvider).state.uri.path, TdayRoute.ledger);
+  });
+
+  group('TdayRoute navigation mapping', () {
+    test('desktopMenuPathOf maps sub-routes and preserves primary routes', () {
+      expect(
+        TdayRoute.desktopMenuPathOf(TdayRoute.exportImport),
+        TdayRoute.stats,
+      );
+      expect(
+        TdayRoute.desktopMenuPathOf(TdayRoute.categories),
+        TdayRoute.settings,
+      );
+      expect(TdayRoute.desktopMenuPathOf(TdayRoute.llm), TdayRoute.settings);
+      expect(
+        TdayRoute.desktopMenuPathOf(TdayRoute.pairing),
+        TdayRoute.settings,
+      );
+      for (final primary in [
+        TdayRoute.home,
+        TdayRoute.calendar,
+        TdayRoute.timeline,
+        TdayRoute.ledger,
+        TdayRoute.stats,
+        TdayRoute.search,
+        TdayRoute.settings,
+      ]) {
+        expect(TdayRoute.desktopMenuPathOf(primary), primary);
+      }
+    });
+
+    test('mobileTabIndexOf maps routes to tab indices or null', () {
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.home), 0);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.calendar), 1);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.timeline), 2);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.ledger), 3);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.stats), 3);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.exportImport), 3);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.settings), 4);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.categories), 4);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.llm), 4);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.pairing), 4);
+      expect(TdayRoute.mobileTabIndexOf(TdayRoute.search), isNull);
+    });
   });
 }

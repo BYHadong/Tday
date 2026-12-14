@@ -186,7 +186,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     TdaySpace.s16,
                     TdaySpace.s16,
                     TdaySpace.s16,
-                    96,
+                    TdaySpace.fabClearance,
                   ),
                   children: [
                     _GeneralSection(
@@ -415,7 +415,7 @@ class _PrivacyBackupSection extends StatelessWidget {
               ],
             ),
             const SizedBox(height: TdaySpace.s12),
-            Text('PC 로컬 암호화 백업 폴더: $backupFolder', style: text.bodyMedium),
+            Text('로컬 암호화 백업 폴더: $backupFolder', style: text.bodyMedium),
             const SizedBox(height: TdaySpace.s8),
             Row(
               children: [

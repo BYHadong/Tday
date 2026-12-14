@@ -101,8 +101,11 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   child: parents.isEmpty
                       ? const Center(child: Text('등록된 카테고리가 없습니다.'))
                       : ListView.builder(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: TdaySpace.s16,
+                          padding: const EdgeInsets.fromLTRB(
+                            TdaySpace.s16,
+                            0,
+                            TdaySpace.s16,
+                            TdaySpace.fabClearance,
                           ),
                           itemCount: parents.length,
                           itemBuilder: (context, idx) {

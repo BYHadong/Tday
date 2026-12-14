@@ -55,6 +55,29 @@ void main() {
     expect(hits.first.chunk.id, '1');
   });
 
+  test('HybridSearchEngine ranks 성수동 카페 #1 for 스타벅스 성수역점 [카페/정상]', () {
+    const engine = HybridSearchEngine();
+    final chunks = [
+      const RagChunk(
+        id: '1',
+        sourceType: 'payment',
+        sourceId: 'p1',
+        dateKey: '2026-12-11',
+        text: '성수 김치찌개 12,500원 [식비/정상]',
+      ),
+      const RagChunk(
+        id: '2',
+        sourceType: 'payment',
+        sourceId: 'p2',
+        dateKey: '2026-12-11',
+        text: '스타벅스 성수역점 4,800원 [카페/정상]',
+      ),
+    ];
+    final hits = engine.search(query: '성수동 카페', chunks: chunks);
+    expect(hits, isNotEmpty);
+    expect(hits.first.chunk.id, '2');
+  });
+
   test('ReportFormatter.toPrintableHtml generates full A4 print HTML', () {
     final html = ReportFormatter.toPrintableHtml(
       dateKey: '2026-12-13',

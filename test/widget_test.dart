@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tday/features/home/presentation/home_screen.dart';
@@ -36,4 +38,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.inbox_outlined), findsOneWidget);
   });
+
+  testWidgets('TdayApp on #/search at 390x844 has no selected bottom tab', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(tdayRoutedApp(deepLink: '#/search'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NavigationBar), findsNothing);
+    final homeSemantics = tester.getSemantics(find.text('홈'));
+    expect(homeSemantics.flagsCollection.isSelected, isNot(Tristate.isTrue));
+  });
+
+  testWidgets(
+    'TdayApp on #/export at 1440x900 selects 통계 in NavigationDrawer',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(tdayRoutedApp(deepLink: '#/export'));
+      await tester.pumpAndSettle();
+
+      final drawer = tester.widget<NavigationDrawer>(
+        find.byType(NavigationDrawer),
+      );
+      expect(drawer.selectedIndex, 4);
+    },
+  );
 }

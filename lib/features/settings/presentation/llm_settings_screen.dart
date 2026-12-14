@@ -121,7 +121,7 @@ class _LlmSettingsScreenState extends ConsumerState<LlmSettingsScreen> {
                     TdaySpace.s16,
                     TdaySpace.s16,
                     TdaySpace.s16,
-                    96,
+                    TdaySpace.fabClearance,
                   ),
                   children: [
                     Card(

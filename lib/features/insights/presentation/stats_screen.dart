@@ -103,7 +103,7 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                     TdaySpace.s16,
                     TdaySpace.s16,
                     TdaySpace.s16,
-                    96,
+                    TdaySpace.fabClearance,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

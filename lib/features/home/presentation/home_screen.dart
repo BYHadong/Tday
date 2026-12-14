@@ -182,7 +182,7 @@ class _CompactHomeBody extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        112,
+        TdaySpace.fabClearance,
       ),
       children: [
         _SummaryRingsRow(store: store, now: now, onOpenStats: onOpenStats),
@@ -258,7 +258,7 @@ class _DesktopHomeBody extends StatelessWidget {
         TdaySpace.s24,
         TdaySpace.s24,
         TdaySpace.s24,
-        112,
+        TdaySpace.fabClearance,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

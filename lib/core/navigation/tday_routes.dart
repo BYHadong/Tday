@@ -45,4 +45,26 @@ abstract final class TdayRoute {
       _ => UiStateMode.content,
     };
   }
+
+  /// Maps sub-routes to their parent desktop navigation drawer path.
+  static String desktopMenuPathOf(String path) {
+    return switch (path) {
+      exportImport => stats,
+      categories || llm || pairing => settings,
+      _ => path,
+    };
+  }
+
+  /// Maps a route path to its mobile/tablet bottom/rail tab index, or `null`
+  /// when the route is not represented by a tab (e.g., [search]).
+  static int? mobileTabIndexOf(String path) {
+    return switch (path) {
+      home => 0,
+      calendar => 1,
+      timeline => 2,
+      ledger || stats || exportImport => 3,
+      settings || categories || llm || pairing => 4,
+      _ => null,
+    };
+  }
 }

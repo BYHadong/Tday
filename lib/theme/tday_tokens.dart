@@ -18,6 +18,9 @@ abstract final class TdaySpace {
   static const double s16 = 16;
   static const double s24 = 24;
   static const double s32 = 32;
+
+  /// Bottom scroll padding so list items clear the floating Quick-Capture FAB.
+  static const double fabClearance = 128;
 }
 
 /// Figma 텍스트 스타일(M3 type scale) — Noto Sans KR.
@@ -30,15 +33,18 @@ abstract final class TdayTypography {
   static const FontWeight _medium = FontWeight.w500;
   static const FontWeight _bold = FontWeight.w700;
 
-  static TextStyle _s(double size, double lineHeight, FontWeight weight,
-          [double letterSpacing = 0]) =>
-      TextStyle(
-        fontFamily: fontFamily,
-        fontSize: size,
-        height: lineHeight / size,
-        fontWeight: weight,
-        letterSpacing: letterSpacing,
-      );
+  static TextStyle _s(
+    double size,
+    double lineHeight,
+    FontWeight weight, [
+    double letterSpacing = 0,
+  ]) => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: size,
+    height: lineHeight / size,
+    fontWeight: weight,
+    letterSpacing: letterSpacing,
+  );
 
   /// Figma: Display/Small ~ Label/Small 와 동일한 크기/행간/굵기.
   static final TextTheme textTheme = TextTheme(

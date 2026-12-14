@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tday/core/data/data.dart';
 import 'package:tday/core/domain/domain.dart';
 
@@ -144,7 +147,10 @@ void main() {
   test('full toJson/loadFromJson round-trips all collections and fields', () {
     final store = TdayStore(seed: true);
     store.updateAppSettings(
-      store.appSettings.copyWith(pinCodeHash: 'hash_123', isAppLockEnabled: true),
+      store.appSettings.copyWith(
+        pinCodeHash: 'hash_123',
+        isAppLockEnabled: true,
+      ),
     );
     store.upsertPairedDevice(
       const PairedDevice(
@@ -204,30 +210,67 @@ void main() {
     expect(subProgress.spent, 18200);
   });
 
-  test('queryLocalAi handles structured queries and crossesLocalMidnight works', () {
+  test(
+    'queryLocalAi handles structured queries and crossesLocalMidnight works',
+    () {
+      final store = TdayStore(seed: true);
+      final topRes = store.queryLocalAi('상위 지출');
+      expect(topRes.answer, contains('상위 지출'));
+      expect(topRes.citations, isNotEmpty);
+
+      final cancelRes = store.queryLocalAi('취소된 결제');
+      expect(cancelRes.answer, contains('없습니다'));
+
+      final studyRes = store.queryLocalAi('학습 시간');
+      expect(studyRes.answer, contains('총'));
+      expect(studyRes.citations, isNotEmpty);
+
+      final start = DateTime(2026, 5, 1, 23, 30);
+      final end = DateTime(2026, 5, 2, 6, 30);
+      final block = ActivityBlock(
+        id: 'night_1',
+        title: 'Sleep',
+        startUtc: start.toUtc(),
+        endUtc: end.toUtc(),
+        categoryId: 'cat_sleep',
+        updatedAtUtc: start.toUtc(),
+      );
+      expect(block.crossesLocalMidnight, isTrue);
+      expect(block.crossesMidnight, isTrue);
+
+      final cafeRes = store.queryLocalAi('성수동 카페');
+      expect(cafeRes.citations, isNotEmpty);
+      expect(cafeRes.answer, contains('스타벅스 성수역점'));
+      // Every word must match: the 성수 restaurant is not a 카페.
+      expect(cafeRes.answer, isNot(contains('김치찌개')));
+
+      final cafeTotalRes = store.queryLocalAi('성수동 카페에서 쓴 총금액 알려줘');
+      expect(cafeTotalRes.answer, contains('4,800원'));
+      expect(cafeTotalRes.citations, isNotEmpty);
+    },
+  );
+
+  test('jsonDecode(jsonEncode(store.toJson())) string round-trip preserves all state', () {
     final store = TdayStore(seed: true);
-    final topRes = store.queryLocalAi('상위 지출');
-    expect(topRes.answer, contains('상위 지출'));
-    expect(topRes.citations, isNotEmpty);
+    store.setThemeMode(ThemeMode.dark);
+    final encoded = jsonEncode(store.toJson());
+    final decoded = jsonDecode(encoded) as Map<String, dynamic>;
 
-    final cancelRes = store.queryLocalAi('취소된 결제');
-    expect(cancelRes.answer, contains('없습니다'));
+    final restored = TdayStore();
+    restored.loadFromJson(decoded);
 
-    final studyRes = store.queryLocalAi('학습 시간');
-    expect(studyRes.answer, contains('총'));
-    expect(studyRes.citations, isNotEmpty);
-
-    final start = DateTime(2026, 5, 1, 23, 30);
-    final end = DateTime(2026, 5, 2, 6, 30);
-    final block = ActivityBlock(
-      id: 'night_1',
-      title: 'Sleep',
-      startUtc: start.toUtc(),
-      endUtc: end.toUtc(),
-      categoryId: 'cat_sleep',
-      updatedAtUtc: start.toUtc(),
-    );
-    expect(block.crossesLocalMidnight, isTrue);
-    expect(block.crossesMidnight, isTrue);
+    expect(restored.budgets.length, store.budgets.length);
+    expect(restored.subscriptions.length, store.subscriptions.length);
+    expect(restored.quickNotes.length, store.quickNotes.length);
+    expect(restored.categories.length, store.categories.length);
+    expect(restored.todos.length, store.todos.length);
+    expect(restored.habitLogs.length, store.habitLogs.length);
+    expect(restored.routineTemplates.length, store.routineTemplates.length);
+    expect(restored.rawNotifications.length, store.rawNotifications.length);
+    expect(restored.changeLogs.length, store.changeLogs.length);
+    expect(restored.pairedDevices.length, store.pairedDevices.length);
+    expect(restored.llmConfig.provider, store.llmConfig.provider);
+    expect(restored.appSettings.languageCode, store.appSettings.languageCode);
+    expect(restored.themeMode, ThemeMode.dark);
   });
 }

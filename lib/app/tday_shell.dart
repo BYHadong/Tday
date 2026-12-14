@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,11 +43,50 @@ class TdayShell extends StatelessWidget {
   }
 }
 
-class _AdaptiveShell extends ConsumerWidget {
+class _AdaptiveShell extends ConsumerStatefulWidget {
   const _AdaptiveShell({required this.currentPath, required this.body});
 
   final String currentPath;
   final Widget body;
+
+  @override
+  ConsumerState<_AdaptiveShell> createState() => _AdaptiveShellState();
+}
+
+class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
+  bool _isFabVisible = true;
+
+  @override
+  void didUpdateWidget(covariant _AdaptiveShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentPath != oldWidget.currentPath && !_isFabVisible) {
+      _isFabVisible = true;
+    }
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    // Near the top the FAB always shows. Otherwise a user drag that moves
+    // the content down hides it, and scrolling back up shows it again. A
+    // scroll that merely ends (`idle`) leaves it as it is.
+    final bool? nextVisible;
+    if (notification.metrics.pixels <= 24) {
+      nextVisible = true;
+    } else if (notification is UserScrollNotification &&
+        notification.direction == ScrollDirection.forward) {
+      nextVisible = true;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null &&
+        (notification.scrollDelta ?? 0) > 0) {
+      nextVisible = false;
+    } else {
+      nextVisible = null;
+    }
+    if (nextVisible != null && nextVisible != _isFabVisible) {
+      setState(() => _isFabVisible = nextVisible!);
+    }
+    return false;
+  }
 
   void _openQuickCapture(BuildContext context, TdayStore store) {
     showModalBottomSheet<void>(
@@ -72,8 +112,13 @@ class _AdaptiveShell extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final store = ref.watch(tdayStoreProvider);
+    final currentPath = widget.currentPath;
+    final body = NotificationListener<ScrollNotification>(
+      onNotification: _handleScrollNotification,
+      child: widget.body,
+    );
     final s = TdayStrings(languageCode: store.appSettings.languageCode);
     final mobileNavItems = [
       _NavItem(TdayRoute.home, s.home, Icons.home_outlined),
@@ -109,12 +154,7 @@ class _AdaptiveShell extends ConsumerWidget {
     final isTablet = width >= 600 && width < 1024;
 
     if (isDesktop) {
-      final mappedDesktopPath = switch (currentPath) {
-        TdayRoute.categories ||
-        TdayRoute.llm ||
-        TdayRoute.pairing => TdayRoute.settings,
-        _ => currentPath,
-      };
+      final mappedDesktopPath = TdayRoute.desktopMenuPathOf(currentPath);
       final rawDesktopIndex = desktopNavItems.indexWhere(
         (item) => item.path == mappedDesktopPath,
       );
@@ -153,6 +193,7 @@ class _AdaptiveShell extends ConsumerWidget {
                         button: true,
                         selected: selectedIndex == idx,
                         label: desktopNavItems[idx].label,
+                        excludeSemantics: true,
                         child: Text(desktopNavItems[idx].label),
                       ),
                     ),
@@ -169,31 +210,36 @@ class _AdaptiveShell extends ConsumerWidget {
             Expanded(child: body),
           ],
         ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: () => _openQuickCapture(context, store),
-          tooltip: s.quickCapture,
-          child: const Icon(Icons.add),
-        ),
+        floatingActionButton: _isFabVisible
+            ? FloatingActionButton(
+                onPressed: () => _openQuickCapture(context, store),
+                tooltip: s.quickCapture,
+                child: const Icon(Icons.add),
+              )
+            : null,
       );
     }
 
-    final rawMobileIndex = switch (currentPath) {
-      TdayRoute.stats => 3,
-      TdayRoute.categories || TdayRoute.llm || TdayRoute.pairing => 4,
-      _ => mobileNavItems.indexWhere((item) => item.path == currentPath),
-    };
-    final hasActiveTab = rawMobileIndex >= 0;
+    final mobileIndex = TdayRoute.mobileTabIndexOf(currentPath);
+    final isSearchActive = currentPath == TdayRoute.search;
+    final searchAction = isSearchActive
+        ? IconButton.filledTonal(
+            tooltip: s.search,
+            onPressed: () {},
+            icon: const Icon(Icons.search),
+          )
+        : IconButton(
+            tooltip: s.search,
+            onPressed: () => context.push(TdayRoute.search),
+            icon: const Icon(Icons.search),
+          );
 
     if (isTablet) {
       return Scaffold(
         appBar: AppBar(
           title: const Text('Tday'),
           actions: [
-            IconButton(
-              tooltip: s.search,
-              onPressed: () => context.go(TdayRoute.search),
-              icon: const Icon(Icons.search),
-            ),
+            searchAction,
             IconButton(
               tooltip: '테마 전환',
               onPressed: () => _toggleTheme(context, store),
@@ -204,7 +250,7 @@ class _AdaptiveShell extends ConsumerWidget {
         body: Row(
           children: [
             NavigationRail(
-              selectedIndex: hasActiveTab ? rawMobileIndex : null,
+              selectedIndex: mobileIndex,
               onDestinationSelected: (i) => context.go(mobileNavItems[i].path),
               labelType: NavigationRailLabelType.all,
               destinations: [
@@ -218,11 +264,13 @@ class _AdaptiveShell extends ConsumerWidget {
             Expanded(child: body),
           ],
         ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: () => _openQuickCapture(context, store),
-          tooltip: s.quickCapture,
-          child: const Icon(Icons.add),
-        ),
+        floatingActionButton: _isFabVisible
+            ? FloatingActionButton(
+                onPressed: () => _openQuickCapture(context, store),
+                tooltip: s.quickCapture,
+                child: const Icon(Icons.add),
+              )
+            : null,
       );
     }
 
@@ -230,11 +278,7 @@ class _AdaptiveShell extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Tday'),
         actions: [
-          IconButton(
-            tooltip: s.search,
-            onPressed: () => context.go(TdayRoute.search),
-            icon: const Icon(Icons.search),
-          ),
+          searchAction,
           IconButton(
             tooltip: '테마 전환',
             onPressed: () => _toggleTheme(context, store),
@@ -243,19 +287,81 @@ class _AdaptiveShell extends ConsumerWidget {
         ],
       ),
       body: body,
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _openQuickCapture(context, store),
-        tooltip: s.quickCapture,
-        child: const Icon(Icons.add),
-      ),
-      bottomNavigationBar: NavigationBar(
-        indicatorColor: hasActiveTab ? null : Colors.transparent,
-        selectedIndex: hasActiveTab ? rawMobileIndex : 0,
-        onDestinationSelected: (i) => context.go(mobileNavItems[i].path),
-        destinations: [
-          for (final item in mobileNavItems)
-            NavigationDestination(icon: Icon(item.icon), label: item.label),
-        ],
+      floatingActionButton: _isFabVisible
+          ? FloatingActionButton(
+              onPressed: () => _openQuickCapture(context, store),
+              tooltip: s.quickCapture,
+              child: const Icon(Icons.add),
+            )
+          : null,
+      bottomNavigationBar: mobileIndex != null
+          ? NavigationBar(
+              selectedIndex: mobileIndex,
+              onDestinationSelected: (i) => context.go(mobileNavItems[i].path),
+              destinations: [
+                for (final item in mobileNavItems)
+                  NavigationDestination(
+                    icon: Icon(item.icon),
+                    label: item.label,
+                  ),
+              ],
+            )
+          : _UnselectedMobileNavBar(
+              items: mobileNavItems,
+              onSelect: (path) => context.go(path),
+            ),
+    );
+  }
+}
+
+class _UnselectedMobileNavBar extends StatelessWidget {
+  const _UnselectedMobileNavBar({required this.items, required this.onSelect});
+
+  final List<_NavItem> items;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Material(
+      color: cs.surfaceContainer,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 80,
+          child: Row(
+            children: [
+              for (final item in items)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: false,
+                    label: item.label,
+                    excludeSemantics: true,
+                    child: InkWell(
+                      onTap: () => onSelect(item.path),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(item.icon, color: cs.onSurfaceVariant),
+                          const SizedBox(height: TdaySpace.s4),
+                          Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.labelMedium?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

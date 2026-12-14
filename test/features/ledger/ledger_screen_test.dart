@@ -72,4 +72,40 @@ void main() {
 
     expect(find.text('가계부 내역이 없습니다'), findsOneWidget);
   });
+
+  for (final size in const [Size(390, 844), Size(448, 997)]) {
+    testWidgets(
+      'LedgerScreen ${size.width.toInt()}x${size.height.toInt()} keeps seed payment above FAB',
+      (tester) async {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(tdayRoutedApp(deepLink: '#/ledger'));
+        await tester.pumpAndSettle();
+
+        final amountFinder = find.text('-1,500원');
+        final fabFinder = find.byType(FloatingActionButton);
+        expect(amountFinder, findsOneWidget);
+        expect(fabFinder, findsOneWidget);
+
+        final amountRect = tester.getRect(amountFinder);
+        final fabRect = tester.getRect(fabFinder);
+        expect(amountRect.overlaps(fabRect), isFalse);
+
+        if (amountRect.bottom > fabRect.top) {
+          await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+          await tester.pumpAndSettle();
+        }
+        // Scrolling down hides the FAB, so it can no longer cover the row.
+        if (fabFinder.evaluate().isEmpty) return;
+        final settledAmountRect = tester.getRect(amountFinder);
+        final settledFabRect = tester.getRect(fabFinder);
+        expect(settledAmountRect.overlaps(settledFabRect), isFalse);
+        expect(
+          settledFabRect.top,
+          greaterThanOrEqualTo(settledAmountRect.bottom),
+        );
+      },
+    );
+  }
 }

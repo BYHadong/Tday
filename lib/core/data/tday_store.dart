@@ -875,18 +875,45 @@ class TdayStore extends ChangeNotifier {
         lower.contains('합계') ||
         lower.contains('얼마') ||
         lower.contains('총 지출')) {
-      final stopWords = {'총금액', '합계', '얼마', '총', '지출', '은', '는', '이', '가'};
-      final tokens = lower
+      const stopWords = {
+        '총금액',
+        '합계',
+        '얼마',
+        '얼마야',
+        '총',
+        '지출',
+        '쓴',
+        '사용한',
+        '결제한',
+        '알려줘',
+        '보여줘',
+        '지난달',
+        '이번달',
+        '이번주',
+        '지난주',
+        '올해',
+        '오늘',
+        '어제',
+      };
+      final queryGroups = lower
           .split(RegExp(r'\s+'))
           .where((t) => t.isNotEmpty && !stopWords.contains(t))
+          .map(
+            (t) =>
+                HybridSearchEngine.stemKoreanTokens(t)
+                    .where((s) => !stopWords.contains(s))
+                    .toSet(),
+          )
+          .where((g) => g.isNotEmpty)
           .toList();
       final matched = payments.where((p) {
         if (p.isCancelled || p.effectiveAmount <= 0) return false;
-        if (tokens.isEmpty) return true;
-        final catName = categoryById(p.categoryId)?.name.toLowerCase() ?? '';
-        final haystack =
-            '${p.merchant.toLowerCase()} $catName ${p.memo.toLowerCase()}';
-        return tokens.any((t) => haystack.contains(t));
+        if (queryGroups.isEmpty) return true;
+        final catName = categoryById(p.categoryId)?.name ?? '';
+        final paymentStems = HybridSearchEngine.stemKoreanTokens(
+          '${p.merchant} $catName ${p.memo}',
+        ).toSet();
+        return queryGroups.every((g) => g.any(paymentStems.contains));
       }).toList();
       final total = matched.fold<int>(0, (s, p) => s + p.effectiveAmount);
       return (
@@ -896,11 +923,26 @@ class TdayStore extends ChangeNotifier {
     }
 
     // 5. Default hybrid search
-    final hits = const HybridSearchEngine().search(
+    var hits = const HybridSearchEngine().search(
       query: query,
       chunks: buildLiveSearchCorpus(),
       limit: 5,
     );
+    // BM25 ranks a record that matches any word. For a multi-word query such
+    // as "성수동 카페", keep only records that match every word when any do.
+    final wordGroups = lower
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .map((w) => HybridSearchEngine.stemKoreanTokens(w).toSet())
+        .where((g) => g.isNotEmpty)
+        .toList();
+    if (wordGroups.length > 1) {
+      final strict = hits.where((h) {
+        final text = h.chunk.text.toLowerCase();
+        return wordGroups.every((g) => g.any(text.contains));
+      }).toList();
+      if (strict.isNotEmpty) hits = strict;
+    }
     if (hits.isEmpty) {
       return (answer: '"$query"와 일치하는 로컬 기록을 찾지 못했습니다.', citations: const []);
     }

@@ -152,7 +152,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     final pad = isMobile ? TdaySpace.s16 : TdaySpace.s24;
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(pad, pad, pad, 112),
+      padding: EdgeInsets.fromLTRB(pad, pad, pad, TdaySpace.fabClearance),
       children: [
         _buildHeader(context, isMobile: isMobile),
         const SizedBox(height: TdaySpace.s12),
@@ -216,19 +216,30 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     final strings = TdayStrings(languageCode: _store.appSettings.languageCode);
     return Row(
       children: [
-        Text(strings.ledger, style: Theme.of(context).textTheme.headlineSmall),
-        if (isMobile) ...[
-          const SizedBox(width: TdaySpace.s12),
-          TextButton(
-            onPressed: () => context.go(TdayRoute.stats),
-            child: Text(
-              strings.stats,
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                Text(
+                  strings.ledger,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                if (isMobile) ...[
+                  const SizedBox(width: TdaySpace.s8),
+                  TextButton(
+                    onPressed: () => context.go(TdayRoute.stats),
+                    child: Text(
+                      strings.stats,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-        ],
-        const Spacer(),
+        ),
         IconButton(
           tooltip: '검색',
           onPressed: () => setState(() => _showSearch = !_showSearch),
@@ -305,45 +316,52 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               onChanged: (v) => setState(() => _searchQuery = v),
             ),
           ),
-        Wrap(
-          spacing: TdaySpace.s8,
-          runSpacing: TdaySpace.s8,
-          children: [
-            ChoiceChip(
-              label: const Text('전체'),
-              selected: _selectedCategoryId == 'all',
-              onSelected: (_) => setState(() => _selectedCategoryId = 'all'),
-            ),
-            for (final cat in expenseCats)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
               ChoiceChip(
-                label: Text(cat.name),
-                selected: _selectedCategoryId == cat.id,
-                onSelected: (_) => setState(() => _selectedCategoryId = cat.id),
+                label: const Text('전체'),
+                selected: _selectedCategoryId == 'all',
+                onSelected: (_) => setState(() => _selectedCategoryId = 'all'),
               ),
-            FilterChip(
-              label: Text(_statusFilter == 'cancelled' ? '취소/환불만' : '정상만'),
-              selected: _statusFilter != 'all',
-              onSelected: (selected) {
-                setState(() {
-                  _statusFilter = selected
-                      ? (_statusFilter == 'normal' ? 'cancelled' : 'normal')
-                      : 'all';
-                });
-              },
-            ),
-            if (isDesktop && _selectedIds.isNotEmpty)
-              PopupMenuButton<String>(
-                onSelected: _bulkChangeCategory,
-                itemBuilder: (_) => expenseCats
-                    .map((c) => PopupMenuItem(value: c.id, child: Text(c.name)))
-                    .toList(),
-                child: Chip(
-                  avatar: const Icon(Icons.edit, size: 16),
-                  label: Text('선택 ${_selectedIds.length}건 카테고리 변경'),
+              for (final cat in expenseCats) ...[
+                const SizedBox(width: TdaySpace.s8),
+                ChoiceChip(
+                  label: Text(cat.name),
+                  selected: _selectedCategoryId == cat.id,
+                  onSelected: (_) =>
+                      setState(() => _selectedCategoryId = cat.id),
                 ),
+              ],
+              const SizedBox(width: TdaySpace.s8),
+              FilterChip(
+                label: Text(_statusFilter == 'cancelled' ? '취소/환불만' : '정상만'),
+                selected: _statusFilter != 'all',
+                onSelected: (selected) {
+                  setState(() {
+                    _statusFilter = selected
+                        ? (_statusFilter == 'normal' ? 'cancelled' : 'normal')
+                        : 'all';
+                  });
+                },
               ),
-          ],
+            ],
+          ),
         ),
+        if (isDesktop && _selectedIds.isNotEmpty) ...[
+          const SizedBox(height: TdaySpace.s8),
+          PopupMenuButton<String>(
+            onSelected: _bulkChangeCategory,
+            itemBuilder: (_) => expenseCats
+                .map((c) => PopupMenuItem(value: c.id, child: Text(c.name)))
+                .toList(),
+            child: Chip(
+              avatar: const Icon(Icons.edit, size: 16),
+              label: Text('선택 ${_selectedIds.length}건 카테고리 변경'),
+            ),
+          ),
+        ],
       ],
     );
   }
