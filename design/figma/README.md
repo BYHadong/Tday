@@ -33,6 +33,13 @@
 | SCR-011 | 카테고리 관리 | ✅ | — |
 | SCR-012 | 로컬 LLM & BYOK | — | ✅ |
 
+## 3초 빠른 기록 버튼 (FAB 사용 중지)
+
+- FAB는 쓰지 않습니다. **3초 빠른 기록**은 상단 바의 `IconButton/quick-capture`(아이콘 `note_add`, 툴팁 "3초 빠른 기록")에서 엽니다.
+- 위치: 모바일은 화면 제목 바로 뒤(캘린더·설정은 맨 오른쪽), PC는 상단 유틸리티 바의 알림 버튼 왼쪽.
+- 빠른 기록 시트와 일과·지출 입력 시트는 하단 내비게이션 바 위를 덮어 열립니다 (`useRootNavigator: true`).
+- Components 페이지의 `FAB`, `Extended FAB` 컴포넌트는 사용 중지 표시만 남겨 두었습니다.
+
 ## Flutter 적용 가이드
 
 - **ColorScheme**: `tokens.json`의 `color` 키 이름이 Flutter `ColorScheme` 필드명과 같습니다. Light/Dark 두 개의 `ColorScheme`을 만들어 `ThemeData(useMaterial3: true, colorScheme: …)`에 넣습니다.
@@ -41,7 +48,7 @@
   `navigationBarTheme.indicatorColor`, `navigationDrawerTheme.indicatorColor`, `segmentedButtonTheme`, `chipTheme.selectedColor`에 지정하세요.
 - **타이포**: `TextTheme` 15단계를 Noto Sans KR로 구성합니다. 금액·시간 숫자는 `FontFeature.tabularFigures()`를 적용합니다.
 - **아이콘**: Material Symbols Rounded → `Icons.xxx_rounded` 또는 `material_symbols_icons` 패키지를 씁니다.
-- **Shape**: Card 16, Chip 8, Dialog·BottomSheet 28, FAB 16, Pill/SearchBar full.
+- **Shape**: Card 16, Chip 8, Dialog·BottomSheet 28, Pill/SearchBar full.
 - **위젯 매핑**: NavigationBar(모바일) · NavigationDrawer(PC 240px) · SegmentedButton · FilterChip · Card.outlined · FilledButton / FilledButton.tonal / OutlinedButton / TextButton · Switch · Checkbox · SearchBar · ModalBottomSheet · AlertDialog · DataTable
 
 > 참고: Primary `#0B7FC0`와 흰 글자의 대비는 약 4.4:1이라 WCAG AA(4.5:1)에 조금 못 미칩니다.
