@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:tday/app/tday_lock_screen.dart';
 import 'package:tday/app/tday_router.dart';
 import 'package:tday/core/data/data.dart';
 import 'package:tday/core/platform/tday_crypto.dart';
+import 'package:tday/core/widgets/tday_sheets.dart';
 import 'package:tday/features/home/presentation/home_screen.dart';
 import 'package:tday/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:tday/features/settings/presentation/categories_screen.dart';
@@ -89,21 +91,29 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
   });
 
-  testWidgets('FAB hides while scrolled down and returns on scroll up', (
-    tester,
-  ) async {
+  testWidgets('quick capture lives in the top bar, not a FAB', (tester) async {
+    _usePhoneSize(tester);
     await tester.pumpWidget(tdayRoutedApp(deepLink: '#/timeline'));
-    await tester.pumpAndSettle();
-    expect(find.byType(FloatingActionButton), findsOneWidget);
-
-    final list = find.byType(Scrollable).first;
-    await tester.drag(list, const Offset(0, -300));
     await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsNothing);
 
-    await tester.drag(list, const Offset(0, 300));
+    await tester.tap(find.byTooltip('3초 빠른 기록'));
     await tester.pumpAndSettle();
-    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.byType(QuickCaptureSheet), findsOneWidget);
+    expect(_navigationBarIsCovered(tester), isTrue);
+  });
+
+  testWidgets('timeline add sheet opens above the navigation bar', (
+    tester,
+  ) async {
+    _usePhoneSize(tester);
+    await tester.pumpWidget(tdayRoutedApp(deepLink: '#/timeline'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('일과 추가'));
+    await tester.pumpAndSettle();
+    expect(find.text('새 일과 추가'), findsOneWidget);
+    expect(_navigationBarIsCovered(tester), isTrue);
   });
 
   testWidgets('first launch shows onboarding and skip goes home for good', (
@@ -192,4 +202,22 @@ void main() {
       expect(TdayRoute.mobileTabIndexOf(TdayRoute.search), isNull);
     });
   });
+}
+
+/// Whether a tap at the navigation bar's centre would land on something laid
+/// over it (a modal sheet or its barrier) instead of on the bar itself.
+bool _navigationBarIsCovered(WidgetTester tester) {
+  final bar = find.byType(NavigationBar);
+  final center = tester.getCenter(bar);
+  final result = HitTestResult();
+  tester.binding.hitTestInView(result, center, tester.view.viewId);
+  final barBox = tester.renderObject(bar);
+  return !result.path.any((entry) => entry.target == barBox);
+}
+
+void _usePhoneSize(WidgetTester tester) {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }

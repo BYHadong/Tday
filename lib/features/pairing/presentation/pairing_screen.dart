@@ -128,7 +128,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
             TdaySpace.s16,
             TdaySpace.s16,
             TdaySpace.s16,
-            TdaySpace.fabClearance,
+            TdaySpace.listBottom,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

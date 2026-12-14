@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,54 +42,18 @@ class TdayShell extends StatelessWidget {
   }
 }
 
-class _AdaptiveShell extends ConsumerStatefulWidget {
+/// Scaffold with the adaptive navigation and the top-bar actions: quick
+/// capture, search (mobile and tablet) and the theme toggle.
+class _AdaptiveShell extends ConsumerWidget {
   const _AdaptiveShell({required this.currentPath, required this.body});
 
   final String currentPath;
   final Widget body;
 
-  @override
-  ConsumerState<_AdaptiveShell> createState() => _AdaptiveShellState();
-}
-
-class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
-  bool _isFabVisible = true;
-
-  @override
-  void didUpdateWidget(covariant _AdaptiveShell oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.currentPath != oldWidget.currentPath && !_isFabVisible) {
-      _isFabVisible = true;
-    }
-  }
-
-  bool _handleScrollNotification(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical) return false;
-    // Near the top the FAB always shows. Otherwise a user drag that moves
-    // the content down hides it, and scrolling back up shows it again. A
-    // scroll that merely ends (`idle`) leaves it as it is.
-    final bool? nextVisible;
-    if (notification.metrics.pixels <= 24) {
-      nextVisible = true;
-    } else if (notification is UserScrollNotification &&
-        notification.direction == ScrollDirection.forward) {
-      nextVisible = true;
-    } else if (notification is ScrollUpdateNotification &&
-        notification.dragDetails != null &&
-        (notification.scrollDelta ?? 0) > 0) {
-      nextVisible = false;
-    } else {
-      nextVisible = null;
-    }
-    if (nextVisible != null && nextVisible != _isFabVisible) {
-      setState(() => _isFabVisible = nextVisible!);
-    }
-    return false;
-  }
-
   void _openQuickCapture(BuildContext context, TdayStore store) {
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (_) => QuickCaptureSheet(
         onSaveNote: store.addQuickNote,
@@ -112,14 +75,14 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final store = ref.watch(tdayStoreProvider);
-    final currentPath = widget.currentPath;
-    final body = NotificationListener<ScrollNotification>(
-      onNotification: _handleScrollNotification,
-      child: widget.body,
-    );
     final s = TdayStrings(languageCode: store.appSettings.languageCode);
+    final quickCaptureAction = IconButton(
+      tooltip: s.quickCapture,
+      onPressed: () => _openQuickCapture(context, store),
+      icon: const Icon(Icons.note_add_outlined),
+    );
     final mobileNavItems = [
       _NavItem(TdayRoute.home, s.home, Icons.home_outlined),
       _NavItem(TdayRoute.calendar, s.calendar, Icons.calendar_today_outlined),
@@ -178,6 +141,7 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
                         const Spacer(),
+                        quickCaptureAction,
                         IconButton(
                           tooltip: '테마 전환',
                           onPressed: () => _toggleTheme(context, store),
@@ -210,13 +174,6 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
             Expanded(child: body),
           ],
         ),
-        floatingActionButton: _isFabVisible
-            ? FloatingActionButton(
-                onPressed: () => _openQuickCapture(context, store),
-                tooltip: s.quickCapture,
-                child: const Icon(Icons.add),
-              )
-            : null,
       );
     }
 
@@ -239,6 +196,7 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
         appBar: AppBar(
           title: const Text('Tday'),
           actions: [
+            quickCaptureAction,
             searchAction,
             IconButton(
               tooltip: '테마 전환',
@@ -264,13 +222,6 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
             Expanded(child: body),
           ],
         ),
-        floatingActionButton: _isFabVisible
-            ? FloatingActionButton(
-                onPressed: () => _openQuickCapture(context, store),
-                tooltip: s.quickCapture,
-                child: const Icon(Icons.add),
-              )
-            : null,
       );
     }
 
@@ -278,6 +229,7 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
       appBar: AppBar(
         title: const Text('Tday'),
         actions: [
+          quickCaptureAction,
           searchAction,
           IconButton(
             tooltip: '테마 전환',
@@ -287,13 +239,6 @@ class _AdaptiveShellState extends ConsumerState<_AdaptiveShell> {
         ],
       ),
       body: body,
-      floatingActionButton: _isFabVisible
-          ? FloatingActionButton(
-              onPressed: () => _openQuickCapture(context, store),
-              tooltip: s.quickCapture,
-              child: const Icon(Icons.add),
-            )
-          : null,
       bottomNavigationBar: mobileIndex != null
           ? NavigationBar(
               selectedIndex: mobileIndex,

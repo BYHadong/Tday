@@ -105,7 +105,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                             TdaySpace.s16,
                             0,
                             TdaySpace.s16,
-                            TdaySpace.fabClearance,
+                            TdaySpace.listBottom,
                           ),
                           itemCount: parents.length,
                           itemBuilder: (context, idx) {

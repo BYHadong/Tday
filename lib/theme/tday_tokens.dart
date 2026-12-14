@@ -19,8 +19,9 @@ abstract final class TdaySpace {
   static const double s24 = 24;
   static const double s32 = 32;
 
-  /// Bottom scroll padding so list items clear the floating Quick-Capture FAB.
-  static const double fabClearance = 128;
+  /// Bottom padding at the end of a scrolling screen, so the last item does
+  /// not sit flush against the navigation bar.
+  static const double listBottom = 32;
 }
 
 /// Figma 텍스트 스타일(M3 type scale) — Noto Sans KR.

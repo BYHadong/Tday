@@ -83,7 +83,7 @@ class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
                         TdaySpace.s16,
                         TdaySpace.s16,
                         TdaySpace.s16,
-                        TdaySpace.fabClearance,
+                        TdaySpace.listBottom,
                       ),
                       children: [
                         _SearchInputBar(

@@ -485,7 +485,7 @@ class _ExportTab extends StatelessWidget {
               TdaySpace.s16,
               TdaySpace.s16,
               TdaySpace.s16,
-              TdaySpace.fabClearance,
+              TdaySpace.listBottom,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,7 +502,7 @@ class _ExportTab extends StatelessWidget {
             TdaySpace.s16,
             TdaySpace.s16,
             TdaySpace.s16,
-            TdaySpace.fabClearance,
+            TdaySpace.listBottom,
           ),
           children: [
             options,
@@ -567,7 +567,7 @@ class _ImportTab extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        TdaySpace.fabClearance,
+        TdaySpace.listBottom,
       ),
       children: [
         Card(

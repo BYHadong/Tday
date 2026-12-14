@@ -152,7 +152,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     final pad = isMobile ? TdaySpace.s16 : TdaySpace.s24;
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(pad, pad, pad, TdaySpace.fabClearance),
+      padding: EdgeInsets.fromLTRB(pad, pad, pad, TdaySpace.listBottom),
       children: [
         _buildHeader(context, isMobile: isMobile),
         const SizedBox(height: TdaySpace.s12),

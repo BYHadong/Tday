@@ -56,6 +56,23 @@ void main() {
     },
   );
 
+  testWidgets('quick note inbox shows the amount saved with the note', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final store = TdayStore(clock: () => fixedNow)
+      ..addQuickNote('성수 베이글', amount: 3300);
+    await tester.pumpTday(
+      store: store,
+      wrap(HomeScreen(clock: () => fixedNow)),
+    );
+
+    expect(find.text('성수 베이글 · 3,300원'), findsOneWidget);
+  });
+
   testWidgets('HomeScreen renders empty state when store has no records', (
     tester,
   ) async {

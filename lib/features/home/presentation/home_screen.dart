@@ -182,7 +182,7 @@ class _CompactHomeBody extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        TdaySpace.fabClearance,
+        TdaySpace.listBottom,
       ),
       children: [
         _SummaryRingsRow(store: store, now: now, onOpenStats: onOpenStats),
@@ -258,7 +258,7 @@ class _DesktopHomeBody extends StatelessWidget {
         TdaySpace.s24,
         TdaySpace.s24,
         TdaySpace.s24,
-        TdaySpace.fabClearance,
+        TdaySpace.listBottom,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -609,7 +609,11 @@ class _QuickNoteInboxCard extends StatelessWidget {
                 children: [
                   for (final note in notes.take(4))
                     InputChip(
-                      label: Text(note.content),
+                      label: Text(switch (note.amount) {
+                        null => note.content,
+                        final amount =>
+                          '${note.content} · ${formatKrw(amount)}',
+                      }),
                       onPressed: () =>
                           store.convertQuickNoteToActivity(note.id),
                       deleteIcon: const Icon(Icons.payments_outlined, size: 16),

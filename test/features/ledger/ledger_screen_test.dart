@@ -75,36 +75,23 @@ void main() {
 
   for (final size in const [Size(390, 844), Size(448, 997)]) {
     testWidgets(
-      'LedgerScreen ${size.width.toInt()}x${size.height.toInt()} keeps seed payment above FAB',
+      'LedgerScreen ${size.width.toInt()}x${size.height.toInt()} scrolls the last seed payment above the navigation bar',
       (tester) async {
-        await tester.binding.setSurfaceSize(size);
-        addTearDown(() => tester.binding.setSurfaceSize(null));
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
         await tester.pumpWidget(tdayRoutedApp(deepLink: '#/ledger'));
         await tester.pumpAndSettle();
+        expect(find.byType(FloatingActionButton), findsNothing);
 
-        final amountFinder = find.text('-1,500원');
-        final fabFinder = find.byType(FloatingActionButton);
-        expect(amountFinder, findsOneWidget);
-        expect(fabFinder, findsOneWidget);
+        await tester.drag(find.byType(ListView).first, const Offset(0, -2000));
+        await tester.pumpAndSettle();
 
-        final amountRect = tester.getRect(amountFinder);
-        final fabRect = tester.getRect(fabFinder);
-        expect(amountRect.overlaps(fabRect), isFalse);
-
-        if (amountRect.bottom > fabRect.top) {
-          await tester.drag(find.byType(ListView).first, const Offset(0, -500));
-          await tester.pumpAndSettle();
-        }
-        // Scrolling down hides the FAB, so it can no longer cover the row.
-        if (fabFinder.evaluate().isEmpty) return;
-        final settledAmountRect = tester.getRect(amountFinder);
-        final settledFabRect = tester.getRect(fabFinder);
-        expect(settledAmountRect.overlaps(settledFabRect), isFalse);
-        expect(
-          settledFabRect.top,
-          greaterThanOrEqualTo(settledAmountRect.bottom),
-        );
+        final amountRect = tester.getRect(find.text('-1,500원'));
+        final navRect = tester.getRect(find.byType(NavigationBar));
+        expect(amountRect.bottom, lessThanOrEqualTo(navRect.top));
       },
     );
   }

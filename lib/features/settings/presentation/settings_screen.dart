@@ -186,7 +186,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     TdaySpace.s16,
                     TdaySpace.s16,
                     TdaySpace.s16,
-                    TdaySpace.fabClearance,
+                    TdaySpace.listBottom,
                   ),
                   children: [
                     _GeneralSection(

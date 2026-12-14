@@ -165,7 +165,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           TdaySpace.s24,
           TdaySpace.s24,
           TdaySpace.s24,
-          TdaySpace.fabClearance,
+          TdaySpace.listBottom,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -186,7 +186,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        TdaySpace.fabClearance,
+        TdaySpace.listBottom,
       ),
       children: [
         calendarPane,

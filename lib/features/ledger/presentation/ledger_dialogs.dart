@@ -338,6 +338,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
           onPressed: () {
             showModalBottomSheet<void>(
               context: context,
+              useRootNavigator: true,
               builder: (_) => ChangeLogSheet(
                 logs: widget.store.changeLogs
                     .where((l) => l.entityId == widget.payment.id)

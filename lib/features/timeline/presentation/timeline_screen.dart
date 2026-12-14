@@ -222,6 +222,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   ) {
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       builder: (context) => Padding(
         padding: const EdgeInsets.all(TdaySpace.s16),
         child: NotificationLinkTray(
@@ -299,6 +300,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   void _openBlockEditor(ActivityBlock? existing) {
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (context) => _BlockEditorSheet(
         store: _store,
@@ -339,7 +341,7 @@ class _TimelineBlockList extends StatelessWidget {
         TdaySpace.s16,
         TdaySpace.s16,
         TdaySpace.s16,
-        TdaySpace.fabClearance,
+        TdaySpace.listBottom,
       ),
       children: [
         if (notes.isNotEmpty) ...[
@@ -627,6 +629,7 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
         .toList();
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       builder: (context) => ChangeLogSheet(
         logs: logs,
         onRevert: (logId) {
