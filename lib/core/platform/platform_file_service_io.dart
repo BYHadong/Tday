@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'external_activity.dart';
 import 'platform_file_service.dart';
 import 'tday_crypto.dart';
 
@@ -23,9 +24,11 @@ class IoPlatformFileService implements PlatformFileService {
     List<String> allowedExtensions = const [],
   }) async {
     try {
-      final result = await _channel.invokeMapMethod<String, Object?>(
-        'pickFile',
-        {'allowedExtensions': allowedExtensions},
+      final result = await externalActivity.run(
+        () => _channel.invokeMapMethod<String, Object?>(
+          'pickFile',
+          {'allowedExtensions': allowedExtensions},
+        ),
       );
       if (result == null) return null;
       final name = result['name'];
@@ -51,11 +54,13 @@ class IoPlatformFileService implements PlatformFileService {
     String mimeType = 'application/octet-stream',
   }) async {
     try {
-      return await _channel.invokeMethod<String>('saveFile', {
-        'suggestedName': suggestedName,
-        'bytes': bytes,
-        'mimeType': mimeType,
-      });
+      return await externalActivity.run(
+        () => _channel.invokeMethod<String>('saveFile', {
+          'suggestedName': suggestedName,
+          'bytes': bytes,
+          'mimeType': mimeType,
+        }),
+      );
     } on MissingPluginException {
       final fallbackFile = File(
         '${Directory.systemTemp.path}${Platform.pathSeparator}$suggestedName',

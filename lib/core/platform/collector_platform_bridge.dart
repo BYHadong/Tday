@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/services.dart';
 
+import 'external_activity.dart';
 import 'platform_models.dart';
 
 /// Platform bridge for Android native collector (notifications & geofence visits).
@@ -51,11 +52,13 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
 
   @override
   Future<bool> openNotificationListenerSettings() async {
+    externalActivity.expectReturn();
     return _invokeBool('openNotificationListenerSettings');
   }
 
   @override
   Future<bool> openAppDetailsSettings() async {
+    externalActivity.expectReturn();
     return _invokeBool('openAppDetailsSettings');
   }
 

@@ -1,13 +1,15 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tday/app/app_lock.dart';
 import 'package:tday/app/tday_lock_screen.dart';
 import 'package:tday/app/tday_router.dart';
 import 'package:tday/core/data/data.dart';
-import 'package:tday/core/platform/tday_crypto.dart';
+import 'package:tday/core/platform/platform.dart';
 import 'package:tday/core/widgets/tday_sheets.dart';
+import 'package:tday/features/export_import/presentation/export_import_screen.dart';
 import 'package:tday/features/home/presentation/home_screen.dart';
 import 'package:tday/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:tday/features/settings/presentation/categories_screen.dart';
@@ -43,12 +45,8 @@ void main() {
   });
 
   group('tdayRedirect', () {
-    test('sends a locked app to the lock screen and remembers the page', () {
-      final target = tdayRedirect(
-        isLocked: true,
-        uri: Uri.parse('/ledger?state=empty'),
-      );
-      final uri = Uri.parse(target!);
+    test('a cold start with a PIN opens the lock and remembers the page', () {
+      final uri = Uri.parse(tdayLockedLocation('/ledger?state=empty'));
       expect(uri.path, TdayRoute.lock);
       expect(uri.queryParameters[TdayRoute.fromQuery], '/ledger?state=empty');
     });
@@ -60,8 +58,10 @@ void main() {
       );
     });
 
-    test('leaves an unlocked page alone', () {
+    test('leaves pages alone, locked or not', () {
       expect(tdayRedirect(isLocked: false, uri: Uri.parse('/home')), isNull);
+      expect(tdayRedirect(isLocked: true, uri: Uri.parse('/home')), isNull);
+      expect(tdayRedirect(isLocked: true, uri: Uri.parse('/lock')), isNull);
     });
   });
 
@@ -160,6 +160,92 @@ void main() {
     expect(container.read(tdayRouterProvider).state.uri.path, TdayRoute.ledger);
   });
 
+  group('resume lock', () {
+    TdayStore lockedStore() {
+      final store = TdayStore();
+      store.updateAppSettings(
+        store.appSettings.copyWith(
+          hasCompletedOnboarding: true,
+          isAppLockEnabled: true,
+          pinCodeHash: TdayCrypto.hashPin('1234'),
+        ),
+      );
+      return store;
+    }
+
+    Future<void> openUnlocked(WidgetTester tester, String deepLink) async {
+      _usePhoneSize(tester);
+      await tester.pumpWidget(
+        tdayRoutedApp(deepLink: deepLink, store: lockedStore()),
+      );
+      await tester.pumpAndSettle();
+      await _unlock(tester);
+    }
+
+    testWidgets('unlocking returns to the pushed page, not its parent', (
+      tester,
+    ) async {
+      await openUnlocked(tester, '#/stats');
+      final router = _router(tester)..push(TdayRoute.exportImport);
+      await tester.pumpAndSettle();
+      expect(find.byType(ExportImportScreen), findsOneWidget);
+
+      await _leaveAndReturn(tester);
+      expect(find.byType(TdayLockScreen), findsOneWidget);
+
+      await _unlock(tester);
+      expect(find.byType(ExportImportScreen), findsOneWidget);
+      expect(router.canPop(), isTrue);
+    });
+
+    testWidgets('an open sheet and its input survive the lock', (tester) async {
+      await openUnlocked(tester, '#/timeline');
+      await tester.tap(find.byTooltip('일과 추가'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '회의 메모');
+
+      await _leaveAndReturn(tester);
+      expect(find.byType(TdayLockScreen), findsOneWidget);
+
+      await _unlock(tester);
+      expect(find.text('새 일과 추가'), findsOneWidget);
+      expect(find.text('회의 메모'), findsOneWidget);
+    });
+
+    testWidgets('back on the lock screen does not reveal the page', (
+      tester,
+    ) async {
+      await openUnlocked(tester, '#/ledger');
+      await _leaveAndReturn(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(TdayLockScreen), findsOneWidget);
+    });
+
+    testWidgets('coming back from a screen the app opened does not lock', (
+      tester,
+    ) async {
+      await openUnlocked(tester, '#/ledger');
+      externalActivity.expectReturn();
+      await _leaveAndReturn(tester);
+      expect(find.byType(TdayLockScreen), findsNothing);
+
+      // The next ordinary trip to the background locks again.
+      await _leaveAndReturn(tester);
+      expect(find.byType(TdayLockScreen), findsOneWidget);
+    });
+
+    testWidgets('a brief inactive state (notification shade) does not lock', (
+      tester,
+    ) async {
+      await openUnlocked(tester, '#/ledger');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byType(TdayLockScreen), findsNothing);
+    });
+  });
+
   group('TdayRoute navigation mapping', () {
     test('desktopMenuPathOf maps sub-routes and preserves primary routes', () {
       expect(
@@ -220,4 +306,39 @@ void _usePhoneSize(WidgetTester tester) {
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+GoRouter _router(WidgetTester tester) {
+  final container = ProviderScope.containerOf(
+    tester.element(find.byWidgetPredicate((w) => w is MaterialApp)),
+  );
+  return container.read(tdayRouterProvider);
+}
+
+Future<void> _unlock(WidgetTester tester) async {
+  await tester.enterText(
+    find.descendant(
+      of: find.byType(TdayLockScreen),
+      matching: find.byType(TextField),
+    ),
+    '1234',
+  );
+  await tester.tap(find.text('잠금 해제'));
+  await tester.pumpAndSettle();
+}
+
+/// Sends the app to the background and back, as pressing Home and reopening
+/// it does.
+Future<void> _leaveAndReturn(WidgetTester tester) async {
+  for (final state in const [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+  await tester.pumpAndSettle();
 }

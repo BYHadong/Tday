@@ -5,8 +5,8 @@ import '../core/data/data.dart';
 /// Whether the PIN lock gate is showing.
 ///
 /// Starts locked on a cold start when a PIN is set, locks again each time the
-/// app comes back to the foreground, and opens only through [unlock]. The
-/// router redirects to the lock screen while this is `true`.
+/// app comes back from the background, and opens only through [unlock]. The
+/// router shows the lock screen on top of the current page while `true`.
 class AppLockNotifier extends Notifier<bool> {
   @override
   bool build() => _hasPin(ref.read(tdayStoreProvider));

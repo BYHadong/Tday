@@ -7,7 +7,8 @@ import '../theme/tday_theme.dart';
 import 'app_lock.dart';
 
 /// `/lock` route: [TdayLockScreen] wired to the stored PIN hash and
-/// [appLockProvider]. The router leaves this route once the app is unlocked.
+/// [appLockProvider]. The router pops (or leaves) this route once the app is
+/// unlocked.
 class TdayLockRoute extends ConsumerWidget {
   const TdayLockRoute({super.key});
 
@@ -16,9 +17,14 @@ class TdayLockRoute extends ConsumerWidget {
     final pinHash = ref.watch(
       tdayStoreProvider.select((s) => s.appSettings.pinCodeHash ?? ''),
     );
-    return TdayLockScreen(
-      expectedHash: pinHash,
-      onUnlocked: ref.read(appLockProvider.notifier).unlock,
+    // Back must not pop the lock off the page it is guarding; once unlocked
+    // the router pops it.
+    return PopScope(
+      canPop: !ref.watch(appLockProvider),
+      child: TdayLockScreen(
+        expectedHash: pinHash,
+        onUnlocked: ref.read(appLockProvider.notifier).unlock,
+      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 export 'collector_platform_bridge.dart';
+export 'external_activity.dart';
 export 'lan_sync_service.dart';
 export 'local_backup_service.dart';
 export 'local_llm_service.dart';

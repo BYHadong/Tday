@@ -27,25 +27,51 @@ import 'tday_shell.dart';
 /// - Onboarding (SCR-001) and the PIN lock sit outside the shell.
 /// - Every other screen is a child of one [ShellRoute], so the adaptive shell
 ///   (bottom bar / rail / sidebar) stays while its body changes.
-/// - The router re-runs [tdayRedirect] whenever the lock state changes.
+/// - A cold start with a PIN opens on the lock screen ([tdayLockedLocation]).
+///   Locking later pushes the lock screen on top of whatever is showing and
+///   unlocking pops it, so pushed pages and open sheets survive the lock.
 final tdayRouterProvider = Provider<GoRouter>((ref) {
-  final refresh = ValueNotifier<int>(0);
-  ref.listen(appLockProvider, (_, _) => refresh.value++);
+  final startLocation = tdayInitialLocation(
+    deepLink: ref.read(initialDeepLinkProvider),
+    hasCompletedOnboarding: ref
+        .read(tdayStoreProvider)
+        .appSettings
+        .hasCompletedOnboarding,
+  );
 
   final router = GoRouter(
-    initialLocation: tdayInitialLocation(
-      deepLink: ref.read(initialDeepLinkProvider),
-      hasCompletedOnboarding: ref
-          .read(tdayStoreProvider)
-          .appSettings
-          .hasCompletedOnboarding,
-    ),
-    refreshListenable: refresh,
+    initialLocation: ref.read(appLockProvider)
+        ? tdayLockedLocation(startLocation)
+        : startLocation,
     redirect: (context, state) =>
         tdayRedirect(isLocked: ref.read(appLockProvider), uri: state.uri),
     onException: (context, state, router) => router.go(TdayRoute.home),
     routes: tdayRoutes,
   );
+
+  ref.listen(appLockProvider, (_, isLocked) {
+    // A pushed page keeps the URI of the page below it, so look at the top
+    // match rather than the URI.
+    final current = router.routerDelegate.currentConfiguration;
+    final isOnLock =
+        current.isNotEmpty && current.last.matchedLocation == TdayRoute.lock;
+    if (isLocked && !isOnLock) {
+      router.push(TdayRoute.lock);
+    } else if (!isLocked && isOnLock) {
+      // Wait for the lock screen to rebuild with `canPop: true`.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (ref.read(appLockProvider)) return;
+        if (router.canPop()) {
+          router.pop();
+        } else {
+          router.go(
+            current.uri.queryParameters[TdayRoute.fromQuery] ?? TdayRoute.home,
+          );
+        }
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
+  });
 
   // `?state=` drives the QA screen-state override. The update is deferred to
   // a microtask because Riverpod forbids changing providers mid-build.
@@ -61,7 +87,6 @@ final tdayRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(() {
     router.routerDelegate.removeListener(syncStateMode);
     router.dispose();
-    refresh.dispose();
   });
   return router;
 });
@@ -76,21 +101,17 @@ String tdayInitialLocation({
   return hasCompletedOnboarding ? TdayRoute.home : TdayRoute.onboarding;
 }
 
-/// Sends every location to the lock screen while [isLocked], remembering the
-/// location in `?from=`, and back to it once unlocked.
+/// The cold-start lock screen location, remembering [location] in `?from=`.
+String tdayLockedLocation(String location) => Uri(
+  path: TdayRoute.lock,
+  queryParameters: {TdayRoute.fromQuery: location},
+).toString();
+
+/// Leaves the lock screen for the remembered page once the app is unlocked,
+/// e.g. when the lock screen was the first page and there is nothing to pop.
 String? tdayRedirect({required bool isLocked, required Uri uri}) {
-  final isOnLock = uri.path == TdayRoute.lock;
-  if (isLocked) {
-    if (isOnLock) return null;
-    return Uri(
-      path: TdayRoute.lock,
-      queryParameters: {TdayRoute.fromQuery: uri.toString()},
-    ).toString();
-  }
-  if (isOnLock) {
-    return uri.queryParameters[TdayRoute.fromQuery] ?? TdayRoute.home;
-  }
-  return null;
+  if (isLocked || uri.path != TdayRoute.lock) return null;
+  return uri.queryParameters[TdayRoute.fromQuery] ?? TdayRoute.home;
 }
 
 /// Route table. Paths come from [TdayRoute].

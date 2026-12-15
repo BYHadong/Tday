@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
+import '../core/platform/platform.dart';
 import '../theme/tday_theme.dart';
 import 'app_lock.dart';
 import 'tday_router.dart';
@@ -10,7 +11,8 @@ import 'tday_router.dart';
 ///
 /// Must sit under a `ProviderScope` (see `main.dart`). Navigation is owned by
 /// [tdayRouterProvider]; this widget only applies the theme and locks the app
-/// again when it returns to the foreground.
+/// again when it comes back from the background, unless it is returning from
+/// a system screen it opened itself (see [ExternalActivity]).
 class TdayApp extends ConsumerStatefulWidget {
   const TdayApp({super.key});
 
@@ -31,10 +33,23 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// Set once the app has really left the screen (`hidden`/`paused`), so a
+  /// brief `inactive` (notification shade, permission dialog) does not lock.
+  bool _wentToBackground = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      ref.read(appLockProvider.notifier).lockIfEnabled();
+    switch (state) {
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        _wentToBackground = true;
+      case AppLifecycleState.resumed:
+        final returnedFromAppTrip = externalActivity.takeReturn();
+        if (_wentToBackground && !returnedFromAppTrip) {
+          ref.read(appLockProvider.notifier).lockIfEnabled();
+        }
+        _wentToBackground = false;
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        break;
     }
   }
 
