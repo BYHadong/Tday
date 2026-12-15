@@ -120,6 +120,11 @@ class _HomeHeader extends StatelessWidget {
     final weekday = weekdays[now.weekday - 1];
     final dateText = '오늘, ${now.month}월 ${now.day}일 ($weekday)';
 
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+    final offlineLabel = isCompact
+        ? (pendingSyncCount > 0 ? '대기 $pendingSyncCount건' : '오프라인')
+        : '오프라인 · 대기 큐 $pendingSyncCount건';
+
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: TdaySpace.s16,
@@ -145,7 +150,7 @@ class _HomeHeader extends StatelessWidget {
             borderRadius: BorderRadius.circular(TdayRadius.full),
             child: TdaySyncStatusPill(
               isConnected: isConnected,
-              label: isConnected ? null : '오프라인 · 대기 큐 $pendingSyncCount건',
+              label: isConnected ? null : offlineLabel,
             ),
           ),
         ],

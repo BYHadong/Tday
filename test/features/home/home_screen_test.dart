@@ -129,4 +129,26 @@ void main() {
       expect(find.text('습관 항목'), findsNothing);
     },
   );
+
+  testWidgets(
+    'HomeScreen uses compact offline badge on narrow 390px viewport',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final now = DateTime(2026, 12, 16, 10, 0);
+      final store = TdayStore(clock: () => now)..addQuickNote('메모 1');
+
+      await tester.pumpTday(
+        store: store,
+        wrap(Scaffold(body: HomeScreen(clock: () => now))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('오늘, 12월 16일 (수)'), findsOneWidget);
+      expect(find.text('대기 2건'), findsOneWidget);
+      expect(find.textContaining('오프라인 · 대기 큐'), findsNothing);
+    },
+  );
 }
