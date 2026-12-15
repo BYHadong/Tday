@@ -71,5 +71,36 @@ void main() {
         expect(rec.visionModel, isNotEmpty);
       }
     });
+
+    test('fallbackFromNotification extracts KRW amount, cancellation, and category', () {
+      final result = LlmExtractionResult.fallbackFromNotification(
+        '스타벅스 성수역점 4,800원 승인',
+      );
+      expect(result.amountMinor, 4800);
+      expect(result.isCancellation, isFalse);
+      expect(result.category, '카페');
+      expect(result.confidence, 0.55);
+      expect(result.needsUserReview, isTrue);
+
+      final cancel = LlmExtractionResult.fallbackFromNotification(
+        '성수 김치찌개 12,500원 결제 취소',
+      );
+      expect(cancel.amountMinor, 12500);
+      expect(cancel.isCancellation, isTrue);
+      expect(cancel.category, '식비');
+    });
+
+    test(
+      'IoLocalLlmService falls back on unreachable loopback endpoint',
+      () async {
+        final service = createLocalLlmService();
+        final result = await service.extractNotificationJson(
+          notificationText: '스타벅스 4,800원 승인',
+          endpoint: Uri.parse('http://127.0.0.1:59999'),
+        );
+        expect(result.amountMinor, 4800);
+        expect(result.needsUserReview, isTrue);
+      },
+    );
   });
 }

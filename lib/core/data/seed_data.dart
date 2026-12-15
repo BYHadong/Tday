@@ -295,6 +295,19 @@ abstract final class TdaySeedData {
 
   static List<PairedDevice> pairedDevices(DateTime nowUtc) => const [];
 
+  static List<Reservation> reservations(DateTime nowUtc) {
+    final local = nowUtc.toLocal();
+    return [
+      Reservation(
+        id: 'res_dental_1',
+        title: '치과 정기검진',
+        placeName: '강남역 치과',
+        scheduledAtUtc: DateTime.utc(local.year, local.month, local.day, 6, 0),
+        sourceVersion: SourceVersion.aiDraft,
+      ),
+    ];
+  }
+
   static List<RagChunk> ragChunks(DateTime nowUtc) {
     final key = formatDateKey(nowUtc.toLocal());
     return [

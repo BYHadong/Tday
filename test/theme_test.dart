@@ -23,14 +23,26 @@ void main() {
 
     test('selection indicators use primaryContainer (sky)', () {
       final t = TdayTheme.light;
-      expect(t.navigationBarTheme.indicatorColor, t.colorScheme.primaryContainer);
-      expect(t.navigationDrawerTheme.indicatorColor, t.colorScheme.primaryContainer);
+      expect(
+        t.navigationBarTheme.indicatorColor,
+        t.colorScheme.primaryContainer,
+      );
+      expect(
+        t.navigationDrawerTheme.indicatorColor,
+        t.colorScheme.primaryContainer,
+      );
       expect(t.chipTheme.selectedColor, t.colorScheme.primaryContainer);
     });
 
     test('TdayColors extension is registered for both modes', () {
-      expect(TdayTheme.light.extension<TdayColors>()!.peach, const Color(0xFFFFE6C7));
-      expect(TdayTheme.dark.extension<TdayColors>()!.peach, const Color(0xFF5A3D12));
+      expect(
+        TdayTheme.light.extension<TdayColors>()!.peach,
+        const Color(0xFFFFE6C7),
+      );
+      expect(
+        TdayTheme.dark.extension<TdayColors>()!.peach,
+        const Color(0xFF5A3D12),
+      );
       expect(TdayColors.light.pastel(TdayTone.mint), const Color(0xFFCFF3E8));
     });
 

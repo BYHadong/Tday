@@ -146,9 +146,9 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
     bool listenerEnabled = false,
     List<CapturedNotification>? initialNotifications,
     List<GeofenceVisit>? initialVisits,
-  })  // Named parameters cannot be private initializing formals in Dart.
-      // ignore: prefer_initializing_formals
-      : _listenerEnabled = listenerEnabled,
+  }) // Named parameters cannot be private initializing formals in Dart.
+    // ignore: prefer_initializing_formals
+    : _listenerEnabled = listenerEnabled,
        _notifications = List.of(initialNotifications ?? const []),
        _visits = List.of(initialVisits ?? const []);
 

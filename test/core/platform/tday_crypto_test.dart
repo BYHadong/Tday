@@ -7,7 +7,9 @@ import 'package:tday/core/platform/platform.dart';
 void main() {
   group('TdayCrypto', () {
     test('encrypts and decrypts bytes with AES-256-GCM + PBKDF2', () {
-      final plain = Uint8List.fromList(utf8.encode('Tday secret payload 14,500원'));
+      final plain = Uint8List.fromList(
+        utf8.encode('Tday secret payload 14,500원'),
+      );
       final encrypted = TdayCrypto.encryptBytes(
         plaintext: plain,
         passphrase: 'correct-horse-battery-staple',

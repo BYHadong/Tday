@@ -111,7 +111,8 @@ abstract final class StatsCalculator {
           StatsPeriod.yearly => sub.amount * 12,
           StatsPeriod.custom => sub.amount,
         };
-        amountByCat[sub.categoryId] = (amountByCat[sub.categoryId] ?? 0) + scaled;
+        amountByCat[sub.categoryId] =
+            (amountByCat[sub.categoryId] ?? 0) + scaled;
       }
     }
 
@@ -133,11 +134,7 @@ abstract final class StatsCalculator {
         continue;
       }
       stats.add(
-        CategoryStat(
-          category: cat,
-          minutes: minutes,
-          amountKrw: amount,
-        ),
+        CategoryStat(category: cat, minutes: minutes, amountKrw: amount),
       );
     }
     stats.sort((a, b) => b.amountKrw.compareTo(a.amountKrw));
@@ -179,7 +176,11 @@ abstract final class StatsCalculator {
     var maxScore = 1.0;
     for (var wd = 0; wd < 7; wd++) {
       for (var slot = 0; slot < 6; slot++) {
-        final score = _cellScore(minutesGrid[wd][slot], amountGrid[wd][slot], axis);
+        final score = _cellScore(
+          minutesGrid[wd][slot],
+          amountGrid[wd][slot],
+          axis,
+        );
         if (score > maxScore) maxScore = score;
       }
     }

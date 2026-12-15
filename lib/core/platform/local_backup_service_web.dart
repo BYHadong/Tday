@@ -4,13 +4,12 @@ import 'local_backup_service.dart';
 
 LocalBackupService createLocalBackupServiceImpl({
   DateTime Function()? nowUtc,
-}) =>
-    WebLocalBackupService(nowUtc: nowUtc);
+}) => WebLocalBackupService(nowUtc: nowUtc);
 
 /// Web-safe stub for [LocalBackupService].
 class WebLocalBackupService implements LocalBackupService {
   WebLocalBackupService({DateTime Function()? nowUtc})
-      : _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
+    : _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
 
   final DateTime Function() _nowUtc;
 

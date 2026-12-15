@@ -10,7 +10,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/platform/platform.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../../theme/tday_theme.dart';
+import '../../../theme/tday_theme.dart' hide TdayTone;
 import '../domain/import_mapper.dart';
 
 enum ExportPeriod {
@@ -63,7 +63,11 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
   int _categoryCol = 3;
   final _pasteController = TextEditingController();
   ParsedImportTable _importTable = ParsedImportTable.empty;
+  ImportDatasetKind _datasetKind = ImportDatasetKind.expense;
   List<ImportedRow> _previewRows = const [];
+  List<ImportedActivityRow> _previewActivities = const [];
+  List<ImportedDailyPlanRow> _previewDailyPlans = const [];
+  List<ImportedSubscriptionRow> _previewSubscriptions = const [];
   late final PlatformFileService _fileService =
       widget.fileService ?? createPlatformFileService();
 
@@ -135,20 +139,40 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
   }
 
   void _recomputePreview() {
-    _previewRows = ImportMapper.mapTable(
-      _importTable,
-      existingPayments: _store.payments,
-      dateCol: _dateCol,
-      titleCol: _titleCol,
-      amountCol: _amountCol,
-      categoryCol: _categoryCol,
-    );
+    switch (_datasetKind) {
+      case ImportDatasetKind.expense:
+        _previewRows = ImportMapper.mapTable(
+          _importTable,
+          existingPayments: _store.payments,
+          dateCol: _dateCol,
+          titleCol: _titleCol,
+          amountCol: _amountCol,
+          categoryCol: _categoryCol,
+        );
+      case ImportDatasetKind.activity:
+        _previewActivities = ImportMapper.mapActivityTable(
+          _importTable,
+          existingActivities: _store.activities,
+        );
+      case ImportDatasetKind.dailyPlan:
+        _previewDailyPlans = ImportMapper.mapDailyPlanTable(
+          _importTable,
+          existingTodos: _store.todos,
+        );
+      case ImportDatasetKind.subscription:
+        _previewSubscriptions = ImportMapper.mapSubscriptionTable(
+          _importTable,
+          existingSubscriptions: _store.subscriptions,
+        );
+    }
   }
 
   void _applyTable(ParsedImportTable table) {
+    final kind = ImportMapper.detectDatasetKind(table.headers);
     final mapping = ImportMapper.detectColumns(table.headers);
     setState(() {
       _importTable = table;
+      _datasetKind = kind;
       _dateCol = mapping.dateCol;
       _titleCol = mapping.titleCol;
       _amountCol = mapping.amountCol;
@@ -192,13 +216,32 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
     }
   }
 
-  String _resolveCategoryId(String categoryName) {
+  String _resolveOrCreateCategoryId(
+    String categoryName,
+    CategoryType requiredType,
+  ) {
     final trimmed = categoryName.trim();
     if (trimmed.isNotEmpty) {
       final match = _store.categories
           .where((c) => c.name == trimmed)
           .firstOrNull;
-      if (match != null) return match.id;
+      if (match != null) {
+        if (match.type != CategoryType.both && match.type != requiredType) {
+          _store.upsertCategory(match.copyWith(type: CategoryType.both));
+        }
+        return match.id;
+      }
+      final newId =
+          'cat_imp_${widget.clock().millisecondsSinceEpoch}_${_store.categories.length}';
+      _store.upsertCategory(
+        Category(
+          id: newId,
+          name: trimmed,
+          type: requiredType,
+          tone: TdayTone.values.first,
+        ),
+      );
+      return newId;
     }
     if (_store.categories.any((c) => c.id == 'cat_etc')) {
       return 'cat_etc';
@@ -207,30 +250,107 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
   }
 
   void _commitImport() {
-    final toImport = _skipDuplicates
-        ? _previewRows.where((r) => !r.isDuplicate).toList()
-        : _previewRows;
-    for (var i = 0; i < toImport.length; i++) {
-      final row = toImport[i];
-      final parsedDate = DateTime.tryParse(row.dateKey) ?? widget.clock();
-      _store.upsertPayment(
-        PaymentLog(
-          id: 'imp_${widget.clock().millisecondsSinceEpoch}_$i',
-          timestampUtc: parsedDate.toUtc(),
-          amount: row.amountKrw,
-          merchant: row.title,
-          categoryId: _resolveCategoryId(row.categoryName),
-          sourceVersion: SourceVersion.imported,
-        ),
-      );
+    final stamp = widget.clock().millisecondsSinceEpoch;
+    var importedCount = 0;
+    switch (_datasetKind) {
+      case ImportDatasetKind.expense:
+        final toImport = _skipDuplicates
+            ? _previewRows.where((r) => !r.isDuplicate).toList()
+            : _previewRows;
+        for (var i = 0; i < toImport.length; i++) {
+          final row = toImport[i];
+          final parsedDate = DateTime.tryParse(row.dateKey) ?? widget.clock();
+          _store.upsertPayment(
+            PaymentLog(
+              id: 'imp_${stamp}_$i',
+              timestampUtc: parsedDate.toUtc(),
+              amount: row.amountKrw,
+              merchant: row.title,
+              categoryId: _resolveOrCreateCategoryId(
+                row.categoryName,
+                CategoryType.expense,
+              ),
+              sourceVersion: SourceVersion.imported,
+            ),
+          );
+        }
+        importedCount = toImport.length;
+      case ImportDatasetKind.activity:
+        final toImport = _skipDuplicates
+            ? _previewActivities.where((r) => !r.isDuplicate).toList()
+            : _previewActivities;
+        for (var i = 0; i < toImport.length; i++) {
+          final row = toImport[i];
+          _store.upsertActivity(
+            ActivityBlock(
+              id: 'imp_act_${stamp}_$i',
+              title: row.title,
+              startUtc: row.startUtc,
+              endUtc: row.endUtc,
+              categoryId: _resolveOrCreateCategoryId(
+                row.categoryName,
+                CategoryType.time,
+              ),
+              sourceVersion: SourceVersion.imported,
+              updatedAtUtc: widget.clock().toUtc(),
+            ),
+          );
+        }
+        importedCount = toImport.length;
+      case ImportDatasetKind.dailyPlan:
+        final toImport = _skipDuplicates
+            ? _previewDailyPlans.where((r) => !r.isDuplicate).toList()
+            : _previewDailyPlans;
+        for (var i = 0; i < toImport.length; i++) {
+          final row = toImport[i];
+          _store.upsertTodo(
+            TodoSchedule(
+              id: 'imp_todo_${stamp}_$i',
+              title: row.title,
+              type: row.todoType,
+              dueAtUtc: DateTime.tryParse(row.dateKey)?.toUtc(),
+            ),
+          );
+        }
+        importedCount = toImport.length;
+      case ImportDatasetKind.subscription:
+        final toImport = _skipDuplicates
+            ? _previewSubscriptions.where((r) => !r.isDuplicate).toList()
+            : _previewSubscriptions;
+        final nowLocal = widget.clock().toLocal();
+        for (var i = 0; i < toImport.length; i++) {
+          final row = toImport[i];
+          final nextDate = DateTime(
+            nowLocal.year,
+            nowLocal.month,
+            row.billingDay,
+          ).toUtc();
+          _store.upsertSubscription(
+            Subscription(
+              id: 'imp_sub_${stamp}_$i',
+              name: row.name,
+              amount: row.amountKrw,
+              billingDay: row.billingDay,
+              categoryId: _resolveOrCreateCategoryId(
+                row.categoryName,
+                CategoryType.expense,
+              ),
+              nextBillingDateUtc: nextDate,
+            ),
+          );
+        }
+        importedCount = toImport.length;
     }
     setState(() {
       _importTable = ParsedImportTable.empty;
       _previewRows = const [];
+      _previewActivities = const [];
+      _previewDailyPlans = const [];
+      _previewSubscriptions = const [];
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${toImport.length}건 가져오기가 완료되었습니다.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('$importedCount건 가져오기가 완료되었습니다.')));
   }
 
   Future<void> _exportReport() async {
@@ -303,7 +423,11 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
                     onExport: _exportReport,
                   ),
                   _ImportTab(
+                    datasetKind: _datasetKind,
                     rows: _previewRows,
+                    activities: _previewActivities,
+                    dailyPlans: _previewDailyPlans,
+                    subscriptions: _previewSubscriptions,
                     headers: _importTable.headers,
                     skipDuplicates: _skipDuplicates,
                     dateCol: _dateCol,
@@ -311,6 +435,10 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
                     amountCol: _amountCol,
                     categoryCol: _categoryCol,
                     pasteController: _pasteController,
+                    onDatasetKindChanged: (kind) => setState(() {
+                      _datasetKind = kind;
+                      _recomputePreview();
+                    }),
                     onToggleSkipDuplicates: (v) =>
                         setState(() => _skipDuplicates = v),
                     onDateColChanged: (v) => setState(() {
@@ -517,7 +645,11 @@ class _ExportTab extends StatelessWidget {
 
 class _ImportTab extends StatelessWidget {
   const _ImportTab({
+    required this.datasetKind,
     required this.rows,
+    required this.activities,
+    required this.dailyPlans,
+    required this.subscriptions,
     required this.headers,
     required this.skipDuplicates,
     required this.dateCol,
@@ -525,6 +657,7 @@ class _ImportTab extends StatelessWidget {
     required this.amountCol,
     required this.categoryCol,
     required this.pasteController,
+    required this.onDatasetKindChanged,
     required this.onToggleSkipDuplicates,
     required this.onDateColChanged,
     required this.onTitleColChanged,
@@ -536,7 +669,11 @@ class _ImportTab extends StatelessWidget {
     required this.onCommit,
   });
 
+  final ImportDatasetKind datasetKind;
   final List<ImportedRow> rows;
+  final List<ImportedActivityRow> activities;
+  final List<ImportedDailyPlanRow> dailyPlans;
+  final List<ImportedSubscriptionRow> subscriptions;
   final List<String> headers;
   final bool skipDuplicates;
   final int dateCol;
@@ -544,6 +681,7 @@ class _ImportTab extends StatelessWidget {
   final int amountCol;
   final int categoryCol;
   final TextEditingController pasteController;
+  final ValueChanged<ImportDatasetKind> onDatasetKindChanged;
   final ValueChanged<bool> onToggleSkipDuplicates;
   final ValueChanged<int> onDateColChanged;
   final ValueChanged<int> onTitleColChanged;
@@ -554,13 +692,37 @@ class _ImportTab extends StatelessWidget {
   final VoidCallback onPickFile;
   final VoidCallback onCommit;
 
+  static const int _previewCap = 50;
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final newCount = skipDuplicates
-        ? rows.where((r) => !r.isDuplicate).length
-        : rows.length;
+    final (totalCount, newCount) = switch (datasetKind) {
+      ImportDatasetKind.expense => (
+        rows.length,
+        skipDuplicates ? rows.where((r) => !r.isDuplicate).length : rows.length,
+      ),
+      ImportDatasetKind.activity => (
+        activities.length,
+        skipDuplicates
+            ? activities.where((r) => !r.isDuplicate).length
+            : activities.length,
+      ),
+      ImportDatasetKind.dailyPlan => (
+        dailyPlans.length,
+        skipDuplicates
+            ? dailyPlans.where((r) => !r.isDuplicate).length
+            : dailyPlans.length,
+      ),
+      ImportDatasetKind.subscription => (
+        subscriptions.length,
+        skipDuplicates
+            ? subscriptions.where((r) => !r.isDuplicate).length
+            : subscriptions.length,
+      ),
+    };
+    final visibleCount = totalCount > _previewCap ? _previewCap : totalCount;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -581,6 +743,19 @@ class _ImportTab extends StatelessWidget {
                 Text(
                   '컬럼을 자동으로 매핑하고 기존 데이터와 중복 여부를 검사합니다.',
                   style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: TdaySpace.s12),
+                SegmentedButton<ImportDatasetKind>(
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  segments: [
+                    for (final kind in ImportDatasetKind.values)
+                      ButtonSegment(value: kind, label: Text(kind.label)),
+                  ],
+                  selected: {datasetKind},
+                  onSelectionChanged: (s) => onDatasetKindChanged(s.first),
                 ),
                 const SizedBox(height: TdaySpace.s12),
                 Wrap(
@@ -619,7 +794,7 @@ class _ImportTab extends StatelessWidget {
             ),
           ),
         ),
-        if (rows.isNotEmpty) ...[
+        if (totalCount > 0) ...[
           const SizedBox(height: TdaySpace.s16),
           Card(
             child: Padding(
@@ -631,7 +806,7 @@ class _ImportTab extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '매핑 미리보기 (${rows.length}건 · 대상 $newCount건)',
+                        '매핑 미리보기 ($totalCount건 · 대상 $newCount건)',
                         style: text.titleSmall?.tabular,
                       ),
                       FilledButton(
@@ -643,64 +818,55 @@ class _ImportTab extends StatelessWidget {
                   SwitchListTile(
                     value: skipDuplicates,
                     onChanged: onToggleSkipDuplicates,
-                    title: const Text('중복 항목 제외 (날짜·금액·내용)'),
+                    title: const Text('중복 항목 제외'),
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                   ),
-                  const SizedBox(height: TdaySpace.s8),
-                  Wrap(
-                    spacing: TdaySpace.s12,
-                    runSpacing: TdaySpace.s8,
-                    children: [
-                      _ColDropdown(
-                        label: '날짜',
-                        value: dateCol,
-                        headers: headers,
-                        onChanged: onDateColChanged,
-                      ),
-                      _ColDropdown(
-                        label: '내용',
-                        value: titleCol,
-                        headers: headers,
-                        onChanged: onTitleColChanged,
-                      ),
-                      _ColDropdown(
-                        label: '금액',
-                        value: amountCol,
-                        headers: headers,
-                        onChanged: onAmountColChanged,
-                      ),
-                      _ColDropdown(
-                        label: '카테고리',
-                        value: categoryCol,
-                        headers: headers,
-                        onChanged: onCategoryColChanged,
-                      ),
-                    ],
-                  ),
+                  if (datasetKind == ImportDatasetKind.expense) ...[
+                    const SizedBox(height: TdaySpace.s8),
+                    Wrap(
+                      spacing: TdaySpace.s12,
+                      runSpacing: TdaySpace.s8,
+                      children: [
+                        _ColDropdown(
+                          label: '날짜',
+                          value: dateCol,
+                          headers: headers,
+                          onChanged: onDateColChanged,
+                        ),
+                        _ColDropdown(
+                          label: '내용',
+                          value: titleCol,
+                          headers: headers,
+                          onChanged: onTitleColChanged,
+                        ),
+                        _ColDropdown(
+                          label: '금액',
+                          value: amountCol,
+                          headers: headers,
+                          onChanged: onAmountColChanged,
+                        ),
+                        _ColDropdown(
+                          label: '카테고리',
+                          value: categoryCol,
+                          headers: headers,
+                          onChanged: onCategoryColChanged,
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: TdaySpace.s12),
-                  for (final row in rows)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(row.title),
-                      subtitle: Text(
-                        '${row.dateKey} · ${row.categoryName}',
-                        style: text.bodySmall?.tabular,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            formatKrw(row.amountKrw),
-                            style: text.labelLarge?.tabular,
-                          ),
-                          const SizedBox(width: TdaySpace.s8),
-                          Chip(
-                            label: Text(row.isDuplicate ? '중복' : '신규'),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
+                  for (var i = 0; i < visibleCount; i++)
+                    _buildPreviewTile(context, i),
+                  if (totalCount > _previewCap)
+                    Padding(
+                      padding: const EdgeInsets.only(top: TdaySpace.s8),
+                      child: Text(
+                        '외 ${totalCount - _previewCap}건 생략됨 (일괄 가져오기 시 전체 반영)',
+                        style: text.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                        textAlign: TextAlign.center,
                       ),
                     ),
                 ],
@@ -709,6 +875,75 @@ class _ImportTab extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _buildPreviewTile(BuildContext context, int index) {
+    final text = Theme.of(context).textTheme;
+    return switch (datasetKind) {
+      ImportDatasetKind.expense => _previewTile(
+        title: rows[index].title,
+        subtitle: '${rows[index].dateKey} · ${rows[index].categoryName}',
+        trailingText: formatKrw(rows[index].amountKrw),
+        isDuplicate: rows[index].isDuplicate,
+        text: text,
+      ),
+      ImportDatasetKind.activity => _previewTile(
+        title: activities[index].title,
+        subtitle:
+            '${activities[index].dateKey} · ${activities[index].categoryName}'
+            '${activities[index].isNextDayEnd ? ' · 익일종료' : ''}',
+        trailingText:
+            '${_formatHm(activities[index].startUtc.toLocal())}–'
+            '${_formatHm(activities[index].endUtc.toLocal())}',
+        isDuplicate: activities[index].isDuplicate,
+        text: text,
+      ),
+      ImportDatasetKind.dailyPlan => _previewTile(
+        title: dailyPlans[index].title,
+        subtitle:
+            '${dailyPlans[index].dateKey} · ${dailyPlans[index].typeLabel}',
+        trailingText: dailyPlans[index].todoType.name,
+        isDuplicate: dailyPlans[index].isDuplicate,
+        text: text,
+      ),
+      ImportDatasetKind.subscription => _previewTile(
+        title: subscriptions[index].name,
+        subtitle:
+            '매월 ${subscriptions[index].billingDay}일 · ${subscriptions[index].categoryName}',
+        trailingText: formatKrw(subscriptions[index].amountKrw),
+        isDuplicate: subscriptions[index].isDuplicate,
+        text: text,
+      ),
+    };
+  }
+
+  String _formatHm(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+  Widget _previewTile({
+    required String title,
+    required String subtitle,
+    required String trailingText,
+    required bool isDuplicate,
+    required TextTheme text,
+  }) {
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
+      subtitle: Text(subtitle, style: text.bodySmall?.tabular),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(trailingText, style: text.labelLarge?.tabular),
+          const SizedBox(width: TdaySpace.s8),
+          Chip(
+            label: Text(isDuplicate ? '중복' : '신규'),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
     );
   }
 }

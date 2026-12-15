@@ -23,25 +23,34 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
   CategoryType _selectedType = CategoryType.time;
 
   void _openCategoryDialog({Category? existing, String? parentId}) {
+    final initialType =
+        existing?.type ??
+        (parentId != null
+            ? (_store.categoryById(parentId)?.type ?? _selectedType)
+            : _selectedType);
     showDialog<void>(
       context: context,
       builder: (ctx) => _CategoryEditDialog(
         initialName: existing?.name ?? '',
+        initialType: initialType,
         initialTone: existing?.tone ?? TdayTone.sky,
         initialIcon: existing?.iconName ?? 'label',
-        onSave: (name, tone, iconName) {
+        onSave: (name, selectedType, tone, iconName) {
           final id =
               existing?.id ?? 'cat_${DateTime.now().microsecondsSinceEpoch}';
           _store.upsertCategory(
             Category(
               id: id,
               name: name,
-              type: existing?.type ?? _selectedType,
+              type: selectedType,
               tone: tone,
               iconName: iconName,
               parentCategoryId: existing?.parentCategoryId ?? parentId,
             ),
           );
+          if (mounted) {
+            setState(() => _selectedType = selectedType);
+          }
         },
       ),
     );
@@ -110,7 +119,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                           itemCount: parents.length,
                           itemBuilder: (context, idx) {
                             final parent = parents[idx];
-                            final children = filtered
+                            final children = _store.categories
                                 .where((c) => c.parentCategoryId == parent.id)
                                 .toList();
                             return _CategoryParentCard(
@@ -224,15 +233,23 @@ class _CategoryParentCard extends StatelessWidget {
 class _CategoryEditDialog extends StatefulWidget {
   const _CategoryEditDialog({
     required this.initialName,
+    required this.initialType,
     required this.initialTone,
     required this.initialIcon,
     required this.onSave,
   });
 
   final String initialName;
+  final CategoryType initialType;
   final TdayTone initialTone;
   final String initialIcon;
-  final void Function(String name, TdayTone tone, String icon) onSave;
+  final void Function(
+    String name,
+    CategoryType type,
+    TdayTone tone,
+    String icon,
+  )
+  onSave;
 
   @override
   State<_CategoryEditDialog> createState() => _CategoryEditDialogState();
@@ -242,6 +259,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
   late final TextEditingController _nameController = TextEditingController(
     text: widget.initialName,
   );
+  late CategoryType _type = widget.initialType;
   late TdayTone _tone = widget.initialTone;
   late String _icon = widget.initialIcon;
 
@@ -267,6 +285,22 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
             decoration: const InputDecoration(
               labelText: '카테고리 이름',
               border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: TdaySpace.s12),
+          const Text('유형'),
+          const SizedBox(height: TdaySpace.s8),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<CategoryType>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: CategoryType.time, label: Text('시간')),
+                ButtonSegment(value: CategoryType.expense, label: Text('지출')),
+                ButtonSegment(value: CategoryType.both, label: Text('공통')),
+              ],
+              selected: {_type},
+              onSelectionChanged: (s) => setState(() => _type = s.first),
             ),
           ),
           const SizedBox(height: TdaySpace.s12),
@@ -313,7 +347,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
           onPressed: () {
             final name = _nameController.text.trim();
             if (name.isEmpty) return;
-            widget.onSave(name, _tone, _icon);
+            widget.onSave(name, _type, _tone, _icon);
             Navigator.of(context).pop();
           },
           child: const Text('저장'),

@@ -182,7 +182,7 @@ class _CalendarDayCell extends StatelessWidget {
                     color: isSelected
                         ? scheme.onPrimary
                         : (Theme.of(context).extension<TdayColors>()?.success ??
-                            scheme.tertiary),
+                              scheme.tertiary),
                   ),
                 if (hasRoutine && hasExpense) const SizedBox(width: 3),
                 if (hasExpense)
@@ -273,7 +273,10 @@ class CalendarDetailPanel extends StatelessWidget {
               child: SegmentedButton<CalendarDetailTab>(
                 showSelectedIcon: false,
                 segments: const [
-                  ButtonSegment(value: CalendarDetailTab.todo, label: Text('할일')),
+                  ButtonSegment(
+                    value: CalendarDetailTab.todo,
+                    label: Text('할일'),
+                  ),
                   ButtonSegment(
                     value: CalendarDetailTab.schedule,
                     label: Text('예정'),
@@ -308,8 +311,9 @@ class CalendarDetailPanel extends StatelessWidget {
         else if (selectedTab == CalendarDetailTab.schedule)
           _ScheduleTabList(
             store: store,
-            schedules:
-                store.todos.where((t) => t.type == TodoType.schedule).toList(),
+            schedules: store.todos
+                .where((t) => t.type == TodoType.schedule)
+                .toList(),
             reservations: reservations,
             reminderEnabled: reminderEnabled,
             onToggleReminder: onToggleReminder,
@@ -475,16 +479,18 @@ class _ScheduleTabList extends StatelessWidget {
     if (logs.isEmpty) {
       return timeStr == null
           ? null
-          : Text(timeStr, style: Theme.of(context).textTheme.bodySmall?.tabular);
+          : Text(
+              timeStr,
+              style: Theme.of(context).textTheme.bodySmall?.tabular,
+            );
     }
     final latest = logs.last;
     return InkWell(
       onTap: () => store.revertChangeLog(latest.id),
       child: Text(
         '${timeStr != null ? '$timeStr · ' : ''}${latest.oldValue} → ${latest.newValue} (탭하여 되돌리기)',
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: scheme.tertiary,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: scheme.tertiary),
       ),
     );
   }
@@ -523,7 +529,10 @@ class _HabitTabList extends StatelessWidget {
             if (i > 0) const Divider(height: 1),
             _HabitTile(
               habit: habits[i],
-              isDoneOnDate: store.isHabitCompletedOn(habits[i].id, selectedDate),
+              isDoneOnDate: store.isHabitCompletedOn(
+                habits[i].id,
+                selectedDate,
+              ),
               streakCount: store.habitStreakDays(
                 habits[i].id,
                 asOfLocal: selectedDate,
@@ -577,10 +586,7 @@ class _HabitTile extends StatelessWidget {
         style: Theme.of(context).textTheme.bodySmall?.tabular,
       ),
       trailing: isDoneOnDate
-          ? FilledButton.tonal(
-              onPressed: onConvert,
-              child: const Text('일과 전환'),
-            )
+          ? FilledButton.tonal(onPressed: onConvert, child: const Text('일과 전환'))
           : null,
     );
   }

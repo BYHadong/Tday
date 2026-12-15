@@ -18,6 +18,8 @@ class PairingScreen extends ConsumerStatefulWidget {
     this.dedicatedPort = 42817,
     this.hasNetworkWarning = false,
     this.initialDevices,
+    this.lanSyncService,
+    this.llmService,
   });
   final CollectorPlatformBridge? collectorBridge;
   final int? queueCount;
@@ -25,6 +27,8 @@ class PairingScreen extends ConsumerStatefulWidget {
   final int dedicatedPort;
   final bool hasNetworkWarning;
   final List<PairedDevice>? initialDevices;
+  final LanSyncService? lanSyncService;
+  final LocalLlmService? llmService;
 
   @override
   ConsumerState<PairingScreen> createState() => _PairingScreenState();
@@ -34,25 +38,95 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
   TdayStore get _store => ref.read(tdayStoreProvider);
 
   late int _queueCount = widget.queueCount ?? _store.pendingQueueCount;
-  late final List<PairedDevice> _devices = List<PairedDevice>.from(
-    widget.initialDevices ?? _store.pairedDevices,
-  );
-  late String _lastSyncedLabel = _devices.isEmpty ? '동기화 기록 없음' : '10분 전';
+  late String _lastSyncedLabel =
+      (widget.initialDevices ?? _store.pairedDevices).isEmpty
+      ? '동기화 기록 없음'
+      : '10분 전';
   bool _isSyncing = false;
 
   late final CollectorPlatformBridge _bridge =
       widget.collectorBridge ?? SimulatedCollectorBridge();
 
   Future<void> _syncNow() async {
-    if (_devices.isEmpty) {
+    final devices = widget.initialDevices ?? _store.pairedDevices;
+    if (devices.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('연결된 PC 허브가 없습니다. 먼저 기기를 페어링해 주세요.')),
       );
       return;
     }
     setState(() => _isSyncing = true);
-    await _bridge.drainQueuedNotifications();
+    final notifications = await _bridge.drainQueuedNotifications();
+    final visits = await _bridge.drainGeofenceVisits();
+    _store.ingestRawNotifications(
+      notifications.map(
+        (n) => RawNotificationItem(
+          id: n.id,
+          packageName: n.packageName,
+          title: n.title,
+          body: n.text,
+          receivedAtUtc: n.postedAtUtc,
+        ),
+      ),
+    );
+    _store.ingestLocationVisits(
+      visits.map(
+        (v) => LocationVisit(
+          id: v.id,
+          placeName: v.label,
+          latitude: v.latitude,
+          longitude: v.longitude,
+          arrivedAtUtc: v.arrivedAtUtc,
+          departedAtUtc: v.departedAtUtc,
+        ),
+      ),
+    );
+
+    for (final n in _store.rawNotifications.where((n) => !n.isParsed)) {
+      final extracted = LlmExtractionResult.fallbackFromNotification(
+        '${n.title} ${n.body}',
+      );
+      if (extracted.amountMinor > 0) {
+        final categoryId = _store.categories
+            .firstWhere(
+              (c) => c.name == extracted.category,
+              orElse: () => _store.categories.first,
+            )
+            .id;
+        _store.upsertPayment(
+          PaymentLog(
+            id: 'pay_notif_${n.id}',
+            amount: extracted.amountMinor,
+            merchant: extracted.merchant,
+            categoryId: categoryId,
+            timestampUtc: n.receivedAtUtc,
+            isCancelled: extracted.isCancellation,
+            sourceVersion: SourceVersion.aiDraft,
+            lowConfidenceReview: true,
+          ),
+        );
+      }
+    }
+    _store.markAllNotificationsParsed();
+
     await _bridge.clearQueuedNotifications();
+
+    final lan = widget.lanSyncService;
+    if (lan != null) {
+      final peer = devices.first;
+      if (LanHostGuard.isAllowedLanHost(peer.host)) {
+        try {
+          final reply = await lan.sendSyncPayload(
+            peerUri: Uri.parse('http://${peer.host}:${peer.port}'),
+            payload: _store.buildSyncPayload(),
+          );
+          _store.mergeSyncPayload(reply);
+        } on Object {
+          // Peer offline or unreachable; local queue sync still succeeded.
+        }
+      }
+    }
+
     _store.updateAppSettings(_store.appSettings.copyWith(isLanConnected: true));
     if (!mounted) return;
     setState(() {
@@ -88,33 +162,98 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
     );
   }
 
-  void _showManualIpDialog() {
-    showDialog<void>(
+  Future<void> _showManualIpDialog() async {
+    final controller = TextEditingController();
+    String? errorText;
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('IP 직접 입력'),
-        content: const TextField(
-          decoration: InputDecoration(
-            labelText: 'PC IP 주소 (예: 192.168.0.12:42817)',
-            border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('IP 직접 입력'),
+          content: TextField(
+            controller: controller,
+            decoration: InputDecoration(
+              labelText: 'PC IP 주소 (예: 192.168.0.12:42817)',
+              errorText: errorText,
+              border: const OutlineInputBorder(),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final input = controller.text.trim();
+                if (input.isEmpty) {
+                  setDialogState(() => errorText = 'IP 주소 또는 QR URI를 입력하세요.');
+                  return;
+                }
+                String host;
+                int port = kTdayDefaultLanPort;
+                String deviceName = 'PC 허브';
+                String deviceId =
+                    'peer_${DateTime.now().millisecondsSinceEpoch}';
+                if (input.startsWith('tday://pair')) {
+                  try {
+                    final parsed = LanPairingPayload.decodeQr(input);
+                    host = parsed.host;
+                    port = parsed.port;
+                    deviceId = parsed.deviceId;
+                  } on FormatException {
+                    setDialogState(() => errorText = '유효하지 않은 QR 페어링 URI입니다.');
+                    return;
+                  }
+                } else {
+                  final parts = input.split(':');
+                  host = parts.first.trim();
+                  if (parts.length == 2) {
+                    final parsedPort = int.tryParse(parts[1].trim());
+                    if (parsedPort == null ||
+                        parsedPort <= 0 ||
+                        parsedPort > 65535) {
+                      setDialogState(() => errorText = '유효한 포트 번호를 입력하세요.');
+                      return;
+                    }
+                    port = parsedPort;
+                  } else if (parts.length > 2) {
+                    setDialogState(() => errorText = '올바른 host:port 형식이 아닙니다.');
+                    return;
+                  }
+                }
+                if (!LanHostGuard.isAllowedLanHost(host)) {
+                  setDialogState(
+                    () => errorText = '로컬 LAN(사설 IP/루프백) 주소만 허용됩니다.',
+                  );
+                  return;
+                }
+                _store.upsertPairedDevice(
+                  PairedDevice(
+                    id: deviceId,
+                    name: deviceName,
+                    platform: 'desktop',
+                    host: host,
+                    port: port,
+                    lastSyncedAtUtc: DateTime.now().toUtc(),
+                    isConnected: true,
+                  ),
+                );
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('연결'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('연결'),
-          ),
-        ],
       ),
     );
+    controller.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final store = ref.watch(tdayStoreProvider);
+    final devices = widget.initialDevices ?? store.pairedDevices;
     final isWide = MediaQuery.sizeOf(context).width >= 1024;
 
     return Scaffold(
@@ -145,12 +284,9 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                       child: _DesktopHubCard(
                         mdnsIp: widget.mdnsIp,
                         port: widget.dedicatedPort,
-                        devices: _devices,
+                        devices: devices,
                         onDisconnect: (id) {
                           _store.removePairedDevice(id);
-                          setState(
-                            () => _devices.removeWhere((d) => d.id == id),
-                          );
                         },
                       ),
                     ),
@@ -160,7 +296,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                         queueCount: _queueCount,
                         lastSyncedLabel: _lastSyncedLabel,
                         isSyncing: _isSyncing,
-                        hasDevices: _devices.isNotEmpty,
+                        hasDevices: devices.isNotEmpty,
                         onSyncNow: _syncNow,
                         onManualIp: _showManualIpDialog,
                       ),
@@ -172,7 +308,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                   queueCount: _queueCount,
                   lastSyncedLabel: _lastSyncedLabel,
                   isSyncing: _isSyncing,
-                  hasDevices: _devices.isNotEmpty,
+                  hasDevices: devices.isNotEmpty,
                   onSyncNow: _syncNow,
                   onManualIp: _showManualIpDialog,
                 ),
@@ -180,10 +316,9 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                 _DesktopHubCard(
                   mdnsIp: widget.mdnsIp,
                   port: widget.dedicatedPort,
-                  devices: _devices,
+                  devices: devices,
                   onDisconnect: (id) {
                     _store.removePairedDevice(id);
-                    setState(() => _devices.removeWhere((d) => d.id == id));
                   },
                 ),
               ],

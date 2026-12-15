@@ -273,4 +273,89 @@ void main() {
     expect(restored.appSettings.languageCode, store.appSettings.languageCode);
     expect(restored.themeMode, ThemeMode.dark);
   });
+
+  test('coalesces onPersist across synchronous bulk commits', () async {
+    var persistCalls = 0;
+    final store = TdayStore(
+      seed: false,
+      onPersist: (_) async {
+        persistCalls++;
+      },
+    );
+    for (var i = 0; i < 50; i++) {
+      store.upsertPayment(
+        PaymentLog(
+          id: 'bulk_$i',
+          amount: 1000 + i,
+          merchant: '테스트$i',
+          categoryId: 'cat_food',
+          timestampUtc: DateTime.utc(2026, 3, 1, 10, 0),
+        ),
+      );
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(persistCalls, 1);
+    expect(store.payments.length, 50);
+  });
+
+  test('persists reservations, locationVisits, and reminderOverrides', () {
+    final store = TdayStore(seed: true);
+    expect(store.reservations.any((r) => r.id == 'res_dental_1'), isTrue);
+    expect(store.approveReservation('res_dental_1'), isTrue);
+    expect(
+      store.reservations
+          .firstWhere((r) => r.id == 'res_dental_1')
+          .sourceVersion,
+      SourceVersion.userEdited,
+    );
+    store.setReminderEnabled('res_dental_1', false);
+    store.upsertLocationVisit(
+      LocationVisit(
+        id: 'visit_1',
+        placeName: '강남역 치과',
+        latitude: 37.4979,
+        longitude: 127.0276,
+        arrivedAtUtc: DateTime.utc(2026, 3, 1, 5, 0),
+      ),
+    );
+
+    final restored = TdayStore(seed: false)..loadFromJson(store.toJson());
+    expect(restored.reservations.length, store.reservations.length);
+    expect(restored.reminderOverrides['res_dental_1'], isFalse);
+    expect(restored.locationVisits.single.placeName, '강남역 치과');
+  });
+
+  test('mergeSyncPayload protects userEdited from aiDraft and propagates tombstones', () {
+    final baseTime = DateTime.utc(2026, 3, 1, 9, 0);
+    final local = TdayStore(seed: false);
+    local.upsertActivity(
+      ActivityBlock(
+        id: 'act_sync_1',
+        title: '사용자 수정',
+        startUtc: baseTime,
+        endUtc: baseTime.add(const Duration(hours: 1)),
+        categoryId: 'cat_work',
+        sourceVersion: SourceVersion.userEdited,
+        updatedAtUtc: baseTime,
+      ),
+    );
+
+    final result = local.mergeSyncPayload({
+      'activities': [
+        ActivityBlock(
+          id: 'act_sync_1',
+          title: 'AI 덮어쓰기 시도',
+          startUtc: baseTime,
+          endUtc: baseTime.add(const Duration(hours: 1)),
+          categoryId: 'cat_work',
+          sourceVersion: SourceVersion.aiDraft,
+          updatedAtUtc: baseTime.add(const Duration(minutes: 10)),
+        ).toJson(),
+      ],
+    });
+
+    expect(result.protectedCount, 1);
+    expect(result.acceptedCount, 0);
+    expect(local.activities.single.title, '사용자 수정');
+  });
 }

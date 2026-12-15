@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'local_backup_service_web.dart'
-    if (dart.library.io) 'local_backup_service_io.dart' as impl;
+    if (dart.library.io) 'local_backup_service_io.dart'
+    as impl;
 import 'tday_crypto.dart';
 
 /// Metadata for a single local backup snapshot file.
@@ -138,8 +139,9 @@ BackupRestorePreview decodeEncryptedBackupBytes({
     throw const LocalBackupException('Missing backup payload');
   }
   final createdAtRaw = decoded['createdAtUtc'];
-  final createdAt =
-      createdAtRaw is String ? DateTime.tryParse(createdAtRaw)?.toUtc() : null;
+  final createdAt = createdAtRaw is String
+      ? DateTime.tryParse(createdAtRaw)?.toUtc()
+      : null;
   final schemaVersion = decoded['schemaVersion'];
   final recordCount = decoded['recordCount'];
 
@@ -184,7 +186,5 @@ String encodeBackupEnvelope({
   return jsonEncode(envelope);
 }
 
-LocalBackupService createLocalBackupService({
-  DateTime Function()? nowUtc,
-}) =>
+LocalBackupService createLocalBackupService({DateTime Function()? nowUtc}) =>
     impl.createLocalBackupServiceImpl(nowUtc: nowUtc);

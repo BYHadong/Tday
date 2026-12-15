@@ -60,4 +60,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('분석할 기록이 아직 없습니다'), findsOneWidget);
   });
+
+  testWidgets(
+    'StatsScreen renders filter segments without overflow on 390x844',
+    (tester) async {
+      final store = TdayStore(clock: () => DateTime.utc(2026, 12, 11));
+      await tester.pumpTday(
+        store: store,
+        wrap(
+          StatsScreen(clock: () => DateTime.utc(2026, 12, 11)),
+          size: const Size(390, 844),
+        ),
+      );
+
+      expect(find.text(StatsPeriod.custom.label), findsOneWidget);
+      expect(find.text(StatsAxis.values.last.label), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

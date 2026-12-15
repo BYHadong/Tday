@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'lan_sync_service_web.dart'
@@ -215,7 +216,11 @@ abstract interface class LanSyncService {
   int get boundPort;
   bool get isRunning;
 
-  Future<int> startServer({int preferredPort = kTdayDefaultLanPort});
+  Future<int> startServer({
+    int preferredPort = kTdayDefaultLanPort,
+    FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
+    onSyncPayload,
+  });
   Future<void> stopServer();
 
   /// Sends an incremental sync payload to a paired LAN peer.

@@ -31,7 +31,8 @@ class _LowConfidenceReviewDialogState extends State<LowConfidenceReviewDialog> {
   void initState() {
     super.initState();
     _merchantCtrls = {
-      for (final p in widget.items) p.id: TextEditingController(text: p.merchant),
+      for (final p in widget.items)
+        p.id: TextEditingController(text: p.merchant),
     };
     _amountCtrls = {
       for (final p in widget.items)
@@ -71,7 +72,9 @@ class _LowConfidenceReviewDialogState extends State<LowConfidenceReviewDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final expenseCats = widget.store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .toList();
 
     return AlertDialog(
@@ -83,7 +86,8 @@ class _LowConfidenceReviewDialogState extends State<LowConfidenceReviewDialog> {
             : ListView.separated(
                 shrinkWrap: true,
                 itemCount: widget.items.length,
-                separatorBuilder: (_, _) => const Divider(height: TdaySpace.s16),
+                separatorBuilder: (_, _) =>
+                    const Divider(height: TdaySpace.s16),
                 itemBuilder: (context, index) {
                   final item = widget.items[index];
                   return Column(
@@ -119,8 +123,10 @@ class _LowConfidenceReviewDialogState extends State<LowConfidenceReviewDialog> {
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              initialValue: expenseCats.any(
-                                      (c) => c.id == _categoryIds[item.id])
+                              initialValue:
+                                  expenseCats.any(
+                                    (c) => c.id == _categoryIds[item.id],
+                                  )
                                   ? _categoryIds[item.id]
                                   : null,
                               decoration: const InputDecoration(
@@ -237,7 +243,9 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
   @override
   Widget build(BuildContext context) {
     final expenseCategories = widget.store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .toList();
     final activities = widget.store.activities;
 
@@ -254,7 +262,9 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
                   : null,
               decoration: const InputDecoration(labelText: '카테고리'),
               items: expenseCategories
-                  .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
+                  .map(
+                    (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                  )
                   .toList(),
               onChanged: (val) {
                 if (val != null) setState(() => _categoryId = val);
@@ -424,7 +434,8 @@ class _CsvStatementUploadDialogState extends State<CsvStatementUploadDialog> {
       final amount = int.tryParse(row[2].replaceAll(',', '').trim()) ?? 0;
       final catName = row.length >= 4 ? row[3].trim() : '기타';
       if (merchant.isEmpty || amount <= 0) continue;
-      final parsedDate = DateTime.tryParse(dateStr.replaceAll('.', '-'))?.toUtc() ??
+      final parsedDate =
+          DateTime.tryParse(dateStr.replaceAll('.', '-'))?.toUtc() ??
           DateTime.now().toUtc();
       final isDup = widget.store.payments.any(
         (p) =>
@@ -674,7 +685,8 @@ class _SubscriptionEditDialogState extends State<SubscriptionEditDialog> {
             final now = DateTime.now().toUtc();
             widget.store.upsertSubscription(
               Subscription(
-                id: widget.subscription?.id ??
+                id:
+                    widget.subscription?.id ??
                     'sub_${now.microsecondsSinceEpoch}',
                 name: name,
                 amount: amount,
@@ -716,11 +728,15 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
   void initState() {
     super.initState();
     final cats = widget.store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .toList();
     _categoryId = cats.isNotEmpty ? cats.first.id : 'cat_food';
     final existing = widget.store.budgets
-        .where((b) => b.categoryId == _categoryId && b.monthKey == widget.monthKey)
+        .where(
+          (b) => b.categoryId == _categoryId && b.monthKey == widget.monthKey,
+        )
         .firstOrNull;
     _limitCtrl = TextEditingController(
       text: (existing?.limitAmount ?? 300000).toString(),
@@ -736,10 +752,14 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
   @override
   Widget build(BuildContext context) {
     final cats = widget.store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .toList();
     final existing = widget.store.budgets
-        .where((b) => b.categoryId == _categoryId && b.monthKey == widget.monthKey)
+        .where(
+          (b) => b.categoryId == _categoryId && b.monthKey == widget.monthKey,
+        )
         .firstOrNull;
     return AlertDialog(
       title: const Text('예산 설정 / 수정'),
@@ -759,7 +779,9 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
               setState(() {
                 _categoryId = v;
                 final b = widget.store.budgets
-                    .where((e) => e.categoryId == v && e.monthKey == widget.monthKey)
+                    .where(
+                      (e) => e.categoryId == v && e.monthKey == widget.monthKey,
+                    )
                     .firstOrNull;
                 _limitCtrl.text = (b?.limitAmount ?? 300000).toString();
               });
@@ -839,7 +861,9 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
     _merchantCtrl = TextEditingController();
     _amountCtrl = TextEditingController();
     final cats = widget.store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .toList();
     _categoryId = cats.isNotEmpty ? cats.first.id : 'cat_food';
   }
@@ -866,13 +890,24 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
 
   void _save() {
     final merchant = _merchantCtrl.text.trim();
-    final amount = int.tryParse(_amountCtrl.text.trim().replaceAll(',', '')) ?? 0;
+    final amount =
+        int.tryParse(_amountCtrl.text.trim().replaceAll(',', '')) ?? 0;
     if (merchant.isEmpty || amount <= 0) return;
 
     final timeParts = _timeCtrl.text.trim().split(':');
-    final hour = timeParts.isNotEmpty ? (int.tryParse(timeParts[0]) ?? 12).clamp(0, 23) : 12;
-    final minute = timeParts.length > 1 ? (int.tryParse(timeParts[1]) ?? 0).clamp(0, 59) : 0;
-    final occurredAtUtc = DateTime(_date.year, _date.month, _date.day, hour, minute).toUtc();
+    final hour = timeParts.isNotEmpty
+        ? (int.tryParse(timeParts[0]) ?? 12).clamp(0, 23)
+        : 12;
+    final minute = timeParts.length > 1
+        ? (int.tryParse(timeParts[1]) ?? 0).clamp(0, 59)
+        : 0;
+    final occurredAtUtc = DateTime(
+      _date.year,
+      _date.month,
+      _date.day,
+      hour,
+      minute,
+    ).toUtc();
 
     final id = 'pay_manual_${DateTime.now().microsecondsSinceEpoch}';
     widget.store.upsertPayment(
@@ -891,7 +926,9 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
   @override
   Widget build(BuildContext context) {
     final cats = widget.store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .toList();
     final dateStr =
         '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
@@ -916,9 +953,7 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
                   width: 96,
                   child: TextField(
                     controller: _timeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '시간 (HH:mm)',
-                    ),
+                    decoration: const InputDecoration(labelText: '시간 (HH:mm)'),
                   ),
                 ),
               ],
@@ -936,10 +971,14 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
             ),
             const SizedBox(height: TdaySpace.s8),
             DropdownButtonFormField<String>(
-              initialValue: cats.any((c) => c.id == _categoryId) ? _categoryId : null,
+              initialValue: cats.any((c) => c.id == _categoryId)
+                  ? _categoryId
+                  : null,
               decoration: const InputDecoration(labelText: '카테고리'),
               items: cats
-                  .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
+                  .map(
+                    (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
+                  )
                   .toList(),
               onChanged: (v) {
                 if (v != null) setState(() => _categoryId = v);
@@ -950,9 +989,15 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
               initialValue: _activityId,
               decoration: const InputDecoration(labelText: '연결된 일과 (선택)'),
               items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('연결 안 함')),
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('연결 안 함'),
+                ),
                 ...widget.store.activities.map(
-                  (a) => DropdownMenuItem<String?>(value: a.id, child: Text(a.title)),
+                  (a) => DropdownMenuItem<String?>(
+                    value: a.id,
+                    child: Text(a.title),
+                  ),
                 ),
               ],
               onChanged: (v) => setState(() => _activityId = v),
@@ -965,10 +1010,126 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('취소'),
         ),
-        FilledButton(
-          onPressed: _save,
-          child: const Text('저장'),
+        FilledButton(onPressed: _save, child: const Text('저장')),
+      ],
+    );
+  }
+}
+
+/// Banner prompting the user to review and merge duplicate payments.
+class DuplicatePaymentBanner extends StatelessWidget {
+  const DuplicatePaymentBanner({
+    super.key,
+    required this.groupCount,
+    required this.onTap,
+  });
+
+  final int groupCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.secondaryContainer,
+      child: ListTile(
+        leading: Icon(Icons.merge_type, color: scheme.onSecondaryContainer),
+        title: Text(
+          '중복 의심 결제 $groupCount건',
+          style: TextStyle(color: scheme.onSecondaryContainer),
         ),
+        trailing: TextButton(onPressed: onTap, child: const Text('병합 검토')),
+      ),
+    );
+  }
+}
+
+/// Dialog for reviewing and merging duplicate payment groups.
+class DuplicatePaymentMergeDialog extends StatefulWidget {
+  const DuplicatePaymentMergeDialog({
+    super.key,
+    required this.store,
+    required this.groups,
+  });
+
+  final TdayStore store;
+  final List<List<PaymentLog>> groups;
+
+  @override
+  State<DuplicatePaymentMergeDialog> createState() =>
+      _DuplicatePaymentMergeDialogState();
+}
+
+class _DuplicatePaymentMergeDialogState
+    extends State<DuplicatePaymentMergeDialog> {
+  late List<List<PaymentLog>> _groups = List.of(widget.groups);
+
+  void _mergeGroup(List<PaymentLog> group) {
+    if (group.length < 2) return;
+    widget.store.mergeDuplicatePayments(
+      group.first.id,
+      group.skip(1).map((p) => p.id).toList(),
+    );
+    setState(() {
+      _groups = widget.store.findDuplicatePayments();
+    });
+    if (_groups.isEmpty && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _mergeAll() {
+    for (final group in _groups) {
+      if (group.length < 2) continue;
+      widget.store.mergeDuplicatePayments(
+        group.first.id,
+        group.skip(1).map((p) => p.id).toList(),
+      );
+    }
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('중복 결제 병합'),
+      content: SizedBox(
+        width: 440,
+        child: _groups.isEmpty
+            ? const Text('중복 의심 결제가 없습니다.')
+            : ListView.separated(
+                shrinkWrap: true,
+                itemCount: _groups.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(height: TdaySpace.s8),
+                itemBuilder: (context, index) {
+                  final group = _groups[index];
+                  final first = group.first;
+                  final local = first.timestampUtc.toLocal();
+                  final dateStr =
+                      '${local.month}/${local.day} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+                  return Card(
+                    child: ListTile(
+                      title: Text('${first.merchant} (${group.length}건)'),
+                      subtitle: Text('$dateStr · ${formatKrw(first.amount)}'),
+                      trailing: TextButton(
+                        onPressed: () => _mergeGroup(group),
+                        child: const Text('1건 남기고 병합'),
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('닫기'),
+        ),
+        if (_groups.isNotEmpty)
+          FilledButton(onPressed: _mergeAll, child: const Text('모두 병합')),
       ],
     );
   }

@@ -65,6 +65,10 @@ class TdayStore extends ChangeNotifier {
   final List<ChangeLog> _changeLogs = [];
   final List<PairedDevice> _pairedDevices = [];
   final List<RagChunk> _ragChunks = [];
+  final List<Reservation> _reservations = [];
+  final List<LocationVisit> _locationVisits = [];
+  final Map<String, bool> _reminderEnabled = {};
+  bool _persistScheduled = false;
 
   ThemeMode get themeMode => _themeMode;
   LlmConfig get llmConfig => _llmConfig;
@@ -91,6 +95,10 @@ class TdayStore extends ChangeNotifier {
   List<ChangeLog> get changeLogs => List.unmodifiable(_changeLogs);
   List<PairedDevice> get pairedDevices => List.unmodifiable(_pairedDevices);
   List<RagChunk> get ragChunks => List.unmodifiable(_ragChunks);
+  List<Reservation> get reservations =>
+      List.unmodifiable(_reservations.where((r) => !r.isDeleted));
+  List<LocationVisit> get locationVisits => List.unmodifiable(_locationVisits);
+  Map<String, bool> get reminderOverrides => Map.unmodifiable(_reminderEnabled);
 
   Map<String, Category> get categoriesById => {
     for (final c in _categories) c.id: c,
@@ -98,10 +106,15 @@ class TdayStore extends ChangeNotifier {
 
   void _commit() {
     notifyListeners();
-    final hook = onPersist;
-    if (hook != null) {
-      unawaited(hook(toJson()));
-    }
+    if (onPersist == null || _persistScheduled) return;
+    _persistScheduled = true;
+    scheduleMicrotask(() {
+      _persistScheduled = false;
+      final hook = onPersist;
+      if (hook != null) {
+        unawaited(hook(toJson()));
+      }
+    });
   }
 
   void setThemeMode(ThemeMode mode) {
@@ -151,6 +164,11 @@ class TdayStore extends ChangeNotifier {
     _ragChunks
       ..clear()
       ..addAll(TdaySeedData.ragChunks(now));
+    _reservations
+      ..clear()
+      ..addAll(TdaySeedData.reservations(now));
+    _locationVisits.clear();
+    _reminderEnabled.clear();
     if (notify) _commit();
   }
 
@@ -168,6 +186,9 @@ class TdayStore extends ChangeNotifier {
     _changeLogs.clear();
     _pairedDevices.clear();
     _ragChunks.clear();
+    _reservations.clear();
+    _locationVisits.clear();
+    _reminderEnabled.clear();
     _categories
       ..clear()
       ..addAll(TdaySeedData.categories());
@@ -585,9 +606,9 @@ class TdayStore extends ChangeNotifier {
 
   List<List<PaymentLog>> findDuplicatePayments() {
     final groups = <String, List<PaymentLog>>{};
-    for (final p in payments) {
+    for (final p in payments.where((p) => !p.isCancelled)) {
       final key =
-          '${p.timestampUtc.toIso8601String()}|${p.amount}|${p.merchant}';
+          '${formatDateKey(p.timestampUtc.toLocal())}|${p.amount}|${p.merchant.trim()}';
       groups.putIfAbsent(key, () => []).add(p);
     }
     return groups.values.where((g) => g.length > 1).toList();
@@ -1039,6 +1060,206 @@ class TdayStore extends ChangeNotifier {
     _commit();
   }
 
+  void upsertReservation(Reservation reservation) {
+    final idx = _reservations.indexWhere((r) => r.id == reservation.id);
+    if (idx >= 0) {
+      _reservations[idx] = reservation;
+    } else {
+      _reservations.add(reservation);
+    }
+    _commit();
+  }
+
+  bool approveReservation(String id) {
+    final idx = _reservations.indexWhere((r) => r.id == id);
+    if (idx < 0) return false;
+    final prev = _reservations[idx];
+    _reservations[idx] = prev.copyWith(sourceVersion: SourceVersion.userEdited);
+    _recordChange(
+      entityType: 'reservation',
+      entityId: id,
+      fieldName: 'sourceVersion',
+      oldValue: prev.sourceVersion.name,
+      newValue: SourceVersion.userEdited.name,
+      changedBy: SourceVersion.userEdited,
+    );
+    _commit();
+    return true;
+  }
+
+  bool deleteReservation(String id) {
+    final idx = _reservations.indexWhere((r) => r.id == id);
+    if (idx < 0) return false;
+    final prev = _reservations[idx];
+    _reservations[idx] = prev.copyWith(isDeleted: true);
+    _recordChange(
+      entityType: 'reservation',
+      entityId: id,
+      fieldName: 'isDeleted',
+      oldValue: 'false',
+      newValue: 'true',
+      changedBy: SourceVersion.userEdited,
+    );
+    _commit();
+    return true;
+  }
+
+  void setReminderEnabled(String id, bool enabled) {
+    if (_reminderEnabled[id] == enabled) return;
+    _reminderEnabled[id] = enabled;
+    _commit();
+  }
+
+  void upsertLocationVisit(LocationVisit visit) {
+    final idx = _locationVisits.indexWhere((v) => v.id == visit.id);
+    if (idx >= 0) {
+      _locationVisits[idx] = visit;
+    } else {
+      _locationVisits.add(visit);
+    }
+    _commit();
+  }
+
+  void ingestRawNotifications(Iterable<RawNotificationItem> items) {
+    var added = false;
+    for (final item in items) {
+      if (_rawNotifications.any((n) => n.id == item.id)) continue;
+      _rawNotifications.add(item);
+      added = true;
+    }
+    if (added) _commit();
+  }
+
+  void ingestLocationVisits(Iterable<LocationVisit> visits) {
+    var changed = false;
+    for (final visit in visits) {
+      final idx = _locationVisits.indexWhere((v) => v.id == visit.id);
+      if (idx >= 0) {
+        _locationVisits[idx] = visit;
+      } else {
+        _locationVisits.add(visit);
+      }
+      changed = true;
+    }
+    if (changed) _commit();
+  }
+
+  Map<String, Object?> buildSyncPayload() => {
+    'sentAtUtc': _clock().toIso8601String(),
+    'activities': _activities.map((a) => a.toJson()).toList(),
+    'payments': _payments.map((p) => p.toJson()).toList(),
+    'todos': _todos.map((t) => t.toJson()).toList(),
+    'reservations': _reservations.map((r) => r.toJson()).toList(),
+  };
+
+  ({int acceptedCount, int protectedCount}) mergeSyncPayload(
+    Map<String, Object?> payload,
+  ) {
+    var acceptedCount = 0;
+    var protectedCount = 0;
+
+    final actsRaw = payload['activities'];
+    if (actsRaw is List) {
+      for (final item in actsRaw.whereType<Map<String, Object?>>()) {
+        final incoming = ActivityBlock.fromJson(item);
+        final idx = _activities.indexWhere((a) => a.id == incoming.id);
+        if (idx < 0) {
+          _activities.add(incoming);
+          acceptedCount++;
+          continue;
+        }
+        final local = _activities[idx];
+        if (local.sourceVersion == SourceVersion.userEdited &&
+            incoming.sourceVersion == SourceVersion.aiDraft) {
+          protectedCount++;
+          continue;
+        }
+        if (incoming.updatedAtUtc.isAfter(local.updatedAtUtc) ||
+            (incoming.isDeleted && !local.isDeleted)) {
+          _activities[idx] = incoming;
+          _recordChange(
+            entityType: 'activity',
+            entityId: incoming.id,
+            fieldName: incoming.isDeleted ? 'isDeleted' : 'syncMerge',
+            oldValue: local.title,
+            newValue: incoming.isDeleted ? 'true' : incoming.title,
+            changedBy: incoming.sourceVersion,
+          );
+          acceptedCount++;
+        }
+      }
+    }
+
+    final paysRaw = payload['payments'];
+    if (paysRaw is List) {
+      for (final item in paysRaw.whereType<Map<String, Object?>>()) {
+        final incoming = PaymentLog.fromJson(item);
+        final idx = _payments.indexWhere((p) => p.id == incoming.id);
+        if (idx < 0) {
+          _payments.add(incoming);
+          acceptedCount++;
+          continue;
+        }
+        final local = _payments[idx];
+        if (local.sourceVersion == SourceVersion.userEdited &&
+            incoming.sourceVersion == SourceVersion.aiDraft) {
+          protectedCount++;
+          continue;
+        }
+        if (incoming.isDeleted && !local.isDeleted) {
+          _payments[idx] = incoming;
+          acceptedCount++;
+        }
+      }
+    }
+
+    final todosRaw = payload['todos'];
+    if (todosRaw is List) {
+      for (final item in todosRaw.whereType<Map<String, Object?>>()) {
+        final incoming = TodoSchedule.fromJson(item);
+        final idx = _todos.indexWhere((t) => t.id == incoming.id);
+        if (idx < 0) {
+          _todos.add(incoming);
+          acceptedCount++;
+          continue;
+        }
+        final local = _todos[idx];
+        if (incoming.isDeleted && !local.isDeleted) {
+          _todos[idx] = incoming;
+          acceptedCount++;
+        }
+      }
+    }
+
+    final resRaw = payload['reservations'];
+    if (resRaw is List) {
+      for (final item in resRaw.whereType<Map<String, Object?>>()) {
+        final incoming = Reservation.fromJson(item);
+        final idx = _reservations.indexWhere((r) => r.id == incoming.id);
+        if (idx < 0) {
+          _reservations.add(incoming);
+          acceptedCount++;
+          continue;
+        }
+        final local = _reservations[idx];
+        if (local.sourceVersion == SourceVersion.userEdited &&
+            incoming.sourceVersion == SourceVersion.aiDraft) {
+          protectedCount++;
+          continue;
+        }
+        if (incoming.isDeleted && !local.isDeleted) {
+          _reservations[idx] = incoming;
+          acceptedCount++;
+        }
+      }
+    }
+
+    if (acceptedCount > 0) {
+      _commit();
+    }
+    return (acceptedCount: acceptedCount, protectedCount: protectedCount);
+  }
+
   Map<String, Object?> toJson() => {
     'schemaVersion': 2,
     'themeMode': _themeMode.name,
@@ -1057,6 +1278,9 @@ class TdayStore extends ChangeNotifier {
     'changeLogs': _changeLogs.map((c) => c.toJson()).toList(),
     'pairedDevices': _pairedDevices.map((d) => d.toJson()).toList(),
     'ragChunks': _ragChunks.map((r) => r.toJson()).toList(),
+    'reservations': _reservations.map((r) => r.toJson()).toList(),
+    'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
+    'reminderEnabled': _reminderEnabled,
   };
 
   void loadFromJson(Map<String, Object?> json) {
@@ -1186,6 +1410,34 @@ class TdayStore extends ChangeNotifier {
         ..clear()
         ..addAll(
           chunksRaw.whereType<Map<String, Object?>>().map(RagChunk.fromJson),
+        );
+    }
+    final resRaw = json['reservations'];
+    if (resRaw is List) {
+      _reservations
+        ..clear()
+        ..addAll(
+          resRaw.whereType<Map<String, Object?>>().map(Reservation.fromJson),
+        );
+    }
+    final visitsRaw = json['locationVisits'];
+    if (visitsRaw is List) {
+      _locationVisits
+        ..clear()
+        ..addAll(
+          visitsRaw.whereType<Map<String, Object?>>().map(
+            LocationVisit.fromJson,
+          ),
+        );
+    }
+    final remRaw = json['reminderEnabled'];
+    if (remRaw is Map) {
+      _reminderEnabled
+        ..clear()
+        ..addEntries(
+          remRaw.entries
+              .where((e) => e.key is String && e.value is bool)
+              .map((e) => MapEntry(e.key as String, e.value as bool)),
         );
     }
     notifyListeners();

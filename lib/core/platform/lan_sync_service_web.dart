@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'lan_sync_service.dart';
 
 LanSyncService createLanSyncServiceImpl() => WebLanSyncService();
@@ -11,7 +13,11 @@ class WebLanSyncService implements LanSyncService {
   bool get isRunning => false;
 
   @override
-  Future<int> startServer({int preferredPort = kTdayDefaultLanPort}) async {
+  Future<int> startServer({
+    int preferredPort = kTdayDefaultLanPort,
+    FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
+    onSyncPayload,
+  }) async {
     throw const LanSyncException('LAN sync server is not supported on Web.');
   }
 

@@ -16,8 +16,14 @@ abstract final class ReportFormatter {
     String? statsSummary,
   }) {
     final titleLabel = periodLabel ?? dateKey;
-    final totalExpense = payments.fold<int>(0, (sum, p) => sum + p.effectiveAmount);
-    final totalMinutes = activities.fold<int>(0, (sum, a) => sum + a.durationMinutes);
+    final totalExpense = payments.fold<int>(
+      0,
+      (sum, p) => sum + p.effectiveAmount,
+    );
+    final totalMinutes = activities.fold<int>(
+      0,
+      (sum, a) => sum + a.durationMinutes,
+    );
     final buf = StringBuffer()
       ..writeln('---')
       ..writeln('date: $dateKey')
@@ -27,7 +33,9 @@ abstract final class ReportFormatter {
       ..writeln()
       ..writeln('# $titleLabel 리포트')
       ..writeln()
-      ..writeln('- 총 활동 시간: ${formatDurationMinutes(totalMinutes)} (${activities.length}건)')
+      ..writeln(
+        '- 총 활동 시간: ${formatDurationMinutes(totalMinutes)} (${activities.length}건)',
+      )
       ..writeln('- 총 지출: ${formatKrw(totalExpense)} (${payments.length}건)');
 
     if (statsSummary != null && statsSummary.isNotEmpty) {
@@ -108,17 +116,24 @@ abstract final class ReportFormatter {
   }) {
     final titleLabel = periodLabel ?? dateKey;
     final total = payments.fold<int>(0, (sum, p) => sum + p.effectiveAmount);
-    final totalMinutes = activities.fold<int>(0, (sum, a) => sum + a.durationMinutes);
-    final actRows = activities.map((a) {
-      final cat = _escapeHtml(categoriesById[a.categoryId]?.name ?? '기타');
-      final dur = _escapeHtml(formatDurationMinutes(a.durationMinutes));
-      return '<tr><td>${_escapeHtml(a.title)}</td><td>$cat</td><td>$dur</td></tr>';
-    }).join('\n');
-    final payRows = payments.map((p) {
-      final date = formatDateKey(p.timestampUtc.toLocal());
-      final cat = _escapeHtml(categoriesById[p.categoryId]?.name ?? '기타');
-      return '<tr><td>$date</td><td>${_escapeHtml(p.merchant)}</td><td>$cat</td><td class="num">${_escapeHtml(formatKrw(p.effectiveAmount))}</td></tr>';
-    }).join('\n');
+    final totalMinutes = activities.fold<int>(
+      0,
+      (sum, a) => sum + a.durationMinutes,
+    );
+    final actRows = activities
+        .map((a) {
+          final cat = _escapeHtml(categoriesById[a.categoryId]?.name ?? '기타');
+          final dur = _escapeHtml(formatDurationMinutes(a.durationMinutes));
+          return '<tr><td>${_escapeHtml(a.title)}</td><td>$cat</td><td>$dur</td></tr>';
+        })
+        .join('\n');
+    final payRows = payments
+        .map((p) {
+          final date = formatDateKey(p.timestampUtc.toLocal());
+          final cat = _escapeHtml(categoriesById[p.categoryId]?.name ?? '기타');
+          return '<tr><td>$date</td><td>${_escapeHtml(p.merchant)}</td><td>$cat</td><td class="num">${_escapeHtml(formatKrw(p.effectiveAmount))}</td></tr>';
+        })
+        .join('\n');
     final subSection = subscriptions.isEmpty
         ? ''
         : '''

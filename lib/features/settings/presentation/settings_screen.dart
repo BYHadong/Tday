@@ -263,24 +263,40 @@ class _GeneralSection extends StatelessWidget {
           children: [
             Text('화면 및 일반', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: TdaySpace.s12),
-            SegmentedButton<ThemeMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  label: Text('Light', maxLines: 1, softWrap: false),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s8),
                 ),
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  label: Text('Dark', maxLines: 1, softWrap: false),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  label: Text('시스템', maxLines: 1, softWrap: false),
-                ),
-              ],
-              selected: {themeMode},
-              onSelectionChanged: (s) => onThemeChanged(s.first),
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Light', maxLines: 1, softWrap: false),
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Dark', maxLines: 1, softWrap: false),
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('시스템', maxLines: 1, softWrap: false),
+                    ),
+                  ),
+                ],
+                selected: {themeMode},
+                onSelectionChanged: (s) => onThemeChanged(s.first),
+              ),
             ),
             const SizedBox(height: TdaySpace.s12),
             ListTile(

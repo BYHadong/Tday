@@ -37,9 +37,8 @@ class LedgerBudgetSummaryCard extends StatelessWidget {
           children: [
             Text(
               '$monthLabel 지출',
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.labelLarge
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: TdaySpace.s4),
             Row(
@@ -59,9 +58,8 @@ class LedgerBudgetSummaryCard extends StatelessWidget {
                 const SizedBox(width: TdaySpace.s8),
                 Text(
                   budgetLimit <= 0 ? '예산 미설정' : '예산 ${formatKrw(budgetLimit)}',
-                  style: Theme.of(context).textTheme.bodySmall?.tabular.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall?.tabular
+                      .copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -79,12 +77,9 @@ class LedgerBudgetSummaryCard extends StatelessWidget {
             ),
             const SizedBox(height: TdaySpace.s8),
             Text(
-              budgetLimit <= 0
-                  ? '정산·예산 탭에서 목표 예산을 설정하세요'
-                  : '예산의 $percent% 사용',
-              style: Theme.of(context).textTheme.bodySmall?.tabular.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              budgetLimit <= 0 ? '정산·예산 탭에서 목표 예산을 설정하세요' : '예산의 $percent% 사용',
+              style: Theme.of(context).textTheme.bodySmall?.tabular
+                  .copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
         ),
@@ -135,17 +130,13 @@ class LowConfidenceReviewBanner extends StatelessWidget {
                     ),
                     Text(
                       'AI가 확신하지 못한 결제를 확인해 주세요',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onTertiaryContainer,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: scheme.onTertiaryContainer),
                     ),
                   ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right,
-                color: scheme.onTertiaryContainer,
-              ),
+              Icon(Icons.chevron_right, color: scheme.onTertiaryContainer),
             ],
           ),
         ),
@@ -327,7 +318,8 @@ class PaymentDataTable extends StatelessWidget {
                 final local = p.timestampUtc.toLocal();
                 final dateStr =
                     '${local.month}.${local.day} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-                final catName = categories
+                final catName =
+                    categories
                         .where((c) => c.id == p.categoryId)
                         .map((c) => c.name)
                         .firstOrNull ??
@@ -430,9 +422,8 @@ class SubscriptionListView extends StatelessWidget {
                     children: [
                       Text(
                         '월 환산 구독·고정비',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: scheme.onPrimaryContainer,
-                        ),
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: scheme.onPrimaryContainer),
                       ),
                       const SizedBox(height: TdaySpace.s4),
                       Text(
@@ -501,17 +492,17 @@ class _SubscriptionTile extends StatelessWidget {
     return ListTile(
       onTap: onTap,
       leading: CircleAvatar(
-        child: Text(dDay, style: Theme.of(context).textTheme.labelSmall?.tabular),
+        child: Text(
+          dDay,
+          style: Theme.of(context).textTheme.labelSmall?.tabular,
+        ),
       ),
       title: Text(sub.name),
       subtitle: Text(
         '매월 ${sub.billingDay}일 결제 예정',
         style: Theme.of(context).textTheme.bodySmall?.tabular,
       ),
-      trailing: Text(
-        formatKrw(sub.amount),
-        style: TdayTypography.numberMedium,
-      ),
+      trailing: Text(formatKrw(sub.amount), style: TdayTypography.numberMedium),
     );
   }
 }
@@ -533,7 +524,9 @@ class BudgetProgressListView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final expenseCats = store.categories
-        .where((c) => c.type == CategoryType.expense || c.type == CategoryType.both)
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
         .where((c) {
           final p = store.budgetProgress(c.id, monthKey);
           return p.limit > 0 || p.spent > 0;
@@ -618,9 +611,8 @@ class _BudgetRow extends StatelessWidget {
             const SizedBox(width: TdaySpace.s8),
             Text(
               statusText,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: barColor,
-              ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: barColor),
             ),
             const Spacer(),
             Text(

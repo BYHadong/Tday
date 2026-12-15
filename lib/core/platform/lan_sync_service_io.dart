@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
@@ -10,6 +11,8 @@ LanSyncService createLanSyncServiceImpl() => IoLanSyncService();
 class IoLanSyncService implements LanSyncService {
   HttpServer? _server;
   int _boundPort = 0;
+  FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
+  _onSyncPayload;
 
   @override
   int get boundPort => _boundPort;
@@ -18,7 +21,12 @@ class IoLanSyncService implements LanSyncService {
   bool get isRunning => _server != null;
 
   @override
-  Future<int> startServer({int preferredPort = kTdayDefaultLanPort}) async {
+  Future<int> startServer({
+    int preferredPort = kTdayDefaultLanPort,
+    FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
+    onSyncPayload,
+  }) async {
+    _onSyncPayload = onSyncPayload;
     if (_server != null) return _boundPort;
     try {
       _server = await HttpServer.bind(InternetAddress.anyIPv4, preferredPort);
@@ -45,11 +53,17 @@ class IoLanSyncService implements LanSyncService {
       if (request.method == 'POST' && request.uri.path == '/sync') {
         final body = await utf8.decoder.bind(request).join();
         final decoded = jsonDecode(body);
-        final count = decoded is Map<String, Object?> ? decoded.length : 0;
+        final map = decoded is Map<String, Object?>
+            ? decoded
+            : <String, Object?>{};
+        final count = map.length;
+        final reply = _onSyncPayload != null
+            ? await _onSyncPayload!(map)
+            : const <String, Object?>{};
         request.response
           ..statusCode = HttpStatus.ok
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode({'accepted': true, 'fields': count}));
+          ..write(jsonEncode({'accepted': true, 'fields': count, ...reply}));
         await request.response.close();
         return;
       }

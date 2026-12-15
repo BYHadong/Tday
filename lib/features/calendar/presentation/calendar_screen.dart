@@ -27,7 +27,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   late DateTime _selectedDate;
   bool _isWeekly = false;
   CalendarDetailTab _selectedTab = CalendarDetailTab.todo;
-  final Map<String, bool> _reminderEnabled = {};
   late List<Reservation> _reservations;
 
   @override
@@ -36,18 +35,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final now = (widget.clock ?? defaultClock)().toLocal();
     _focusedMonth = DateTime(now.year, now.month, 1);
     _selectedDate = DateTime(now.year, now.month, now.day);
-    _reservations = List.of(
-      widget.reservations ??
-          [
-            Reservation(
-              id: 'res_dental_1',
-              title: '치과 정기검진',
-              scheduledAtUtc: DateTime.utc(now.year, now.month, now.day, 6, 0),
-              placeName: '강남역 치과',
-              sourceVersion: SourceVersion.aiDraft,
-            ),
-          ],
-    );
+    _reservations = List.of(widget.reservations ?? const []);
   }
 
   void _changeMonth(int delta) {
@@ -61,14 +49,14 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   void _approveReservation(Reservation r) {
+    if (widget.reservations == null) {
+      _store.approveReservation(r.id);
+      return;
+    }
     setState(() {
       final idx = _reservations.indexWhere((e) => e.id == r.id);
       if (idx != -1) {
-        _reservations[idx] = Reservation(
-          id: r.id,
-          title: r.title,
-          scheduledAtUtc: r.scheduledAtUtc,
-          placeName: r.placeName,
+        _reservations[idx] = r.copyWith(
           sourceVersion: SourceVersion.userEdited,
         );
       }
@@ -143,16 +131,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       ],
     );
 
+    final reservations = widget.reservations != null
+        ? _reservations
+        : _store.reservations;
     final detailPane = CalendarDetailPanel(
       store: _store,
       selectedTab: _selectedTab,
       selectedDate: _selectedDate,
-      reservations: _reservations,
-      reminderEnabled: _reminderEnabled,
+      reservations: reservations,
+      reminderEnabled: _store.reminderOverrides,
       onTabChanged: (t) => setState(() => _selectedTab = t),
-      onToggleReminder: (id, enabled) {
-        setState(() => _reminderEnabled[id] = enabled);
-      },
+      onToggleReminder: (id, enabled) => _store.setReminderEnabled(id, enabled),
       onApproveReservation: _approveReservation,
       onConvertToActivity: _convertToActivity,
       onAddItem: () => _openTodoDialog(),

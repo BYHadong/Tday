@@ -13,7 +13,10 @@ export 'tday_tokens.dart';
 /// - Card: Outlined 스타일(surfaceContainerLowest + outlineVariant, radius 16).
 /// - Dialog·BottomSheet radius 28, Chip 8, FAB 16.
 abstract final class TdayTheme {
-  static final ThemeData light = _build(TdayColorSchemes.light, TdayColors.light);
+  static final ThemeData light = _build(
+    TdayColorSchemes.light,
+    TdayColors.light,
+  );
   static final ThemeData dark = _build(TdayColorSchemes.dark, TdayColors.dark);
 
   static ThemeData _build(ColorScheme cs, TdayColors ext) {
@@ -98,10 +101,10 @@ abstract final class TdayTheme {
         indicatorColor: cs.primaryContainer,
         selectedIconTheme: IconThemeData(color: cs.onPrimaryContainer),
         unselectedIconTheme: IconThemeData(color: cs.onSurfaceVariant),
-        selectedLabelTextStyle:
-            text.labelMedium!.copyWith(color: cs.onSurface),
-        unselectedLabelTextStyle:
-            text.labelMedium!.copyWith(color: cs.onSurfaceVariant),
+        selectedLabelTextStyle: text.labelMedium!.copyWith(color: cs.onSurface),
+        unselectedLabelTextStyle: text.labelMedium!.copyWith(
+          color: cs.onSurfaceVariant,
+        ),
       ),
 
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -120,8 +123,9 @@ abstract final class TdayTheme {
         selectedColor: cs.primaryContainer,
         checkmarkColor: cs.onPrimaryContainer,
         labelStyle: text.labelLarge!.copyWith(color: cs.onSurfaceVariant),
-        secondaryLabelStyle:
-            text.labelLarge!.copyWith(color: cs.onPrimaryContainer),
+        secondaryLabelStyle: text.labelLarge!.copyWith(
+          color: cs.onPrimaryContainer,
+        ),
         side: BorderSide(color: cs.outlineVariant),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(TdayRadius.sm),
@@ -167,8 +171,9 @@ abstract final class TdayTheme {
         dragHandleColor: cs.outline,
         dragHandleSize: const Size(32, 4),
         shape: const RoundedRectangleBorder(
-          borderRadius:
-              BorderRadius.vertical(top: Radius.circular(TdayRadius.xl)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(TdayRadius.xl),
+          ),
         ),
       ),
 
@@ -179,8 +184,7 @@ abstract final class TdayTheme {
           borderRadius: BorderRadius.circular(TdayRadius.xl),
         ),
         titleTextStyle: text.headlineSmall,
-        contentTextStyle:
-            text.bodyMedium!.copyWith(color: cs.onSurfaceVariant),
+        contentTextStyle: text.bodyMedium!.copyWith(color: cs.onSurfaceVariant),
       ),
 
       inputDecorationTheme: InputDecorationThemeData(
@@ -216,8 +220,7 @@ abstract final class TdayTheme {
       listTileTheme: ListTileThemeData(
         iconColor: cs.onSurfaceVariant,
         titleTextStyle: text.bodyLarge,
-        subtitleTextStyle:
-            text.bodySmall!.copyWith(color: cs.onSurfaceVariant),
+        subtitleTextStyle: text.bodySmall!.copyWith(color: cs.onSurfaceVariant),
       ),
 
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -229,8 +232,7 @@ abstract final class TdayTheme {
       // PC 가계부 데이터 테이블
       dataTableTheme: DataTableThemeData(
         headingRowColor: WidgetStatePropertyAll(cs.surfaceContainer),
-        headingTextStyle:
-            text.labelLarge!.copyWith(color: cs.onSurfaceVariant),
+        headingTextStyle: text.labelLarge!.copyWith(color: cs.onSurfaceVariant),
         dataTextStyle: text.bodyMedium,
         dataRowMinHeight: 56,
         dataRowMaxHeight: 56,

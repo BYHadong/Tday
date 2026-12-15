@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tday/core/data/data.dart';
+import 'package:tday/core/domain/domain.dart';
 import 'package:tday/features/settings/presentation/categories_screen.dart';
 import 'package:tday/features/settings/presentation/llm_settings_screen.dart';
 import 'package:tday/features/settings/presentation/settings_screen.dart';
@@ -96,4 +97,22 @@ void main() {
       expect(store.llmConfig.isLocalOnly, isFalse);
     },
   );
+
+  testWidgets('CategoriesScreen edits category type from 시간 to 공통', (
+    tester,
+  ) async {
+    final store = TdayStore();
+    await tester.pumpRoutedScreen(const CategoriesScreen(), store: store);
+
+    expect(find.byIcon(Icons.edit_outlined), findsWidgets);
+    await tester.tap(find.byIcon(Icons.edit_outlined).first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('공통').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+
+    expect(store.categories.any((c) => c.type == CategoryType.both), isTrue);
+  });
 }

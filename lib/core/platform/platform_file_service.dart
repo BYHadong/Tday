@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
 import 'platform_file_service_web.dart'
-    if (dart.library.io) 'platform_file_service_io.dart' as impl;
+    if (dart.library.io) 'platform_file_service_io.dart'
+    as impl;
 
 /// Result of a native/web file pick operation.
 class PickedPlatformFile {

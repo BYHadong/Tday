@@ -7,13 +7,12 @@ import 'external_activity.dart';
 import 'platform_file_service.dart';
 import 'tday_crypto.dart';
 
-PlatformFileService createPlatformFileServiceImpl() =>
-    IoPlatformFileService();
+PlatformFileService createPlatformFileServiceImpl() => IoPlatformFileService();
 
 /// `dart:io`-backed [PlatformFileService] for Android and Desktop.
 class IoPlatformFileService implements PlatformFileService {
   IoPlatformFileService({MethodChannel? storageChannel})
-      : _channel = storageChannel ?? const MethodChannel(channelName);
+    : _channel = storageChannel ?? const MethodChannel(channelName);
 
   static const String channelName = 'com.byhadong.tday/storage';
   static const String _fallbackKeyFileName = 'tday_test_vault_key.b64';
@@ -25,10 +24,9 @@ class IoPlatformFileService implements PlatformFileService {
   }) async {
     try {
       final result = await externalActivity.run(
-        () => _channel.invokeMapMethod<String, Object?>(
-          'pickFile',
-          {'allowedExtensions': allowedExtensions},
-        ),
+        () => _channel.invokeMapMethod<String, Object?>('pickFile', {
+          'allowedExtensions': allowedExtensions,
+        }),
       );
       if (result == null) return null;
       final name = result['name'];
@@ -120,7 +118,9 @@ class IoPlatformFileService implements PlatformFileService {
 
   String _windowsDpapiKeyPath() {
     final appData =
-        Platform.environment['APPDATA'] ?? Platform.environment['USERPROFILE'] ?? '.';
+        Platform.environment['APPDATA'] ??
+        Platform.environment['USERPROFILE'] ??
+        '.';
     return '$appData\\Tday\\vault.key.dpapi';
   }
 

@@ -111,14 +111,30 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                       if (width < 600) ...[
                         SegmentedButton<bool>(
                           showSelectedIcon: false,
+                          style: SegmentedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TdaySpace.s8,
+                            ),
+                          ),
                           segments: const [
                             ButtonSegment(
                               value: false,
-                              label: Text('가계부', maxLines: 1, softWrap: false),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '가계부',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
+                              ),
                             ),
                             ButtonSegment(
                               value: true,
-                              label: Text('통계', maxLines: 1, softWrap: false),
+                              label: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('통계', maxLines: 1, softWrap: false),
+                              ),
                             ),
                           ],
                           selected: const {true},
@@ -192,13 +208,21 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compactStyle = SegmentedButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s8),
+    );
     final periodBtn = SegmentedButton<StatsPeriod>(
       showSelectedIcon: false,
+      style: compactStyle,
       segments: StatsPeriod.values
           .map(
             (p) => ButtonSegment(
               value: p,
-              label: Text(p.label, maxLines: 1, softWrap: false),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(p.label, maxLines: 1, softWrap: false),
+              ),
             ),
           )
           .toList(),
@@ -207,11 +231,15 @@ class _FilterBar extends StatelessWidget {
     );
     final axisBtn = SegmentedButton<StatsAxis>(
       showSelectedIcon: false,
+      style: compactStyle,
       segments: StatsAxis.values
           .map(
             (a) => ButtonSegment(
               value: a,
-              label: Text(a.label, maxLines: 1, softWrap: false),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(a.label, maxLines: 1, softWrap: false),
+              ),
             ),
           )
           .toList(),

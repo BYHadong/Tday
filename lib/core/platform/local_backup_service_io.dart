@@ -6,17 +6,17 @@ import 'local_backup_service.dart';
 
 LocalBackupService createLocalBackupServiceImpl({
   DateTime Function()? nowUtc,
-}) =>
-    IoLocalBackupService(nowUtc: nowUtc);
+}) => IoLocalBackupService(nowUtc: nowUtc);
 
 /// `dart:io`-backed [LocalBackupService] for Android and Desktop.
 class IoLocalBackupService implements LocalBackupService {
   IoLocalBackupService({DateTime Function()? nowUtc})
-      : _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
+    : _nowUtc = nowUtc ?? (() => DateTime.now().toUtc());
 
   final DateTime Function() _nowUtc;
-  static const MethodChannel _storageChannel =
-      MethodChannel('com.byhadong.tday/storage');
+  static const MethodChannel _storageChannel = MethodChannel(
+    'com.byhadong.tday/storage',
+  );
 
   @override
   Future<String> defaultBackupDirectory() async {
@@ -101,12 +101,15 @@ class IoLocalBackupService implements LocalBackupService {
     final metas = <BackupSnapshotMeta>[];
     for (final file in files) {
       final id = file.uri.pathSegments.last.replaceAll('.tdayenc', '');
-      var createdAt = _parseTimestampFromId(id) ??
-          (await file.stat()).modified.toUtc();
+      var createdAt =
+          _parseTimestampFromId(id) ?? (await file.stat()).modified.toUtc();
       var recordCount = 0;
       if (passphrase != null && passphrase.isNotEmpty) {
         try {
-          final preview = await previewSnapshot(file.path, passphrase: passphrase);
+          final preview = await previewSnapshot(
+            file.path,
+            passphrase: passphrase,
+          );
           createdAt = preview.createdAtUtc;
           recordCount = preview.recordCount;
         } on LocalBackupException {

@@ -5,9 +5,10 @@ import 'package:tday/core/platform/platform.dart';
 
 void main() {
   group('LocalBackupService', () {
-    test('exports encrypted .tdayenc snapshots, prunes to retainCount, and restores',
-        () async {
-      final tempDir = await Directory.systemTemp.createTemp('tday_backup_test_');
+    test('exports encrypted .tdayenc snapshots, prunes to retainCount, and restores', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'tday_backup_test_',
+      );
       addTearDown(() async {
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);

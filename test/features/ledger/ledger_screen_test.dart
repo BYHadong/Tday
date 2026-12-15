@@ -95,4 +95,46 @@ void main() {
       },
     );
   }
+
+  testWidgets('LedgerScreen shows duplicate payment banner and merges all', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026, 12, 11, 10, 0);
+    final store = TdayStore(clock: () => now);
+    store.upsertPayment(
+      PaymentLog(
+        id: 'dup_1',
+        merchant: '중복테스트카페',
+        amount: 4500,
+        timestampUtc: now,
+        categoryId: 'cat_food',
+      ),
+    );
+    store.upsertPayment(
+      PaymentLog(
+        id: 'dup_2',
+        merchant: '중복테스트카페',
+        amount: 4500,
+        timestampUtc: now.add(const Duration(minutes: 1)),
+        categoryId: 'cat_food',
+      ),
+    );
+
+    await tester.pumpRoutedScreen(
+      Scaffold(body: LedgerScreen(clock: () => now)),
+      store: store,
+    );
+
+    expect(find.text('중복 의심 결제 1건'), findsOneWidget);
+    await tester.tap(find.text('병합 검토'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('중복 결제 병합'), findsOneWidget);
+    expect(find.text('1건 남기고 병합'), findsOneWidget);
+    await tester.tap(find.text('모두 병합'));
+    await tester.pumpAndSettle();
+
+    expect(store.findDuplicatePayments(), isEmpty);
+    expect(find.text('중복 의심 결제 1건'), findsNothing);
+  });
 }

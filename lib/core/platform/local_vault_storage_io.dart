@@ -22,7 +22,9 @@ LocalVaultStorage createLocalVaultStorageImpl({
 String _defaultDesktopVaultPath() {
   if (Platform.isWindows) {
     final appData =
-        Platform.environment['APPDATA'] ?? Platform.environment['USERPROFILE'] ?? '.';
+        Platform.environment['APPDATA'] ??
+        Platform.environment['USERPROFILE'] ??
+        '.';
     return '$appData\\Tday\\vault.tdaydb';
   }
   if (Platform.isMacOS) {
@@ -37,7 +39,7 @@ String _defaultDesktopVaultPath() {
 /// (SQLiteDatabase + AndroidKeyStore AES-256-GCM).
 class AndroidMethodChannelVaultStorage implements LocalVaultStorage {
   AndroidMethodChannelVaultStorage({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(channelName);
+    : _channel = channel ?? const MethodChannel(channelName);
 
   static const String channelName = 'com.byhadong.tday/storage';
   final MethodChannel _channel;

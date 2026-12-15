@@ -99,5 +99,24 @@ void main() {
         expect(response['accepted'], isTrue);
       },
     );
+
+    test(
+      'IoLanSyncService includes onSyncPayload reply in POST /sync',
+      () async {
+        final service = createLanSyncService();
+        final port = await service.startServer(
+          preferredPort: 0,
+          onSyncPayload: (payload) => {'merged': payload.length},
+        );
+        addTearDown(service.stopServer);
+
+        final reply = await service.sendSyncPayload(
+          peerUri: Uri.parse('http://127.0.0.1:$port/sync'),
+          payload: {'a': 1, 'b': 2},
+        );
+        expect(reply['accepted'], isTrue);
+        expect(reply['merged'], 2);
+      },
+    );
   });
 }

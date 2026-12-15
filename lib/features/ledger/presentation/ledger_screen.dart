@@ -148,6 +148,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     final lowConfidence = _store.payments
         .where((p) => p.lowConfidenceReview)
         .toList();
+    final duplicateGroups = _store.findDuplicatePayments();
     final totalProgress = _store.monthlyTotalBudgetProgress(_monthKey);
     final pad = isMobile ? TdaySpace.s16 : TdaySpace.s24;
 
@@ -169,6 +170,19 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             LowConfidenceReviewBanner(
               count: lowConfidence.length,
               onTap: () => _openReviewDialog(lowConfidence),
+            ),
+          ],
+          if (duplicateGroups.isNotEmpty) ...[
+            const SizedBox(height: TdaySpace.s12),
+            DuplicatePaymentBanner(
+              groupCount: duplicateGroups.length,
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (_) => DuplicatePaymentMergeDialog(
+                  store: _store,
+                  groups: duplicateGroups,
+                ),
+              ),
             ),
           ],
           const SizedBox(height: TdaySpace.s12),
@@ -280,13 +294,24 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
 
   Widget _buildSegmentBar(BuildContext context) {
     return SegmentedButton<LedgerSegment>(
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s8),
+      ),
       segments: const [
-        ButtonSegment(value: LedgerSegment.expenses, label: Text('지출 내역')),
+        ButtonSegment(
+          value: LedgerSegment.expenses,
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text('지출 내역')),
+        ),
         ButtonSegment(
           value: LedgerSegment.subscriptions,
-          label: Text('구독·고정비'),
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text('구독·고정비')),
         ),
-        ButtonSegment(value: LedgerSegment.budgets, label: Text('정산·예산')),
+        ButtonSegment(
+          value: LedgerSegment.budgets,
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text('정산·예산')),
+        ),
       ],
       selected: {_segment},
       onSelectionChanged: (next) => setState(() => _segment = next.first),
@@ -322,6 +347,9 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             children: [
               ChoiceChip(
                 label: const Text('전체'),
+                labelPadding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s8,
+                ),
                 selected: _selectedCategoryId == 'all',
                 onSelected: (_) => setState(() => _selectedCategoryId = 'all'),
               ),
@@ -329,6 +357,9 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                 const SizedBox(width: TdaySpace.s8),
                 ChoiceChip(
                   label: Text(cat.name),
+                  labelPadding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s8,
+                  ),
                   selected: _selectedCategoryId == cat.id,
                   onSelected: (_) =>
                       setState(() => _selectedCategoryId = cat.id),
@@ -337,6 +368,9 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               const SizedBox(width: TdaySpace.s8),
               FilterChip(
                 label: Text(_statusFilter == 'cancelled' ? '취소/환불만' : '정상만'),
+                labelPadding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s8,
+                ),
                 selected: _statusFilter != 'all',
                 onSelected: (selected) {
                   setState(() {

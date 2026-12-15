@@ -1,5 +1,6 @@
 import 'local_vault_storage_web.dart'
-    if (dart.library.io) 'local_vault_storage_io.dart' as impl;
+    if (dart.library.io) 'local_vault_storage_io.dart'
+    as impl;
 import 'platform_file_service.dart';
 
 /// Encrypted local key-value/JSON vault storage for Tday state.
@@ -46,8 +47,7 @@ Future<LocalVaultStorage> openLocalVaultStorage({
 LocalVaultStorage createLocalVaultStorage({
   required String passphrase,
   String? desktopVaultPath,
-}) =>
-    impl.createLocalVaultStorageImpl(
-      passphrase: passphrase,
-      desktopVaultPath: desktopVaultPath,
-    );
+}) => impl.createLocalVaultStorageImpl(
+  passphrase: passphrase,
+  desktopVaultPath: desktopVaultPath,
+);

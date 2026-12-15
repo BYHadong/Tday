@@ -6,8 +6,7 @@ import 'local_vault_storage.dart';
 LocalVaultStorage createLocalVaultStorageImpl({
   required String passphrase,
   String? desktopVaultPath,
-}) =>
-    WebLocalVaultStorage();
+}) => WebLocalVaultStorage();
 
 /// Web [LocalVaultStorage] backed by `window.localStorage`.
 class WebLocalVaultStorage implements LocalVaultStorage {

@@ -81,6 +81,73 @@ class LlmExtractionResult {
       needsUserReview: !valid || parsedConfidence < minConfidenceThreshold,
     );
   }
+
+  /// Pure-Dart heuristic fallback when local LLM is offline or unreachable.
+  factory LlmExtractionResult.fallbackFromNotification(
+    String notificationText,
+  ) {
+    final amountMatch = RegExp(r'(\d{1,3}(?:,\d{3})+|\d+)\s*원')
+        .firstMatch(notificationText);
+    final amountMinor = amountMatch != null
+        ? int.tryParse(amountMatch.group(1)!.replaceAll(',', '')) ?? 0
+        : 0;
+    final isCancellation =
+        notificationText.contains('취소') || notificationText.contains('환불');
+
+    var merchant = notificationText;
+    if (amountMatch != null) {
+      merchant = merchant.replaceFirst(amountMatch.group(0)!, '');
+    }
+    merchant = merchant
+        .replaceAll(RegExp(r'\b(승인|일시불|취소|환불|결제)\b'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (merchant.isEmpty) {
+      merchant = '알 수 없는 가맹점';
+    }
+
+    final category = _inferCategory(notificationText);
+    return LlmExtractionResult(
+      merchant: merchant,
+      amountMinor: amountMinor,
+      currencyCode: 'KRW',
+      category: category,
+      isCancellation: isCancellation,
+      confidence: 0.55,
+      needsUserReview: true,
+    );
+  }
+
+  static String _inferCategory(String text) {
+    if (text.contains('스타벅스') ||
+        text.contains('커피') ||
+        text.contains('카페') ||
+        text.contains('이디야') ||
+        text.contains('투썸')) {
+      return '카페';
+    }
+    if (text.contains('김치찌개') ||
+        text.contains('식당') ||
+        text.contains('배달') ||
+        text.contains('음식') ||
+        text.contains('치킨')) {
+      return '식비';
+    }
+    if (text.contains('택시') ||
+        text.contains('지하철') ||
+        text.contains('버스') ||
+        text.contains('카카오T') ||
+        text.contains('코레일')) {
+      return '교통';
+    }
+    if (text.contains('구독') ||
+        text.contains('넷플릭스') ||
+        text.contains('유튜브') ||
+        text.contains('스포티파이')) {
+      return '구독';
+    }
+    return '기타';
+  }
 }
 
 class LocalLlmException implements Exception {

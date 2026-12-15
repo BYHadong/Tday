@@ -41,7 +41,11 @@ class TimelineBlockCard extends StatelessWidget {
       selectedDayStart.month,
       selectedDayStart.day,
     );
-    final startDay = DateTime(localStart.year, localStart.month, localStart.day);
+    final startDay = DateTime(
+      localStart.year,
+      localStart.month,
+      localStart.day,
+    );
     final endDay = DateTime(localEnd.year, localEnd.month, localEnd.day);
     final crosses = block.crossesLocalMidnight;
     final isFromPrevDay = crosses && startDay.isBefore(selectedDay);
@@ -49,8 +53,8 @@ class TimelineBlockCard extends StatelessWidget {
     final timeLabel = isFromPrevDay
         ? '전일 ${_hhmm(localStart)} ~ ${_hhmm(localEnd)}'
         : isToNextDay
-            ? '${_hhmm(localStart)} ~ 익일 ${_hhmm(localEnd)}'
-            : '${_hhmm(localStart)}~${_hhmm(localEnd)}';
+        ? '${_hhmm(localStart)} ~ 익일 ${_hhmm(localEnd)}'
+        : '${_hhmm(localStart)}~${_hhmm(localEnd)}';
     final durationLabel = crosses
         ? '오늘 ${formatDurationMinutes(dayMinutes)} (총 ${formatDurationMinutes(block.durationMinutes)})'
         : formatDurationMinutes(dayMinutes);
@@ -90,15 +94,24 @@ class TimelineBlockCard extends StatelessWidget {
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
                           tooltip: '-15분',
                           onPressed: () => onAdjustEndMinutes!(-15),
-                          icon: const Icon(Icons.remove_circle_outline, size: 16),
+                          icon: const Icon(
+                            Icons.remove_circle_outline,
+                            size: 16,
+                          ),
                         ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
                           tooltip: '+15분',
                           onPressed: () => onAdjustEndMinutes!(15),
                           icon: const Icon(Icons.add_circle_outline, size: 16),
@@ -123,7 +136,8 @@ class TimelineBlockCard extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(child: Text(block.title, style: tt.titleMedium)),
-                      if (category != null) TdayCategoryChip(category: category!),
+                      if (category != null)
+                        TdayCategoryChip(category: category!),
                     ],
                   ),
                   if (block.note.isNotEmpty) ...[
@@ -289,6 +303,7 @@ class NotificationLinkTray extends StatelessWidget {
       ],
     );
   }
+
   String _hhmm(DateTime dt) =>
       '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 }
@@ -377,7 +392,8 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
               const Divider(),
               if (widget.categories.isNotEmpty) ...[
                 DropdownButtonFormField<String>(
-                  initialValue: widget.categories.any((c) => c.id == _categoryId)
+                  initialValue:
+                      widget.categories.any((c) => c.id == _categoryId)
                       ? _categoryId
                       : widget.categories.first.id,
                   decoration: const InputDecoration(
@@ -386,10 +402,8 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
                   ),
                   items: widget.categories
                       .map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(c.name),
-                        ),
+                        (c) =>
+                            DropdownMenuItem(value: c.id, child: Text(c.name)),
                       )
                       .toList(),
                   onChanged: (v) {
@@ -439,8 +453,9 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
                     onPressed: () {
                       final title = _nameController.text.trim();
                       if (title.isEmpty) return;
-                      final startMin =
-                          _parseStartMinutes(_startTimeController.text);
+                      final startMin = _parseStartMinutes(
+                        _startTimeController.text,
+                      );
                       final duration =
                           (int.tryParse(_durationController.text.trim()) ?? 60)
                               .clamp(1, 1440);

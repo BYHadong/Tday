@@ -128,11 +128,7 @@ class _RingPainter extends CustomPainter {
 
 /// AI daily briefing banner summarizing today's schedule and spending.
 class AiBriefingBanner extends StatelessWidget {
-  const AiBriefingBanner({
-    super.key,
-    required this.summary,
-    this.onTap,
-  });
+  const AiBriefingBanner({super.key, required this.summary, this.onTap});
 
   final String summary;
   final VoidCallback? onTap;
@@ -165,9 +161,8 @@ class AiBriefingBanner extends StatelessWidget {
                     const SizedBox(height: TdaySpace.s4),
                     Text(
                       summary,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: cs.onSecondaryContainer,
-                      ),
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: cs.onSecondaryContainer),
                     ),
                   ],
                 ),
@@ -224,12 +219,17 @@ class HorizontalDayTimelineBar extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final hour in const ['00:00', '06:00', '12:00', '18:00', '24:00'])
+            for (final hour in const [
+              '00:00',
+              '06:00',
+              '12:00',
+              '18:00',
+              '24:00',
+            ])
               Text(
                 hour,
-                style: Theme.of(context).textTheme.labelSmall?.tabular.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.labelSmall?.tabular
+                    .copyWith(color: cs.onSurfaceVariant),
               ),
           ],
         ),
@@ -399,9 +399,7 @@ class UpcomingSubscriptionsCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: TdaySpace.s4),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: Text(sub.name, style: tt.bodyMedium),
-                        ),
+                        Expanded(child: Text(sub.name, style: tt.bodyMedium)),
                         Text(
                           'D-${_daysUntil(sub.nextBillingDateUtc)} · ${formatKrw(sub.amount)}',
                           style: tt.labelMedium?.tabular.copyWith(

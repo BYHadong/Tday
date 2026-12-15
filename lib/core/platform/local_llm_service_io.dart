@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,13 +25,36 @@ class IoLocalLlmService implements LocalLlmService {
       base,
       byokConsentAccepted: byokConsentAccepted,
     );
-    final raw = await _generate(
-      base: base,
-      model: model ?? recommendModelForTier(HardwareTier.midGpu).textModel,
-      prompt:
-          'Extract JSON {merchant, amountMinor, currencyCode, category, isCancellation, confidence} from: $notificationText',
-      formatJson: true,
-    );
+    final String raw;
+    try {
+      raw = await _generate(
+        base: base,
+        model: model ?? recommendModelForTier(HardwareTier.midGpu).textModel,
+        prompt:
+            'Extract JSON {merchant, amountMinor, currencyCode, category, isCancellation, confidence} from: $notificationText',
+        formatJson: true,
+      );
+    } on SocketException {
+      if (_isLoopback(base.host)) {
+        return LlmExtractionResult.fallbackFromNotification(notificationText);
+      }
+      rethrow;
+    } on HttpException {
+      if (_isLoopback(base.host)) {
+        return LlmExtractionResult.fallbackFromNotification(notificationText);
+      }
+      rethrow;
+    } on TimeoutException {
+      if (_isLoopback(base.host)) {
+        return LlmExtractionResult.fallbackFromNotification(notificationText);
+      }
+      rethrow;
+    } on LocalLlmException {
+      if (_isLoopback(base.host)) {
+        return LlmExtractionResult.fallbackFromNotification(notificationText);
+      }
+      rethrow;
+    }
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, Object?>) {
@@ -49,6 +73,9 @@ class IoLocalLlmService implements LocalLlmService {
       needsUserReview: true,
     );
   }
+
+  static bool _isLoopback(String host) =>
+      host == '127.0.0.1' || host == 'localhost' || host == '::1';
 
   @override
   Future<String> generateThreeAxisSummary({

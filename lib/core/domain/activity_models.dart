@@ -272,30 +272,26 @@ class RoutineTemplate {
     'isActive': isActive,
   };
 
-  factory RoutineTemplate.fromJson(Map<String, Object?> json) =>
-      RoutineTemplate(
-        id: json['id'] as String,
-        title: json['title'] as String,
-        categoryId: json['categoryId'] as String,
-        defaultDurationMinutes: json['defaultDurationMinutes'] as int,
-        preferredStartMinuteOfDay:
-            json['preferredStartMinuteOfDay'] as int? ?? 540,
-        weekdays:
-            (json['weekdays'] as List<Object?>?)
-                ?.map((e) => e as int)
-                .toList() ??
-            const [1, 2, 3, 4, 5],
-        blocks:
-            (json['blocks'] as List<Object?>?)
-                ?.map(
-                  (e) => RoutineTemplateBlock.fromJson(
-                    e as Map<String, Object?>,
-                  ),
-                )
-                .toList() ??
-            const [],
-        isActive: json['isActive'] as bool? ?? true,
-      );
+  factory RoutineTemplate.fromJson(
+    Map<String, Object?> json,
+  ) => RoutineTemplate(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    categoryId: json['categoryId'] as String,
+    defaultDurationMinutes: json['defaultDurationMinutes'] as int,
+    preferredStartMinuteOfDay: json['preferredStartMinuteOfDay'] as int? ?? 540,
+    weekdays:
+        (json['weekdays'] as List<Object?>?)?.map((e) => e as int).toList() ??
+        const [1, 2, 3, 4, 5],
+    blocks:
+        (json['blocks'] as List<Object?>?)
+            ?.map(
+              (e) => RoutineTemplateBlock.fromJson(e as Map<String, Object?>),
+            )
+            .toList() ??
+        const [],
+    isActive: json['isActive'] as bool? ?? true,
+  );
 }
 
 /// Short 3-second memo captured from the quick-capture sheet.
@@ -398,6 +394,23 @@ class Reservation {
   final String confirmationCode;
   final SourceVersion sourceVersion;
   final bool isDeleted;
+
+  Reservation copyWith({
+    String? title,
+    String? placeName,
+    DateTime? scheduledAtUtc,
+    String? confirmationCode,
+    SourceVersion? sourceVersion,
+    bool? isDeleted,
+  }) => Reservation(
+    id: id,
+    title: title ?? this.title,
+    placeName: placeName ?? this.placeName,
+    scheduledAtUtc: scheduledAtUtc ?? this.scheduledAtUtc,
+    confirmationCode: confirmationCode ?? this.confirmationCode,
+    sourceVersion: sourceVersion ?? this.sourceVersion,
+    isDeleted: isDeleted ?? this.isDeleted,
+  );
 
   Map<String, Object?> toJson() => {
     'id': id,
