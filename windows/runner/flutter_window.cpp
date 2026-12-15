@@ -35,6 +35,40 @@ std::string WideToUtf8(const std::wstring& wide) {
   return utf8;
 }
 
+// Builds an OPENFILENAME filter for |extensions| (without dots): one entry
+// listing them all, then "All Files". The result holds embedded nulls and
+// ends with the double null the dialog expects.
+std::wstring BuildFileFilter(const std::vector<std::wstring>& extensions) {
+  std::wstring filter;
+  if (!extensions.empty()) {
+    std::wstring patterns;
+    for (const auto& ext : extensions) {
+      if (!patterns.empty()) patterns += L";";
+      patterns += L"*." + ext;
+    }
+    filter += L"Supported files (" + patterns + L")";
+    filter.push_back(L'\0');
+    filter += patterns;
+    filter.push_back(L'\0');
+  }
+  filter += L"All Files (*.*)";
+  filter.push_back(L'\0');
+  filter += L"*.*";
+  filter.push_back(L'\0');
+  return filter;
+}
+
+// The extension of |name| without the dot, or "" when it has none.
+std::wstring ExtensionOf(const std::wstring& name) {
+  size_t dot = name.find_last_of(L'.');
+  size_t slash = name.find_last_of(L"\\/");
+  if (dot == std::wstring::npos ||
+      (slash != std::wstring::npos && dot < slash) || dot + 1 == name.size()) {
+    return std::wstring();
+  }
+  return name.substr(dot + 1);
+}
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -139,7 +173,22 @@ bool FlutterWindow::OnCreate() {
           OPENFILENAMEW ofn = {};
           ofn.lStructSize = sizeof(ofn);
           ofn.hwndOwner = GetHandle();
-          ofn.lpstrFilter = L"Tday Backups (*.tdayenc)\0*.tdayenc\0All Files (*.*)\0*.*\0";
+          std::vector<std::wstring> extensions;
+          if (args) {
+            auto ext_it = args->find(flutter::EncodableValue("allowedExtensions"));
+            if (ext_it != args->end()) {
+              if (const auto* list =
+                      std::get_if<flutter::EncodableList>(&ext_it->second)) {
+                for (const auto& item : *list) {
+                  if (const auto* ext = std::get_if<std::string>(&item)) {
+                    extensions.push_back(Utf8ToWide(*ext));
+                  }
+                }
+              }
+            }
+          }
+          const std::wstring filter = BuildFileFilter(extensions);
+          ofn.lpstrFilter = filter.c_str();
           ofn.lpstrFile = file_buf;
           ofn.nMaxFile = MAX_PATH;
           ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -192,16 +241,23 @@ bool FlutterWindow::OnCreate() {
             return;
           }
           wchar_t file_buf[MAX_PATH] = {0};
+          std::wstring extension;
           if (name_it != args->end()) {
             if (const auto* s = std::get_if<std::string>(&name_it->second)) {
               std::wstring suggested_w = Utf8ToWide(*s);
               wcsncpy_s(file_buf, suggested_w.c_str(), MAX_PATH - 1);
+              extension = ExtensionOf(suggested_w);
             }
           }
+          std::vector<std::wstring> extensions;
+          if (!extension.empty()) extensions.push_back(extension);
+          const std::wstring filter = BuildFileFilter(extensions);
           OPENFILENAMEW ofn = {};
           ofn.lStructSize = sizeof(ofn);
           ofn.hwndOwner = GetHandle();
-          ofn.lpstrFilter = L"Tday Backups (*.tdayenc)\0*.tdayenc\0All Files (*.*)\0*.*\0";
+          ofn.lpstrFilter = filter.c_str();
+          // Appends the extension if the user types a name without one.
+          ofn.lpstrDefExt = extension.empty() ? nullptr : extension.c_str();
           ofn.lpstrFile = file_buf;
           ofn.nMaxFile = MAX_PATH;
           ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
