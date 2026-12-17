@@ -26,3 +26,9 @@ Antigravity, others):
 - Money is `int` minor units; UI uses design tokens from `lib/theme/` only.
 - State: Riverpod (`tdayStoreProvider`, `Notifier`s). Navigation: go_router (`TdayRoute` + `context.go`/`context.push`). Rules: `.claude/skills/tday-state-navigation/SKILL.md`.
 - Reply to the user in the language they used.
+- Release builds (Android APK + Windows desktop zip) are built and published with
+  `./tool/release.ps1` (build, APK signature check, one GitHub release with both
+  files). Whenever you build a release APK or desktop app for the user, publish it
+  this way instead of a bare `flutter build apk` / `flutter build windows`. Run it
+  from a normal terminal; `-DryRun` builds without publishing, `-Platform android`
+  limits it to one platform.
