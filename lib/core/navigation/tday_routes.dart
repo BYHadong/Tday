@@ -10,6 +10,9 @@ abstract final class TdayRoute {
   static const String onboarding = '/onboarding';
   static const String lock = '/lock';
   static const String pairing = '/pairing';
+
+  /// Full-screen camera for the PC pairing QR (phone only, no shell).
+  static const String pairingScan = '/pairing-scan';
   static const String home = '/home';
   static const String timeline = '/timeline';
   static const String ledger = '/ledger';

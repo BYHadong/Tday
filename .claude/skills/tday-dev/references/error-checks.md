@@ -43,9 +43,11 @@ Run the build for each platform the change touches:
 
 | Change touches | Command |
 | :--- | :--- |
-| Any Dart/UI code (default) | `flutter build web --debug` |
+| Any Dart/UI code (default) | `flutter build windows --debug` and `flutter build apk --debug` |
 | `android/`, Kotlin, permissions, Gradle, native plugins | `flutter build apk --debug` |
 | `windows/` or a desktop plugin | `flutter build windows --debug` |
+
+Do not run `flutter build web`: Tday ships only on Android and desktop. Run the APK build in a normal terminal if Gradle fails in the agent's shell.
 
 Pass: build exits 0 with no errors.
 
@@ -61,7 +63,7 @@ While the app runs (see `screenshot-qa.md`), read the run log / console. Any of 
 Ways to read runtime errors:
 
 - **Claude Code**: if the Dart MCP server is connected, use its `get_runtime_errors` tool on the running app; otherwise read the `flutter run` output you redirected to a log file.
-- **Antigravity / other agents**: read the terminal running `flutter run`; for web, also read the browser console.
+- **Antigravity / other agents**: read the terminal running `flutter run`.
 
 ## Reporting
 

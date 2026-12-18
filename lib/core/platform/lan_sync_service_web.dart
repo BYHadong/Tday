@@ -1,11 +1,15 @@
-import 'dart:async';
-
 import 'lan_sync_service.dart';
 
 LanSyncService createLanSyncServiceImpl() => WebLanSyncService();
 
-/// Web-safe stub for [LanSyncService].
+/// Web build of [LanSyncService]: browsers cannot open a LAN server or reach
+/// the hub over plain HTTP, so every network call fails as unsupported.
 class WebLanSyncService implements LanSyncService {
+  static const LanSyncException _unsupported = LanSyncException(
+    'LAN sync is not supported on Web.',
+    kind: LanFailureKind.unsupported,
+  );
+
   @override
   int get boundPort => 0;
 
@@ -15,24 +19,38 @@ class WebLanSyncService implements LanSyncService {
   @override
   Future<int> startServer({
     int preferredPort = kTdayDefaultLanPort,
-    FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
-    onSyncPayload,
+    required LanRequestHandler handler,
   }) async {
-    throw const LanSyncException('LAN sync server is not supported on Web.');
+    throw _unsupported;
   }
 
   @override
   Future<void> stopServer() async {}
 
   @override
-  Future<Map<String, Object?>> sendSyncPayload({
-    required Uri peerUri,
-    required Map<String, Object?> payload,
-    String? pinnedCertSha256,
+  Future<LanPairGrant> requestPairing({
+    required Uri hubUri,
+    required LanPairRequest request,
   }) async {
-    LanHostGuard.assertAllowedUri(peerUri);
-    throw const LanSyncException('LAN sync client is not supported on Web.');
+    LanHostGuard.assertAllowedUri(hubUri);
+    throw _unsupported;
   }
+
+  @override
+  Future<Map<String, Object?>> sendSyncPayload({
+    required Uri hubUri,
+    required String authToken,
+    required Map<String, Object?> payload,
+  }) async {
+    LanHostGuard.assertAllowedUri(hubUri);
+    throw _unsupported;
+  }
+
+  @override
+  Future<List<String>> listLanAddresses() async => const [];
+
+  @override
+  Future<String> localDeviceName() async => 'Tday Web';
 
   @override
   Future<LanDiagnostics> runDiagnostics({

@@ -78,6 +78,10 @@ class RagChunk {
 }
 
 /// Paired desktop or mobile device for local LAN sync.
+///
+/// [authToken] is the per-device secret issued by the PC hub at pairing time.
+/// The hub uses it to recognise the phone and the phone sends it with every
+/// sync request; it is stored only in the encrypted local vault.
 class PairedDevice {
   const PairedDevice({
     required this.id,
@@ -85,6 +89,7 @@ class PairedDevice {
     required this.platform,
     required this.host,
     required this.port,
+    this.authToken = '',
     this.lastSyncedAtUtc,
     this.isConnected = false,
   });
@@ -94,8 +99,29 @@ class PairedDevice {
   final String platform;
   final String host;
   final int port;
+  final String authToken;
   final DateTime? lastSyncedAtUtc;
   final bool isConnected;
+
+  PairedDevice copyWith({
+    String? name,
+    String? host,
+    int? port,
+    String? authToken,
+    DateTime? lastSyncedAtUtc,
+    bool? isConnected,
+  }) {
+    return PairedDevice(
+      id: id,
+      name: name ?? this.name,
+      platform: platform,
+      host: host ?? this.host,
+      port: port ?? this.port,
+      authToken: authToken ?? this.authToken,
+      lastSyncedAtUtc: lastSyncedAtUtc ?? this.lastSyncedAtUtc,
+      isConnected: isConnected ?? this.isConnected,
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -103,6 +129,7 @@ class PairedDevice {
     'platform': platform,
     'host': host,
     'port': port,
+    'authToken': authToken,
     'lastSyncedAtUtc': lastSyncedAtUtc?.toIso8601String(),
     'isConnected': isConnected,
   };
@@ -113,6 +140,7 @@ class PairedDevice {
     platform: json['platform'] as String,
     host: json['host'] as String,
     port: json['port'] as int,
+    authToken: json['authToken'] as String? ?? '',
     lastSyncedAtUtc: json['lastSyncedAtUtc'] == null
         ? null
         : DateTime.parse(json['lastSyncedAtUtc'] as String),
@@ -224,6 +252,7 @@ class AppSettings {
     this.backupRetainCount = 7,
     this.isLanConnected = false,
     this.isVaultInitialized = false,
+    this.localDeviceId = '',
   });
 
   final bool hasCompletedOnboarding;
@@ -235,6 +264,9 @@ class AppSettings {
   final bool isLanConnected;
   final bool isVaultInitialized;
 
+  /// Stable random ID of this install, used as the LAN pairing identity.
+  final String localDeviceId;
+
   AppSettings copyWith({
     bool? hasCompletedOnboarding,
     String? languageCode,
@@ -245,6 +277,7 @@ class AppSettings {
     int? backupRetainCount,
     bool? isLanConnected,
     bool? isVaultInitialized,
+    String? localDeviceId,
   }) {
     return AppSettings(
       hasCompletedOnboarding:
@@ -256,6 +289,7 @@ class AppSettings {
       backupRetainCount: backupRetainCount ?? this.backupRetainCount,
       isLanConnected: isLanConnected ?? this.isLanConnected,
       isVaultInitialized: isVaultInitialized ?? this.isVaultInitialized,
+      localDeviceId: localDeviceId ?? this.localDeviceId,
     );
   }
 
@@ -268,6 +302,7 @@ class AppSettings {
     'backupRetainCount': backupRetainCount,
     'isLanConnected': isLanConnected,
     'isVaultInitialized': isVaultInitialized,
+    'localDeviceId': localDeviceId,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
@@ -279,5 +314,6 @@ class AppSettings {
     backupRetainCount: json['backupRetainCount'] as int? ?? 7,
     isLanConnected: json['isLanConnected'] as bool? ?? false,
     isVaultInitialized: json['isVaultInitialized'] as bool? ?? false,
+    localDeviceId: json['localDeviceId'] as String? ?? '',
   );
 }

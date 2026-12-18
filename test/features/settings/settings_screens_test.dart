@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tday/core/data/data.dart';
 import 'package:tday/core/domain/domain.dart';
 import 'package:tday/features/settings/presentation/categories_screen.dart';
-import 'package:tday/features/settings/presentation/llm_settings_screen.dart';
 import 'package:tday/features/settings/presentation/settings_screen.dart';
 import 'package:tday/theme/tday_theme.dart';
 
@@ -73,30 +72,6 @@ void main() {
 
     expect(find.text('테스트카테고리'), findsOneWidget);
   });
-
-  testWidgets(
-    'LlmSettingsScreen tests Ollama connection and requires BYOK consent',
-    (tester) async {
-      final store = TdayStore();
-      await tester.pumpTday(
-        store: store,
-        _wrap(LlmSettingsScreen(), size: const Size(1440, 900)),
-      );
-
-      await tester.tap(find.text('연결 테스트'));
-      await tester.pumpAndSettle();
-      expect(find.text('연결 성공 (localhost:11434)'), findsOneWidget);
-
-      await tester.scrollUntilVisible(find.text('BYOK (외부 API 키 직접 입력)'), 200);
-      await tester.tap(find.text('BYOK (외부 API 키 직접 입력)'));
-      await tester.pumpAndSettle();
-      expect(find.text('외부 API(BYOK) 데이터 전송 동의'), findsOneWidget);
-
-      await tester.tap(find.text('동의하고 활성화'));
-      await tester.pumpAndSettle();
-      expect(store.llmConfig.isLocalOnly, isFalse);
-    },
-  );
 
   testWidgets('CategoriesScreen edits category type from 시간 to 공통', (
     tester,

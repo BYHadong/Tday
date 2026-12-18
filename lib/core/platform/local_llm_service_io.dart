@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'hardware_probe_io.dart';
 import 'local_llm_service.dart';
 
 LocalLlmService createLocalLlmServiceImpl() => IoLocalLlmService();
@@ -12,6 +13,67 @@ class IoLocalLlmService implements LocalLlmService {
   LlmModelRecommendation recommendModelForTier(HardwareTier tier) {
     return recommendLlmModelForTier(tier);
   }
+
+  static const Duration _connectTimeout = Duration(seconds: 5);
+
+  @override
+  Future<List<String>> listInstalledModels({Uri? endpoint}) async {
+    final base = endpoint ?? kDefaultOllamaEndpoint;
+    final client = HttpClient()..connectionTimeout = _connectTimeout;
+    try {
+      final request = await client.getUrl(base.replace(path: '/api/tags'));
+      final response = await request.close();
+      final body = await utf8.decoder.bind(response).join();
+      if (response.statusCode != HttpStatus.ok) {
+        throw LocalLlmException('Ollama returned HTTP ${response.statusCode}');
+      }
+      final decoded = jsonDecode(body);
+      final models = decoded is Map<String, Object?> ? decoded['models'] : null;
+      if (models is! List) return const [];
+      return [
+        for (final m in models.whereType<Map<String, Object?>>())
+          if (m['name'] case final String name) name,
+      ];
+    } on SocketException {
+      throw const LocalLlmException('Ollama is not running');
+    } on FormatException {
+      throw const LocalLlmException('Unexpected Ollama reply');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  @override
+  Stream<LlmPullProgress> pullModel(String tag, {Uri? endpoint}) async* {
+    final base = endpoint ?? kDefaultOllamaEndpoint;
+    final client = HttpClient()..connectionTimeout = _connectTimeout;
+    try {
+      final request = await client.postUrl(base.replace(path: '/api/pull'));
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'model': tag, 'stream': true}));
+      final response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        throw LocalLlmException('Ollama returned HTTP ${response.statusCode}');
+      }
+      final lines = response
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+      await for (final line in lines) {
+        if (line.trim().isEmpty) continue;
+        final decoded = jsonDecode(line);
+        if (decoded is Map<String, Object?>) {
+          yield LlmPullProgress.fromJson(decoded);
+        }
+      }
+    } on SocketException {
+      throw const LocalLlmException('Ollama is not running');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  @override
+  Future<HardwareProfile?> detectHardware() => probeHardware();
 
   @override
   Future<LlmExtractionResult> extractNotificationJson({

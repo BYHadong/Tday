@@ -21,54 +21,36 @@ For every screen the task adds or visibly changes, capture:
 
 | Viewport | Light | Dark |
 | :--- | :---: | :---: |
-| mobile (390x844) | required | required |
-| desktop (1440x900) | required | required |
-| tablet (834x1194) | when the screen has a tablet layout | optional |
+| mobile (Android phone, debug build) | required | required |
+| desktop (Windows app, debug build, window about 1440x900) | required | required |
+| tablet (Android tablet or emulator) | when the screen has a tablet layout | optional |
 
 Also capture the non-happy states you built (empty, error, loading) at least once (mobile, light), e.g. `...__scr005-ledger-empty__mobile__light__v1.png`.
 
 If the change has no visible UI (pure logic), capture the screen that surfaces the result. If nothing on screen reflects it yet, skip screenshots and say so in the report.
 
+Screenshots come only from the real debug apps on Android and Windows. Do not use a web build or a browser for builds or screenshots: Tday does not ship on the web, and a web render does not show what the user gets.
+
 ## 3. Run the app
 
-Default target is **web**, because it renders every breakpoint and theme quickly on this Windows machine:
+- **Windows (desktop)**: `flutter run -d windows` (debug). Size the window to about 1440x900.
+- **Android (mobile)**: connect a phone or start an emulator (`flutter devices`, `flutter emulators --launch <id>`), then `flutter run -d <deviceId>` (debug).
+- Gradle may fail inside an agent's own shell; run Android builds and `flutter run` in a normal terminal (in Claude Code, the user's Terminal panel).
 
-```powershell
-flutter run -d web-server --web-port 8787 --web-hostname 127.0.0.1
-```
+Keep the `flutter run` output in a log or terminal you can read for runtime errors. Wait until the app is on screen, then capture.
 
-Run it in the background (or a separate terminal) and send its output to a log file you can read for runtime errors. Wait until the log says the app is being served, then capture.
+Switch between light and dark with the app's own theme setting (Settings) or the OS dark mode.
 
-Use a native target instead when the feature does not exist on web (Android notification listener, geofencing, SQLCipher, mDNS, file pickers, desktop window behaviour):
+## 4. Capture
 
-- **Android emulator/device**: `flutter run -d <deviceId>`, then
-  `flutter screenshot -d <deviceId> -o docs/screenshots/<name>.png`
-  (or `adb -s <deviceId> exec-out screencap -p > docs/screenshots/<name>.png`). List devices with `flutter devices` / `flutter emulators`.
-- **Windows desktop**: `flutter run -d windows`, resize the window to the target viewport, and capture the app window with your agent's screen-capture tool.
+- **Android**: `flutter screenshot -d <deviceId> -o docs/screenshots/<name>.png`
+  (or `adb -s <deviceId> exec-out screencap -p > docs/screenshots/<name>.png`).
+- **Windows**: capture the Tday app window with your agent's screen-capture tool (Claude Code: computer use, then save the image to the file path above).
+- Screens reachable only through taps (dialogs, bottom sheets, a selected tab) are opened by tapping in the running app before capturing.
 
-## 4. Capture (web)
+If no Android device or emulator is available, say so in the report and capture what you can on Windows; never substitute a web render.
 
-### Option A - helper script (works for every agent)
-
-`tool/capture_web.ps1` drives headless Chrome/Edge with the exact artboard size and the requested color scheme:
-
-```powershell
-./tool/capture_web.ps1 -Out docs/screenshots/<name>.png -Viewport mobile  -Theme light
-./tool/capture_web.ps1 -Out docs/screenshots/<name>.png -Viewport desktop -Theme dark
-./tool/capture_web.ps1 -Out docs/screenshots/<name>.png -Viewport mobile  -Url "http://127.0.0.1:8787/#/ledger"
-```
-
-- `-Url` selects the screen (route). `-WaitSeconds` (default 6) adds settle time.
-- Theme switching works through `prefers-color-scheme`, so the app must use `ThemeMode.system` (current default) or follow the platform brightness.
-- The script waits for Flutter to mount; the first load of a debug build is slow, so the first capture can take up to a minute.
-- It captures the first frame state at that URL. Screens reachable only through taps (dialogs, bottom sheets, a selected tab) need Option B or a route/query parameter that opens them.
-
-### Option B - the agent's own browser
-
-- **Claude Code**: built-in browser pane (`navigate` to the URL, `resize_window` to the viewport, `computer` screenshot) or Claude in Chrome. Save the image to the file path above.
-- **Antigravity**: the browser subagent - open the URL, set the window/viewport size, interact, and save the screenshot to the file path above.
-
-Whatever the method, the saved PNG must be the real rendered app at the named viewport.
+Whatever the method, the saved PNG must be the real running app at the named viewport.
 
 ## 5. Review checklist
 
@@ -99,4 +81,4 @@ Delete only screenshot files this task created. Never delete other tasks' screen
 
 ## 7. Clean up
 
-Stop the `flutter run` / web-server process and any emulator or browser you started. Leave the user's own running processes alone.
+Stop the `flutter run` processes and any emulator you started. Leave the user's own running processes alone.

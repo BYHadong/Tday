@@ -1,6 +1,6 @@
 ---
 name: tday-dev
-description: Mandatory development workflow for the Tday Flutter app (Android + Windows/macOS/Linux desktop + web, privacy-first local-AI lifelog). Use it for EVERY task that writes or changes code in this repository - new features, screens, bug fixes, refactors, UI tweaks. It enforces the clean-code rules, the error checks (format, analyze, test, runtime), and the two-round visual QA loop that runs the app, saves screenshots to docs/screenshots/, reviews them, fixes what looks wrong, and keeps only the final screenshots.
+description: Mandatory development workflow for the Tday Flutter app (Android + Windows/macOS/Linux desktop, privacy-first local-AI lifelog). Use it for EVERY task that writes or changes code in this repository - new features, screens, bug fixes, refactors, UI tweaks. It enforces the clean-code rules, the error checks (format, analyze, test, runtime), and the two-round visual QA loop that runs the app, saves screenshots to docs/screenshots/, reviews them, fixes what looks wrong, and keeps only the final screenshots.
 ---
 
 # Tday development workflow
@@ -65,7 +65,7 @@ Invariant at the end: for each `screen x viewport x theme` there is exactly one 
 
 ## Phase 5 - Finish
 
-1. Stop every process you started (`flutter run`, web server, emulator you launched, headless browser).
+1. Stop every process you started (`flutter run`, emulator you launched).
 2. Confirm the error gate is green on the final code.
 3. Do not commit or push unless the user asked. When committing, commit only your own files (code, tests, and the final screenshots in `docs/screenshots/`), on `dev`.
 4. Final report to the user (in the language the user wrote in):

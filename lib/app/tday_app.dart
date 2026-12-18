@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
 import '../core/platform/platform.dart';
+import '../features/pairing/data/lan_hub_controller.dart';
+import '../features/pairing/data/lan_providers.dart';
 import '../theme/tday_theme.dart';
 import 'app_lock.dart';
 import 'tday_router.dart';
@@ -25,6 +27,11 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // A PC is the LAN hub while Tday runs, so a paired phone can sync any
+    // time, not only while the pairing screen is open.
+    if (ref.read(lanRoleProvider) == LanRole.hub) {
+      Future.microtask(() => ref.read(lanHubProvider.notifier).start());
+    }
   }
 
   @override

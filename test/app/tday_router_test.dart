@@ -18,6 +18,11 @@ import 'package:tday/features/settings/presentation/settings_screen.dart';
 import '../helpers/tday_test_app.dart';
 
 void main() {
+  test('the pairing QR scanner is a full-screen route outside the shell', () {
+    final topLevel = tdayRoutes.whereType<GoRoute>().map((r) => r.path);
+    expect(topLevel, contains(TdayRoute.pairingScan));
+  });
+
   group('tdayInitialLocation', () {
     test('opens onboarding on a first launch without a deep link', () {
       expect(

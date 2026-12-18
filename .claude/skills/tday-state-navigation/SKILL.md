@@ -99,8 +99,8 @@ never `lib/app/`.
    `appLockProvider` through `refreshListenable`); onboarding-first-launch is
    `tdayInitialLocation`. Screens never decide where the app starts.
 8. **Deep links / QA**: `#/ledger?state=empty` opens a screen in a forced
-   state (web and `TdayApp` tests via `initialDeepLinkProvider`). Keep this
-   working when touching routing; `tool/capture_web.ps1` depends on it.
+   state (`TdayApp` tests via `initialDeepLinkProvider`). Keep this
+   working when touching routing.
 
 ## 4. Things that are wrong in this repo
 

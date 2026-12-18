@@ -2,20 +2,23 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'lan_address_picker.dart';
 import 'lan_sync_service.dart';
 
 LanSyncService createLanSyncServiceImpl() => IoLanSyncService();
 
-/// `dart:io`-backed [LanSyncService] for Android and Desktop.
+/// `dart:io`-backed [LanSyncService] for Android and desktop.
 class IoLanSyncService implements LanSyncService {
+  static const Duration _connectTimeout = Duration(seconds: 5);
+  static const Duration _requestTimeout = Duration(seconds: 30);
+
   HttpServer? _server;
-  int _boundPort = 0;
-  FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
-  _onSyncPayload;
+  LanRequestHandler? _handler;
 
   @override
-  int get boundPort => _boundPort;
+  int get boundPort => _server?.port ?? 0;
 
   @override
   bool get isRunning => _server != null;
@@ -23,89 +26,198 @@ class IoLanSyncService implements LanSyncService {
   @override
   Future<int> startServer({
     int preferredPort = kTdayDefaultLanPort,
-    FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
-    onSyncPayload,
+    required LanRequestHandler handler,
   }) async {
-    _onSyncPayload = onSyncPayload;
-    if (_server != null) return _boundPort;
+    _handler = handler;
+    final running = _server;
+    if (running != null) return running.port;
+    HttpServer server;
     try {
-      _server = await HttpServer.bind(InternetAddress.anyIPv4, preferredPort);
+      server = await HttpServer.bind(InternetAddress.anyIPv4, preferredPort);
     } on SocketException {
-      // Fallback to OS-assigned port if preferred port is occupied.
-      _server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+      // Preferred port is taken: use an OS-assigned one; the QR carries it.
+      server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
     }
-    _boundPort = _server!.port;
-    _server!.listen(_handleRequest);
-    developer.log('LAN sync server started on $_boundPort', name: 'tday.lan');
-    return _boundPort;
+    _server = server;
+    server.listen((request) => unawaited(_handleRequest(request)));
+    developer.log('LAN hub listening on ${server.port}', name: 'tday.lan');
+    return server.port;
   }
 
   Future<void> _handleRequest(HttpRequest request) async {
+    final response = request.response;
     try {
-      if (request.method == 'GET' && request.uri.path == '/health') {
-        request.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.json
-          ..write(jsonEncode({'status': 'ok', 'port': _boundPort}));
-        await request.response.close();
-        return;
-      }
-      if (request.method == 'POST' && request.uri.path == '/sync') {
-        final body = await utf8.decoder.bind(request).join();
-        final decoded = jsonDecode(body);
-        final map = decoded is Map<String, Object?>
-            ? decoded
-            : <String, Object?>{};
-        final count = map.length;
-        final reply = _onSyncPayload != null
-            ? await _onSyncPayload!(map)
-            : const <String, Object?>{};
-        request.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.json
-          ..write(jsonEncode({'accepted': true, 'fields': count, ...reply}));
-        await request.response.close();
-        return;
-      }
-      request.response.statusCode = HttpStatus.notFound;
-      await request.response.close();
-    } catch (e) {
-      developer.log('LAN server request error: $e', name: 'tday.lan');
-      request.response.statusCode = HttpStatus.internalServerError;
-      await request.response.close();
+      final (status, body) = await _route(request);
+      response
+        ..statusCode = status
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode(body));
+    } on Object catch (e) {
+      // Log only the error type: request bodies hold personal data.
+      developer.log('LAN request failed: ${e.runtimeType}', name: 'tday.lan');
+      response.statusCode = HttpStatus.badRequest;
     }
+    await response.close();
+  }
+
+  static const Map<String, Object?> _empty = {};
+
+  Future<(int, Map<String, Object?>)> _route(HttpRequest request) async {
+    final path = request.uri.path;
+    final handler = _handler;
+    if (request.method == 'GET' && path == LanProtocol.healthPath) {
+      return (HttpStatus.ok, {'status': 'ok', 'port': boundPort});
+    }
+    if (request.method != 'POST' || handler == null) {
+      return (HttpStatus.notFound, _empty);
+    }
+    final remoteHost = request.connectionInfo?.remoteAddress.address ?? '';
+    if (path == LanProtocol.pairPath) {
+      final pair = LanPairRequest.tryParse(await _readJson(request));
+      if (pair == null) return (HttpStatus.badRequest, _empty);
+      final grant = await handler.onPair(pair, remoteHost);
+      if (grant == null) return (HttpStatus.forbidden, _empty);
+      return (HttpStatus.ok, grant.toJson());
+    }
+    if (path == LanProtocol.syncPath) {
+      final token = _bearerToken(request);
+      if (token == null) return (HttpStatus.unauthorized, _empty);
+      final reply = await handler.onSync(
+        authToken: token,
+        payload: await _readJson(request),
+        remoteHost: remoteHost,
+      );
+      if (reply == null) return (HttpStatus.unauthorized, _empty);
+      return (HttpStatus.ok, reply);
+    }
+    return (HttpStatus.notFound, _empty);
+  }
+
+  static String? _bearerToken(HttpRequest request) {
+    final raw = request.headers.value(LanProtocol.authorizationHeader);
+    if (raw == null || !raw.startsWith(LanProtocol.bearerPrefix)) return null;
+    final token = raw.substring(LanProtocol.bearerPrefix.length).trim();
+    return token.isEmpty ? null : token;
+  }
+
+  static Future<Map<String, Object?>> _readJson(HttpRequest request) async {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in request) {
+      bytes.add(chunk);
+      if (bytes.length > LanProtocol.maxBodyBytes) {
+        throw const LanSyncException('Request body too large');
+      }
+    }
+    final decoded = jsonDecode(utf8.decode(bytes.takeBytes()));
+    if (decoded is Map<String, Object?>) return decoded;
+    throw const FormatException('Request body is not a JSON object');
   }
 
   @override
   Future<void> stopServer() async {
     await _server?.close(force: true);
     _server = null;
-    _boundPort = 0;
+  }
+
+  @override
+  Future<LanPairGrant> requestPairing({
+    required Uri hubUri,
+    required LanPairRequest request,
+  }) async {
+    final reply = await _postJson(
+      hubUri.replace(path: LanProtocol.pairPath),
+      request.toJson(),
+    );
+    return LanPairGrant.fromJson(reply);
   }
 
   @override
   Future<Map<String, Object?>> sendSyncPayload({
-    required Uri peerUri,
+    required Uri hubUri,
+    required String authToken,
     required Map<String, Object?> payload,
-    String? pinnedCertSha256,
+  }) {
+    return _postJson(
+      hubUri.replace(path: LanProtocol.syncPath),
+      payload,
+      authToken: authToken,
+    );
+  }
+
+  Future<Map<String, Object?>> _postJson(
+    Uri uri,
+    Map<String, Object?> body, {
+    String? authToken,
   }) async {
-    LanHostGuard.assertAllowedUri(peerUri);
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    LanHostGuard.assertAllowedUri(uri);
+    final client = HttpClient()..connectionTimeout = _connectTimeout;
     try {
-      final request = await client.postUrl(peerUri);
+      final request = await client.postUrl(uri).timeout(_requestTimeout);
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode(payload));
-      final response = await request.close();
-      final body = await utf8.decoder.bind(response).join();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw LanSyncException('Peer returned HTTP ${response.statusCode}');
+      if (authToken != null) {
+        request.headers.set(
+          LanProtocol.authorizationHeader,
+          '${LanProtocol.bearerPrefix}$authToken',
+        );
       }
-      final decoded = jsonDecode(body);
+      request.add(utf8.encode(jsonEncode(body)));
+      final response = await request.close().timeout(_requestTimeout);
+      final text = await utf8.decoder.bind(response).join();
+      _throwForStatus(response.statusCode);
+      final decoded = jsonDecode(text);
       if (decoded is Map<String, Object?>) return decoded;
-      return const {'accepted': true};
+      throw const LanSyncException('Reply is not a JSON object');
+    } on SocketException catch (e) {
+      throw LanSyncException(
+        e.osError?.message ?? e.message,
+        kind: LanFailureKind.unreachable,
+      );
+    } on TimeoutException {
+      throw const LanSyncException(
+        'Timed out',
+        kind: LanFailureKind.unreachable,
+      );
+    } on HttpException catch (e) {
+      throw LanSyncException(e.message, kind: LanFailureKind.unreachable);
+    } on FormatException {
+      throw const LanSyncException('Reply is not valid JSON');
     } finally {
       client.close(force: true);
     }
+  }
+
+  static void _throwForStatus(int status) {
+    if (status >= 200 && status < 300) return;
+    throw LanSyncException(
+      'Hub returned HTTP $status',
+      kind: switch (status) {
+        HttpStatus.forbidden => LanFailureKind.pairingRejected,
+        HttpStatus.unauthorized => LanFailureKind.unauthorized,
+        _ => LanFailureKind.badResponse,
+      },
+    );
+  }
+
+  @override
+  Future<List<String>> listLanAddresses() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      );
+      return LanAddressPicker.rank([
+        for (final nic in interfaces)
+          for (final address in nic.addresses)
+            LanAddressCandidate(nic.name, address.address),
+      ]);
+    } on SocketException {
+      return const [];
+    }
+  }
+
+  @override
+  Future<String> localDeviceName() async {
+    final name = Platform.localHostname.trim();
+    return name.isEmpty ? 'Tday PC' : name;
   }
 
   @override
@@ -125,10 +237,7 @@ class IoLanSyncService implements LanSyncService {
     try {
       final interfaces = await NetworkInterface.list();
       vpnActive = interfaces.any(
-        (nic) =>
-            nic.name.toLowerCase().contains('tun') ||
-            nic.name.toLowerCase().contains('wg') ||
-            nic.name.toLowerCase().contains('tailscale'),
+        (nic) => LanAddressPicker.isVpnInterface(nic.name),
       );
     } on SocketException {
       vpnActive = false;

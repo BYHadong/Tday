@@ -9,6 +9,22 @@ class WebLocalLlmService implements LocalLlmService {
     return recommendLlmModelForTier(tier);
   }
 
+  static const LocalLlmException _unsupported = LocalLlmException(
+    'Local LLM client is not supported on Web.',
+  );
+
+  @override
+  Future<List<String>> listInstalledModels({Uri? endpoint}) async {
+    throw _unsupported;
+  }
+
+  @override
+  Stream<LlmPullProgress> pullModel(String tag, {Uri? endpoint}) =>
+      Stream.error(_unsupported);
+
+  @override
+  Future<HardwareProfile?> detectHardware() async => null;
+
   @override
   Future<LlmExtractionResult> extractNotificationJson({
     required String notificationText,

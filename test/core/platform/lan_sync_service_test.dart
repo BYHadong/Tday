@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tday/core/platform/lan_address_picker.dart';
 import 'package:tday/core/platform/platform.dart';
 
 void main() {
@@ -24,24 +25,65 @@ void main() {
   });
 
   group('LanPairingPayload', () {
+    const payload = LanPairingPayload(
+      host: '192.168.0.15',
+      port: kTdayDefaultLanPort,
+      pairingCode: '482913',
+      hubId: 'dev_pc01',
+      hubName: 'DESKTOP-HOME',
+    );
+
     test('encodes and decodes QR pairing payload', () {
-      const payload = LanPairingPayload(
-        host: '192.168.0.15',
-        port: kTdayDefaultLanPort,
-        certSha256: 'abc123def456',
-        deviceId: 'pc-home-01',
-      );
       final qr = payload.encodeQr();
+      expect(LanPairingPayload.looksLikePairingUri(qr), isTrue);
       final decoded = LanPairingPayload.decodeQr(qr);
       expect(decoded.host, '192.168.0.15');
       expect(decoded.port, kTdayDefaultLanPort);
-      expect(decoded.certSha256, 'abc123def456');
-      expect(decoded.deviceId, 'pc-home-01');
+      expect(decoded.pairingCode, '482913');
+      expect(decoded.hubId, 'dev_pc01');
+      expect(decoded.hubName, 'DESKTOP-HOME');
+      expect(decoded.hubUri.toString(), 'http://192.168.0.15:42817');
+    });
+
+    test('rejects non-Tday, corrupted and public-host QR codes', () {
+      expect(
+        () => LanPairingPayload.decodeQr('https://example.com'),
+        throwsFormatException,
+      );
+      expect(
+        () => LanPairingPayload.decodeQr('tday://pair?v=2&data=%%%'),
+        throwsFormatException,
+      );
+      final public = const LanPairingPayload(
+        host: '8.8.8.8',
+        port: 42817,
+        pairingCode: '123456',
+        hubId: 'x',
+        hubName: 'x',
+      ).encodeQr();
+      expect(
+        () => LanPairingPayload.decodeQr(public),
+        throwsA(isA<LanSyncException>()),
+      );
     });
 
     test('default LAN port avoids 53317 and 49152..65535', () {
       expect(kTdayDefaultLanPort, isNot(53317));
       expect(kTdayDefaultLanPort < 49152, isTrue);
+    });
+  });
+
+  group('LanAddressPicker', () {
+    test('drops virtual adapters and ranks home-router ranges first', () {
+      final ranked = LanAddressPicker.rank(const [
+        LanAddressCandidate('vEthernet (WSL)', '172.20.80.1'),
+        LanAddressCandidate('Ethernet', '10.0.0.7'),
+        LanAddressCandidate('Wi-Fi', '192.168.0.12'),
+        LanAddressCandidate('Tailscale', '100.64.0.3'),
+        LanAddressCandidate('Loopback', '127.0.0.1'),
+        LanAddressCandidate('Wi-Fi', '192.168.0.12'),
+      ]);
+      expect(ranked, ['192.168.0.12', '10.0.0.7']);
     });
   });
 
@@ -82,41 +124,124 @@ void main() {
   });
 
   group('IoLanSyncService', () {
-    test(
-      'starts local server on loopback and exchanges sync payload',
-      () async {
-        final service = createLanSyncService();
-        final port = await service.startServer(preferredPort: 0);
-        addTearDown(service.stopServer);
+    late LanSyncService service;
+    late _FakeHandler handler;
+    late Uri hub;
 
-        expect(service.isRunning, isTrue);
-        expect(port, greaterThan(0));
+    setUp(() async {
+      service = createLanSyncService();
+      handler = _FakeHandler();
+      final port = await service.startServer(
+        preferredPort: 0,
+        handler: handler,
+      );
+      hub = Uri.parse('http://127.0.0.1:$port');
+    });
 
-        final response = await service.sendSyncPayload(
-          peerUri: Uri.parse('http://127.0.0.1:$port/sync'),
-          payload: {'cursor': '2026-12-12T00:00:00Z'},
-        );
-        expect(response['accepted'], isTrue);
-      },
-    );
+    tearDown(() => service.stopServer());
 
-    test(
-      'IoLanSyncService includes onSyncPayload reply in POST /sync',
-      () async {
-        final service = createLanSyncService();
-        final port = await service.startServer(
-          preferredPort: 0,
-          onSyncPayload: (payload) => {'merged': payload.length},
-        );
-        addTearDown(service.stopServer);
+    test('pairs with the right code and returns the grant', () async {
+      final grant = await service.requestPairing(
+        hubUri: hub,
+        request: const LanPairRequest(
+          pairingCode: '111111',
+          deviceId: 'phone1',
+          deviceName: 'Galaxy',
+          platform: 'android',
+        ),
+      );
+      expect(grant.authToken, 'token-1');
+      expect(handler.pairedFrom, '127.0.0.1');
+    });
 
-        final reply = await service.sendSyncPayload(
-          peerUri: Uri.parse('http://127.0.0.1:$port/sync'),
-          payload: {'a': 1, 'b': 2},
-        );
-        expect(reply['accepted'], isTrue);
-        expect(reply['merged'], 2);
-      },
-    );
+    test('a wrong pairing code fails as pairingRejected', () async {
+      await expectLater(
+        service.requestPairing(
+          hubUri: hub,
+          request: const LanPairRequest(
+            pairingCode: '000000',
+            deviceId: 'phone1',
+            deviceName: 'Galaxy',
+            platform: 'android',
+          ),
+        ),
+        throwsA(
+          isA<LanSyncException>().having(
+            (e) => e.kind,
+            'kind',
+            LanFailureKind.pairingRejected,
+          ),
+        ),
+      );
+    });
+
+    test('sync with the token returns the hub reply', () async {
+      final reply = await service.sendSyncPayload(
+        hubUri: hub,
+        authToken: 'token-1',
+        payload: {'a': 1, 'b': 2},
+      );
+      expect(reply['received'], 2);
+    });
+
+    test('sync with an unknown token fails as unauthorized', () async {
+      await expectLater(
+        service.sendSyncPayload(
+          hubUri: hub,
+          authToken: 'stolen',
+          payload: const {},
+        ),
+        throwsA(
+          isA<LanSyncException>().having(
+            (e) => e.kind,
+            'kind',
+            LanFailureKind.unauthorized,
+          ),
+        ),
+      );
+    });
+
+    test('an offline hub fails as unreachable', () async {
+      await service.stopServer();
+      await expectLater(
+        service.sendSyncPayload(
+          hubUri: hub,
+          authToken: 'token-1',
+          payload: const {},
+        ),
+        throwsA(
+          isA<LanSyncException>().having(
+            (e) => e.kind,
+            'kind',
+            LanFailureKind.unreachable,
+          ),
+        ),
+      );
+    });
   });
+}
+
+class _FakeHandler implements LanRequestHandler {
+  String? pairedFrom;
+
+  @override
+  LanPairGrant? onPair(LanPairRequest request, String remoteHost) {
+    if (request.pairingCode != '111111') return null;
+    pairedFrom = remoteHost;
+    return const LanPairGrant(
+      hubId: 'hub',
+      hubName: 'PC',
+      authToken: 'token-1',
+    );
+  }
+
+  @override
+  Map<String, Object?>? onSync({
+    required String authToken,
+    required Map<String, Object?> payload,
+    required String remoteHost,
+  }) {
+    if (authToken != 'token-1') return null;
+    return {'received': payload.length};
+  }
 }

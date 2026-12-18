@@ -1,7 +1,10 @@
 import 'lan_sync_service.dart';
+import 'llm_runtime_models.dart';
 import 'local_llm_service_web.dart'
     if (dart.library.io) 'local_llm_service_io.dart'
     as impl;
+
+export 'llm_runtime_models.dart';
 
 /// Default local Ollama endpoint.
 final Uri kDefaultOllamaEndpoint = Uri.parse('http://127.0.0.1:11434');
@@ -186,6 +189,18 @@ class ByokConsentGuard {
 /// Local LLM & optional BYOK client interface.
 abstract interface class LocalLlmService {
   LlmModelRecommendation recommendModelForTier(HardwareTier tier);
+
+  /// Names of the models installed in the local Ollama runtime.
+  ///
+  /// Throws [LocalLlmException] when Ollama is not running or unreachable.
+  Future<List<String>> listInstalledModels({Uri? endpoint});
+
+  /// Downloads [tag] through the local Ollama runtime, reporting progress.
+  /// Ollama itself fetches the weights from its model registry.
+  Stream<LlmPullProgress> pullModel(String tag, {Uri? endpoint});
+
+  /// GPU/VRAM/RAM of this machine, or `null` where it cannot be detected.
+  Future<HardwareProfile?> detectHardware();
 
   Future<LlmExtractionResult> extractNotificationJson({
     required String notificationText,

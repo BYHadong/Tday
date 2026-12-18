@@ -13,6 +13,7 @@ import '../features/insights/presentation/stats_screen.dart';
 import '../features/ledger/presentation/ledger_screen.dart';
 import '../features/onboarding/presentation/onboarding_screen.dart';
 import '../features/pairing/presentation/pairing_screen.dart';
+import '../features/pairing/presentation/qr_scan_screen.dart';
 import '../features/search/presentation/ai_search_screen.dart';
 import '../features/settings/presentation/categories_screen.dart';
 import '../features/settings/presentation/llm_settings_screen.dart';
@@ -124,6 +125,10 @@ final List<RouteBase> tdayRoutes = [
   GoRoute(
     path: TdayRoute.lock,
     builder: (context, state) => const TdayLockRoute(),
+  ),
+  GoRoute(
+    path: TdayRoute.pairingScan,
+    builder: (context, state) => const QrScanScreen(),
   ),
   ShellRoute(
     builder: (context, state, child) =>

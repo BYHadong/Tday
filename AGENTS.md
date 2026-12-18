@@ -14,7 +14,7 @@ Antigravity, others):
 1. Plan from the spec and the existing code.
 2. Development round 1 following `references/clean-code.md`.
 3. Error gate (`references/error-checks.md`): format, `flutter analyze` with 0 issues, `flutter test`, build, runtime errors.
-4. Run the app and save round-1 screenshots to `docs/screenshots/` (`references/screenshot-qa.md`, helper `tool/capture_web.ps1`).
+4. Run the Windows and Android debug apps and save round-1 screenshots to `docs/screenshots/` (`references/screenshot-qa.md`). No web builds or web screenshots.
 5. Review every screenshot; if anything looks wrong, development round 2, re-capture only changed screens as `v2`, delete their `v1`, keep unchanged `v1`.
 6. Report results honestly, including anything not run or not fixed.
 

@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'lan_protocol.dart';
 import 'lan_sync_service_web.dart'
     if (dart.library.io) 'lan_sync_service_io.dart'
     as impl;
+
+export 'lan_protocol.dart';
 
 /// Dedicated Tday LAN sync port avoiding LocalSend (53317) and Windows
 /// dynamic/ephemeral port range (49152..65535).
@@ -83,65 +86,106 @@ class SyncConflictResolver {
   }
 }
 
-/// QR certificate-pinning payload exchanged during initial mobile-PC pairing.
+/// Pairing payload shown as a QR code on the PC hub and scanned by the phone.
+///
+/// It carries where the hub listens and a one-time [pairingCode]; the hub
+/// answers a correct code with a per-device token (see `LanPairGrant`).
 class LanPairingPayload {
   const LanPairingPayload({
     required this.host,
     required this.port,
-    required this.certSha256,
-    required this.deviceId,
+    required this.pairingCode,
+    required this.hubId,
+    required this.hubName,
   });
 
   final String host;
   final int port;
-  final String certSha256;
-  final String deviceId;
+  final String pairingCode;
+  final String hubId;
+  final String hubName;
+
+  static const String _scheme = 'tday';
+  static const String _host = 'pair';
+  static const String _version = '2';
+
+  /// Base URI of the hub's LAN HTTP server.
+  Uri get hubUri => Uri(scheme: 'http', host: host, port: port);
 
   /// Encodes this payload as a compact `tday://pair?...` URI for QR codes.
   String encodeQr() {
     final encoded = base64Url.encode(
       utf8.encode(
-        jsonEncode({'h': host, 'p': port, 'c': certSha256, 'd': deviceId}),
+        jsonEncode({
+          'h': host,
+          'p': port,
+          'c': pairingCode,
+          'd': hubId,
+          'n': hubName,
+        }),
       ),
     );
-    return 'tday://pair?v=1&data=$encoded';
+    return '$_scheme://$_host?v=$_version&data=$encoded';
   }
 
+  /// Whether [text] looks like a Tday pairing URI (before full validation).
+  static bool looksLikePairingUri(String text) =>
+      text.trim().startsWith('$_scheme://$_host');
+
   /// Decodes a `tday://pair?...` QR string, validating host and port.
+  ///
+  /// Throws [FormatException] for a malformed QR and [LanSyncException] for a
+  /// host outside the local network.
   static LanPairingPayload decodeQr(String qrString) {
     final uri = Uri.tryParse(qrString.trim());
-    if (uri == null || uri.scheme != 'tday' || uri.host != 'pair') {
+    if (uri == null || uri.scheme != _scheme || uri.host != _host) {
       throw const FormatException('Invalid Tday pairing QR URI');
+    }
+    if (uri.queryParameters['v'] != _version) {
+      throw const FormatException('Unsupported pairing QR version');
     }
     final data = uri.queryParameters['data'];
     if (data == null || data.isEmpty) {
       throw const FormatException('Missing pairing payload data');
     }
-    final decoded = jsonDecode(utf8.decode(base64Url.decode(data)));
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(base64Url.decode(data)));
+    } on Object {
+      throw const FormatException('Invalid pairing payload encoding');
+    }
     if (decoded is! Map<String, Object?>) {
       throw const FormatException('Invalid pairing payload JSON');
     }
     final host = decoded['h'];
     final port = decoded['p'];
-    final cert = decoded['c'];
-    final deviceId = decoded['d'];
+    final code = decoded['c'];
+    final hubId = decoded['d'];
+    final hubName = decoded['n'];
     if (host is! String ||
         port is! int ||
-        cert is! String ||
-        deviceId is! String ||
+        code is! String ||
+        hubId is! String ||
+        hubName is! String ||
         host.isEmpty ||
-        cert.isEmpty ||
-        deviceId.isEmpty) {
+        code.isEmpty ||
+        hubId.isEmpty ||
+        port <= 0 ||
+        port > 65535) {
       throw const FormatException('Incomplete pairing payload fields');
     }
     if (!LanHostGuard.isAllowedLanHost(host)) {
-      throw LanSyncException('Blocked non-LAN host in pairing QR: $host');
+      throw LanSyncException(
+        'Blocked non-LAN host in pairing QR: $host',
+        kind: LanFailureKind.unreachable,
+      );
     }
     return LanPairingPayload(
       host: host,
       port: port,
-      certSha256: cert,
-      deviceId: deviceId,
+      pairingCode: code,
+      hubId: hubId,
+      hubName: hubName,
     );
   }
 }
@@ -203,32 +247,37 @@ class LanDiagnostics {
   final String summary;
 }
 
-class LanSyncException implements Exception {
-  const LanSyncException(this.message);
-  final String message;
-
-  @override
-  String toString() => 'LanSyncException: $message';
-}
-
-/// Local LAN HTTP/HTTPS sync server & client abstraction.
+/// Local LAN HTTP sync server (PC hub) and client (phone).
 abstract interface class LanSyncService {
   int get boundPort;
   bool get isRunning;
 
+  /// Starts the hub server, falling back to an OS-assigned port when
+  /// [preferredPort] is taken. Returns the bound port.
   Future<int> startServer({
     int preferredPort = kTdayDefaultLanPort,
-    FutureOr<Map<String, Object?>> Function(Map<String, Object?> payload)?
-    onSyncPayload,
+    required LanRequestHandler handler,
   });
   Future<void> stopServer();
 
-  /// Sends an incremental sync payload to a paired LAN peer.
-  Future<Map<String, Object?>> sendSyncPayload({
-    required Uri peerUri,
-    required Map<String, Object?> payload,
-    String? pinnedCertSha256,
+  /// Sends the one-time pairing code to the hub and returns its grant.
+  Future<LanPairGrant> requestPairing({
+    required Uri hubUri,
+    required LanPairRequest request,
   });
+
+  /// Sends an incremental sync payload to a paired hub and returns its reply.
+  Future<Map<String, Object?>> sendSyncPayload({
+    required Uri hubUri,
+    required String authToken,
+    required Map<String, Object?> payload,
+  });
+
+  /// Private IPv4 addresses of this machine, best LAN candidate first.
+  Future<List<String>> listLanAddresses();
+
+  /// Human-readable name of this machine (host name), for the peer's list.
+  Future<String> localDeviceName();
 
   /// Checks local port availability and common LAN blockers (AP isolation/VPN/firewall).
   Future<LanDiagnostics> runDiagnostics({

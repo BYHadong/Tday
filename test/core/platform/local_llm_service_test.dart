@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tday/core/platform/hardware_probe_io.dart';
 import 'package:tday/core/platform/platform.dart';
 
 void main() {
@@ -101,6 +102,32 @@ void main() {
         expect(result.amountMinor, 4800);
         expect(result.needsUserReview, isTrue);
       },
+    );
+  });
+
+  group('parseNvidiaSmi', () {
+    test('reads GPU name and VRAM in MB', () {
+      final gpu = parseNvidiaSmi('NVIDIA GeForce RTX 4060, 8188\r\n');
+      expect(gpu?.name, 'NVIDIA GeForce RTX 4060');
+      expect(gpu?.vramMb, 8188);
+    });
+
+    test('returns null for unexpected output', () {
+      expect(parseNvidiaSmi(''), isNull);
+      expect(parseNvidiaSmi('No devices were found'), isNull);
+    });
+  });
+
+  test('LlmPullProgress reports fraction and raises Ollama errors', () {
+    final p = LlmPullProgress.fromJson({
+      'status': 'pulling',
+      'completed': 1,
+      'total': 4,
+    });
+    expect(p.fraction, 0.25);
+    expect(
+      () => LlmPullProgress.fromJson({'error': 'model not found'}),
+      throwsA(isA<LocalLlmException>()),
     );
   });
 }
