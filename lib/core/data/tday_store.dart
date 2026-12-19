@@ -70,6 +70,103 @@ class TdayStore extends ChangeNotifier {
   final Map<String, bool> _reminderEnabled = {};
   bool _persistScheduled = false;
 
+  // --- Google sync ---
+  final Set<String> _processedGmailIds = {};
+  final Set<String> _dirtyScheduleIds = {};
+  final List<Map<String, Object?>> _pendingGoogleOps = [];
+  String? _googleCalendarSyncToken;
+  String _selectedGoogleCalendarId = 'primary';
+  String _selectedGoogleTaskListId = '@default';
+  DateTime? _lastGoogleSyncAtUtc;
+
+  Set<String> get processedGmailIds => Set.unmodifiable(_processedGmailIds);
+  Set<String> get dirtyScheduleIds => Set.unmodifiable(_dirtyScheduleIds);
+  List<Map<String, Object?>> get pendingGoogleOps =>
+      List.unmodifiable(_pendingGoogleOps);
+  String? get googleCalendarSyncToken => _googleCalendarSyncToken;
+  String get selectedGoogleCalendarId => _selectedGoogleCalendarId;
+  String get selectedGoogleTaskListId => _selectedGoogleTaskListId;
+  DateTime? get lastGoogleSyncAtUtc => _lastGoogleSyncAtUtc;
+
+  bool isGmailProcessed(String messageId) =>
+      _processedGmailIds.contains(messageId);
+
+  void markGmailProcessed(String messageId) {
+    if (_processedGmailIds.add(messageId)) {
+      _commit();
+    }
+  }
+
+  void markScheduleDirty(String id) {
+    if (_dirtyScheduleIds.add(id)) {
+      _commit();
+    }
+  }
+
+  void clearScheduleDirty(String id) {
+    if (_dirtyScheduleIds.remove(id)) {
+      _commit();
+    }
+  }
+
+  void enqueueGoogleOp(Map<String, Object?> op) {
+    _pendingGoogleOps.add(op);
+    _commit();
+  }
+
+  void removeGoogleOpAt(int index) {
+    if (index >= 0 && index < _pendingGoogleOps.length) {
+      _pendingGoogleOps.removeAt(index);
+      _commit();
+    }
+  }
+
+  void setSelectedGoogleCalendarId(String id) {
+    if (_selectedGoogleCalendarId == id) return;
+    _selectedGoogleCalendarId = id;
+    _googleCalendarSyncToken = null;
+    _commit();
+  }
+
+  void setSelectedGoogleTaskListId(String id) {
+    if (_selectedGoogleTaskListId == id) return;
+    _selectedGoogleTaskListId = id;
+    _commit();
+  }
+
+  void setGoogleSyncState({String? syncToken, DateTime? lastSyncAtUtc}) {
+    if (syncToken != null) _googleCalendarSyncToken = syncToken;
+    if (lastSyncAtUtc != null) _lastGoogleSyncAtUtc = lastSyncAtUtc;
+    _commit();
+  }
+
+  /// Inserts or updates a [TodoSchedule] from Google without duplicating
+  /// items that share the same [TodoSchedule.externalId].
+  void upsertSyncedTodoSchedule(TodoSchedule item) {
+    final extId = item.externalId;
+    final idx = extId == null
+        ? _todos.indexWhere((t) => t.id == item.id)
+        : _todos.indexWhere((t) => t.externalId == extId || t.id == item.id);
+    if (idx == -1) {
+      _todos.add(item);
+    } else {
+      final existing = _todos[idx];
+      _todos[idx] = item.copyWith(id: existing.id);
+    }
+    _commit();
+  }
+
+  /// Removes a synced item by [externalId] unless it has unsynced local edits.
+  void removeSyncedTodoScheduleByExternalId(String externalId) {
+    final idx = _todos.indexWhere((t) => t.externalId == externalId);
+    if (idx == -1) return;
+    final existing = _todos[idx];
+    if (_dirtyScheduleIds.contains(existing.id)) return;
+    _todos[idx] = existing.copyWith(isDeleted: true);
+    _commit();
+  }
+  // --- End Google sync ---
+
   ThemeMode get themeMode => _themeMode;
   LlmConfig get llmConfig => _llmConfig;
   AppSettings get appSettings => _appSettings;
@@ -1281,6 +1378,14 @@ class TdayStore extends ChangeNotifier {
     'reservations': _reservations.map((r) => r.toJson()).toList(),
     'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
     'reminderEnabled': _reminderEnabled,
+    // --- Google sync ---
+    'processedGmailIds': _processedGmailIds.toList(),
+    'dirtyScheduleIds': _dirtyScheduleIds.toList(),
+    'pendingGoogleOps': _pendingGoogleOps,
+    'googleCalendarSyncToken': _googleCalendarSyncToken,
+    'selectedGoogleCalendarId': _selectedGoogleCalendarId,
+    'selectedGoogleTaskListId': _selectedGoogleTaskListId,
+    'lastGoogleSyncAtUtc': _lastGoogleSyncAtUtc?.toIso8601String(),
   };
 
   void loadFromJson(Map<String, Object?> json) {
@@ -1440,6 +1545,34 @@ class TdayStore extends ChangeNotifier {
               .map((e) => MapEntry(e.key as String, e.value as bool)),
         );
     }
+    // --- Google sync ---
+    final gmailIdsRaw = json['processedGmailIds'];
+    if (gmailIdsRaw is List) {
+      _processedGmailIds
+        ..clear()
+        ..addAll(gmailIdsRaw.whereType<String>());
+    }
+    final dirtyIdsRaw = json['dirtyScheduleIds'];
+    if (dirtyIdsRaw is List) {
+      _dirtyScheduleIds
+        ..clear()
+        ..addAll(dirtyIdsRaw.whereType<String>());
+    }
+    final pendingRaw = json['pendingGoogleOps'];
+    if (pendingRaw is List) {
+      _pendingGoogleOps
+        ..clear()
+        ..addAll(pendingRaw.whereType<Map<String, Object?>>());
+    }
+    _googleCalendarSyncToken = json['googleCalendarSyncToken'] as String?;
+    _selectedGoogleCalendarId =
+        json['selectedGoogleCalendarId'] as String? ?? 'primary';
+    _selectedGoogleTaskListId =
+        json['selectedGoogleTaskListId'] as String? ?? '@default';
+    final lastSyncRaw = json['lastGoogleSyncAtUtc'] as String?;
+    _lastGoogleSyncAtUtc = lastSyncRaw == null
+        ? null
+        : DateTime.tryParse(lastSyncRaw);
     notifyListeners();
   }
 

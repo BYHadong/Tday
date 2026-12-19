@@ -12,6 +12,15 @@ class TodoSchedule {
     this.repeatRule = '',
     this.targetUnit,
     this.isDeleted = false,
+    this.externalSource,
+    this.externalId,
+    this.externalEtag,
+    this.externalCalendarId,
+    this.endAtUtc,
+    this.notes,
+    this.location,
+    this.updatedAtUtc,
+    this.isAllDay = false,
   });
 
   final String id;
@@ -23,6 +32,15 @@ class TodoSchedule {
   final String repeatRule;
   final String? targetUnit;
   final bool isDeleted;
+  final String? externalSource;
+  final String? externalId;
+  final String? externalEtag;
+  final String? externalCalendarId;
+  final DateTime? endAtUtc;
+  final String? notes;
+  final String? location;
+  final DateTime? updatedAtUtc;
+  final bool isAllDay;
 
   TodoSchedule copyWith({
     String? id,
@@ -34,6 +52,15 @@ class TodoSchedule {
     String? repeatRule,
     String? targetUnit,
     bool? isDeleted,
+    String? externalSource,
+    String? externalId,
+    String? externalEtag,
+    String? externalCalendarId,
+    DateTime? endAtUtc,
+    String? notes,
+    String? location,
+    DateTime? updatedAtUtc,
+    bool? isAllDay,
   }) {
     return TodoSchedule(
       id: id ?? this.id,
@@ -45,6 +72,15 @@ class TodoSchedule {
       repeatRule: repeatRule ?? this.repeatRule,
       targetUnit: targetUnit ?? this.targetUnit,
       isDeleted: isDeleted ?? this.isDeleted,
+      externalSource: externalSource ?? this.externalSource,
+      externalId: externalId ?? this.externalId,
+      externalEtag: externalEtag ?? this.externalEtag,
+      externalCalendarId: externalCalendarId ?? this.externalCalendarId,
+      endAtUtc: endAtUtc ?? this.endAtUtc,
+      notes: notes ?? this.notes,
+      location: location ?? this.location,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+      isAllDay: isAllDay ?? this.isAllDay,
     );
   }
 
@@ -58,6 +94,15 @@ class TodoSchedule {
     'repeatRule': repeatRule,
     'targetUnit': targetUnit,
     'isDeleted': isDeleted,
+    'externalSource': externalSource,
+    'externalId': externalId,
+    'externalEtag': externalEtag,
+    'externalCalendarId': externalCalendarId,
+    'endAtUtc': endAtUtc?.toIso8601String(),
+    'notes': notes,
+    'location': location,
+    'updatedAtUtc': updatedAtUtc?.toIso8601String(),
+    'isAllDay': isAllDay,
   };
 
   factory TodoSchedule.fromJson(Map<String, Object?> json) => TodoSchedule(
@@ -72,6 +117,19 @@ class TodoSchedule {
     repeatRule: json['repeatRule'] as String? ?? '',
     targetUnit: json['targetUnit'] as String?,
     isDeleted: json['isDeleted'] as bool? ?? false,
+    externalSource: json['externalSource'] as String?,
+    externalId: json['externalId'] as String?,
+    externalEtag: json['externalEtag'] as String?,
+    externalCalendarId: json['externalCalendarId'] as String?,
+    endAtUtc: json['endAtUtc'] == null
+        ? null
+        : DateTime.parse(json['endAtUtc'] as String),
+    notes: json['notes'] as String?,
+    location: json['location'] as String?,
+    updatedAtUtc: json['updatedAtUtc'] == null
+        ? null
+        : DateTime.parse(json['updatedAtUtc'] as String),
+    isAllDay: json['isAllDay'] as bool? ?? false,
   );
 }
 
