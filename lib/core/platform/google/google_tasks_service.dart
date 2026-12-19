@@ -37,11 +37,7 @@ abstract interface class GoogleTasksService {
 }
 
 class HttpGoogleTasksService implements GoogleTasksService {
-  HttpGoogleTasksService({
-    required http.Client client,
-    required CloudEndpoints endpoints,
-  }) : _client = client,
-       _endpoints = endpoints;
+  HttpGoogleTasksService({required this._client, required this._endpoints});
 
   final http.Client _client;
   final CloudEndpoints _endpoints;

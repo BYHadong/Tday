@@ -56,11 +56,7 @@ abstract interface class GmailSuggestionService {
 }
 
 class HttpGmailSuggestionService implements GmailSuggestionService {
-  HttpGmailSuggestionService({
-    required http.Client client,
-    required CloudEndpoints endpoints,
-  }) : _client = client,
-       _endpoints = endpoints;
+  HttpGmailSuggestionService({required this._client, required this._endpoints});
 
   final http.Client _client;
   final CloudEndpoints _endpoints;

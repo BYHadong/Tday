@@ -10,8 +10,7 @@ typedef AccessTokenProvider = Future<String> Function({bool forceRefresh});
 /// An [http.BaseClient] that attaches a Bearer access token and retries once
 /// with a forced token refresh on HTTP 401.
 class AuthorizedClient extends http.BaseClient {
-  AuthorizedClient({required this._getToken, http.Client? inner})
-    : _inner = inner ?? http.Client();
+  AuthorizedClient({required this._getToken, http.Client? inner}) : _inner = inner ?? http.Client();
 
   final AccessTokenProvider _getToken;
   final http.Client _inner;

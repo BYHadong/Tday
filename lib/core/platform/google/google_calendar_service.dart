@@ -50,11 +50,7 @@ abstract interface class GoogleCalendarService {
 }
 
 class HttpGoogleCalendarService implements GoogleCalendarService {
-  HttpGoogleCalendarService({
-    required http.Client client,
-    required CloudEndpoints endpoints,
-  }) : _client = client,
-       _endpoints = endpoints;
+  HttpGoogleCalendarService({required this._client, required this._endpoints});
 
   final http.Client _client;
   final CloudEndpoints _endpoints;
@@ -86,10 +82,12 @@ class HttpGoogleCalendarService implements GoogleCalendarService {
     if (syncToken != null && syncToken.isNotEmpty) {
       params['syncToken'] = syncToken;
     } else {
-      if (timeMin != null)
+      if (timeMin != null) {
         params['timeMin'] = timeMin.toUtc().toIso8601String();
-      if (timeMax != null)
+      }
+      if (timeMax != null) {
         params['timeMax'] = timeMax.toUtc().toIso8601String();
+      }
     }
 
     final encodedCal = Uri.encodeComponent(calendarId);
