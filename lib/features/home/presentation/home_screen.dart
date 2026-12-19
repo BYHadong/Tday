@@ -8,6 +8,7 @@ import '../../../core/navigation/navigation.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import 'diary_sheet.dart';
 import 'home_widgets.dart';
 
 /// `SCR-003` Home dashboard showing today's budget, active time, timeline, and todos.
@@ -44,6 +45,10 @@ class HomeScreen extends ConsumerWidget {
               pendingSyncCount: store.pendingQueueCount,
               onOpenSearch: () => context.push(TdayRoute.search),
               onOpenPairing: () => context.push(TdayRoute.pairing),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: TdaySpace.s16),
+              child: HomeDiaryBriefingCard(),
             ),
             Expanded(
               child: TdayStateView(

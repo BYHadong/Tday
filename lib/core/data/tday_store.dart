@@ -1280,6 +1280,7 @@ class TdayStore extends ChangeNotifier {
     'ragChunks': _ragChunks.map((r) => r.toJson()).toList(),
     'reservations': _reservations.map((r) => r.toJson()).toList(),
     'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
+    'dailyDiaries': _dailyDiaries.map((d) => d.toJson()).toList(),
     'reminderEnabled': _reminderEnabled,
   };
 
@@ -1430,6 +1431,14 @@ class TdayStore extends ChangeNotifier {
           ),
         );
     }
+    final diariesRaw = json['dailyDiaries'];
+    if (diariesRaw is List) {
+      _dailyDiaries
+        ..clear()
+        ..addAll(
+          diariesRaw.whereType<Map<String, Object?>>().map(DailyDiary.fromJson),
+        );
+    }
     final remRaw = json['reminderEnabled'];
     if (remRaw is Map) {
       _reminderEnabled
@@ -1464,5 +1473,32 @@ class TdayStore extends ChangeNotifier {
         changedAtUtc: _clock(),
       ),
     );
+  }
+
+  // --- Daily diary ---
+  final List<DailyDiary> _dailyDiaries = [];
+
+  List<DailyDiary> get dailyDiaries => List.unmodifiable(_dailyDiaries);
+
+  DailyDiary? diaryForDate(String dateKey) {
+    for (final d in _dailyDiaries) {
+      if (d.dateKey == dateKey) return d;
+    }
+    return null;
+  }
+
+  void saveDailyDiary(DailyDiary diary) {
+    final idx = _dailyDiaries.indexWhere((d) => d.dateKey == diary.dateKey);
+    if (idx >= 0) {
+      _dailyDiaries[idx] = diary;
+    } else {
+      _dailyDiaries.insert(0, diary);
+    }
+    notifyListeners();
+  }
+
+  void deleteDailyDiary(String dateKey) {
+    _dailyDiaries.removeWhere((d) => d.dateKey == dateKey);
+    notifyListeners();
   }
 }
