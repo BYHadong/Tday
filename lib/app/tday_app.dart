@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
+import '../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../core/platform/platform.dart';
 import '../features/pairing/data/lan_hub_controller.dart';
 import '../features/pairing/data/lan_providers.dart';
@@ -32,6 +33,9 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
     if (ref.read(lanRoleProvider) == LanRole.hub) {
       Future.microtask(() => ref.read(lanHubProvider.notifier).start());
     }
+    Future.microtask(
+      () => ref.read(cloudBackupSchedulerProvider.notifier).onAppStart(),
+    );
   }
 
   @override
@@ -55,6 +59,9 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
           ref.read(appLockProvider.notifier).lockIfEnabled();
         }
         _wentToBackground = false;
+        Future.microtask(
+          () => ref.read(cloudBackupSchedulerProvider.notifier).onAppResume(),
+        );
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;
     }
