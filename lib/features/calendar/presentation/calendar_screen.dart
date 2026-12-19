@@ -9,6 +9,7 @@ import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import 'calendar_widgets.dart';
+import 'google_sync_bar.dart';
 
 /// SCR-006: 캘린더 & 리마인드 (Mobile + PC).
 class CalendarScreen extends ConsumerStatefulWidget {
@@ -128,6 +129,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         ),
         const SizedBox(height: TdaySpace.s8),
         const CalendarLegendRow(),
+        const SizedBox(height: TdaySpace.s12),
+        const GoogleSyncBar(),
       ],
     );
 
