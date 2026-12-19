@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'app_profile.dart';
 import 'local_backup_service.dart';
 
 LocalBackupService createLocalBackupServiceImpl({
@@ -31,11 +32,22 @@ class IoLocalBackupService implements LocalBackupService {
       }
       return '/data/user/0/com.byhadong.tday/files/backups';
     }
+    final prof = sanitizeProfileName(tdayProfileEnv);
     if (Platform.isWindows) {
+      if (prof.isNotEmpty) {
+        final appData =
+            Platform.environment['APPDATA'] ??
+            Platform.environment['USERPROFILE'] ??
+            '.';
+        return '$appData\\Tday\\profiles\\$prof\\backups';
+      }
       final profile = Platform.environment['USERPROFILE'] ?? '.';
       return '$profile\\Documents\\TdayBackups';
     }
     final home = Platform.environment['HOME'] ?? '.';
+    if (prof.isNotEmpty) {
+      return '$home/.local/share/tday/profiles/$prof/backups';
+    }
     return '$home/TdayBackups';
   }
 

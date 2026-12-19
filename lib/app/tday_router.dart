@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import '../core/data/data.dart';
 import '../core/navigation/navigation.dart';
 import '../features/calendar/presentation/calendar_screen.dart';
+import '../features/cloud_backup/presentation/cloud_backup_screen.dart';
 import '../features/export_import/presentation/export_import_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/insights/presentation/stats_screen.dart';
+import '../features/integrations/presentation/integrations_screen.dart';
 import '../features/ledger/presentation/ledger_screen.dart';
 import '../features/onboarding/presentation/onboarding_screen.dart';
 import '../features/pairing/presentation/pairing_screen.dart';
@@ -145,6 +147,8 @@ final List<RouteBase> tdayRoutes = [
       _page(TdayRoute.categories, const CategoriesScreen()),
       _page(TdayRoute.llm, const LlmSettingsScreen()),
       _page(TdayRoute.pairing, const PairingScreen()),
+      _page(TdayRoute.integrations, const IntegrationsScreen()),
+      _page(TdayRoute.cloudBackup, const CloudBackupScreen()),
     ],
   ),
 ];

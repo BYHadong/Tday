@@ -155,6 +155,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   await _backup.deleteAllSnapshots(dir);
                 }
                 _store.wipeAllData();
+                try {
+                  await ref.read(secretStoreProvider).deleteAll();
+                } catch (_) {}
+                try {
+                  await ref.read(googleOAuthSessionProvider).signOut();
+                } catch (_) {}
+                try {
+                  await ref.read(microsoftOAuthSessionProvider).signOut();
+                } catch (_) {}
                 if (ctx.mounted) Navigator.of(ctx).pop();
               },
               child: const Text('영구 삭제'),
@@ -208,6 +217,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onOpenCategories: () =>
                           context.push(TdayRoute.categories),
                       onOpenPairing: () => context.push(TdayRoute.pairing),
+                      onOpenIntegrations: () =>
+                          context.push(TdayRoute.integrations),
+                      onOpenCloudBackup: () =>
+                          context.push(TdayRoute.cloudBackup),
                       onOpenLlmSettings: () => context.push(TdayRoute.llm),
                       onOpenExportImport: () =>
                           context.push(TdayRoute.exportImport),
@@ -333,6 +346,8 @@ class _NavigationSection extends StatelessWidget {
   const _NavigationSection({
     required this.onOpenCategories,
     required this.onOpenPairing,
+    required this.onOpenIntegrations,
+    required this.onOpenCloudBackup,
     required this.onOpenLlmSettings,
     required this.onOpenExportImport,
     required this.onOpenOnboarding,
@@ -340,6 +355,8 @@ class _NavigationSection extends StatelessWidget {
 
   final VoidCallback onOpenCategories;
   final VoidCallback onOpenPairing;
+  final VoidCallback onOpenIntegrations;
+  final VoidCallback onOpenCloudBackup;
   final VoidCallback onOpenLlmSettings;
   final VoidCallback onOpenExportImport;
   final VoidCallback onOpenOnboarding;
@@ -360,6 +377,18 @@ class _NavigationSection extends StatelessWidget {
             title: const Text('PC LAN 연동'),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenPairing,
+          ),
+          ListTile(
+            leading: const Icon(Icons.link),
+            title: const Text('계정 연동'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: onOpenIntegrations,
+          ),
+          ListTile(
+            leading: const Icon(Icons.cloud_upload_outlined),
+            title: const Text('클라우드 백업'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: onOpenCloudBackup,
           ),
           ListTile(
             leading: const Icon(Icons.memory),

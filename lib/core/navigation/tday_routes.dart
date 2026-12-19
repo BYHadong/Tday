@@ -23,6 +23,8 @@ abstract final class TdayRoute {
   static const String settings = '/settings';
   static const String categories = '/categories';
   static const String llm = '/llm';
+  static const String integrations = '/integrations';
+  static const String cloudBackup = '/cloud-backup';
 
   /// Query parameter that forces a screen state for QA (`?state=empty`).
   static const String stateQuery = 'state';
@@ -53,7 +55,7 @@ abstract final class TdayRoute {
   static String desktopMenuPathOf(String path) {
     return switch (path) {
       exportImport => stats,
-      categories || llm || pairing => settings,
+      categories || llm || pairing || integrations || cloudBackup => settings,
       _ => path,
     };
   }
@@ -66,7 +68,12 @@ abstract final class TdayRoute {
       calendar => 1,
       timeline => 2,
       ledger || stats || exportImport => 3,
-      settings || categories || llm || pairing => 4,
+      settings ||
+      categories ||
+      llm ||
+      pairing ||
+      integrations ||
+      cloudBackup => 4,
       _ => null,
     };
   }

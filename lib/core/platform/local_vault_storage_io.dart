@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'app_profile.dart';
 import 'local_vault_storage.dart';
 import 'tday_crypto.dart';
 
@@ -20,19 +21,23 @@ LocalVaultStorage createLocalVaultStorageImpl({
 }
 
 String _defaultDesktopVaultPath() {
+  final profile = sanitizeProfileName(tdayProfileEnv);
+  final suffix = profile.isEmpty
+      ? 'vault.tdaydb'
+      : 'profiles${Platform.pathSeparator}$profile${Platform.pathSeparator}vault.tdaydb';
   if (Platform.isWindows) {
     final appData =
         Platform.environment['APPDATA'] ??
         Platform.environment['USERPROFILE'] ??
         '.';
-    return '$appData\\Tday\\vault.tdaydb';
+    return '$appData\\Tday\\$suffix';
   }
   if (Platform.isMacOS) {
     final home = Platform.environment['HOME'] ?? '.';
-    return '$home/Library/Application Support/Tday/vault.tdaydb';
+    return '$home/Library/Application Support/Tday/$suffix';
   }
   final home = Platform.environment['HOME'] ?? '.';
-  return '$home/.local/share/tday/vault.tdaydb';
+  return '$home/.local/share/tday/$suffix';
 }
 
 /// Android [LocalVaultStorage] backed by `MethodChannel("com.byhadong.tday/storage")`

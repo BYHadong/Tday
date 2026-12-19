@@ -1,9 +1,14 @@
+export 'app_profile.dart';
+export 'cloud_endpoints.dart';
 export 'collector_platform_bridge.dart';
 export 'external_activity.dart';
 export 'lan_sync_service.dart';
 export 'local_backup_service.dart';
 export 'local_llm_service.dart';
 export 'local_vault_storage.dart';
+export 'oauth/authorized_client.dart';
+export 'oauth/oauth_session.dart';
 export 'platform_file_service.dart';
 export 'platform_models.dart';
+export 'secret_store.dart';
 export 'tday_crypto.dart';

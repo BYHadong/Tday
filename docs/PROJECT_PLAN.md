@@ -52,7 +52,7 @@
 | **AI 모델 구동** | **없음 (0 MB)** — 배터리·발열·저장공간 부담 원천 제거 | 4B~31B 오픈웨이트 로컬 LLM + 경량 임베딩 모델 (4장 티어별 기본값) |
 | **저장소 구조** | `SQLCipher`(AES-256) 암호화 DB: 수집 대기 큐 + 최근 30~90일 정리 결과 캐시 | `SQLCipher` 암호화 단일 DB 파일(`FTS5` + `sqlite-vec`) + 첨부파일 폴더 + 표준 Markdown 내보내기 |
 | **암호화 키 보관** | Android Keystore | OS 보안 저장소 (Windows DPAPI/자격 증명 관리자, macOS Keychain, Linux libsecret) |
-| **외부 서버 통신** | **없음** (동일 LAN 내 PC 직접 통신만 수행) | **없음** (완전 오프라인 동작, 사용자가 켠 경우에만 BYOK 외부 API 허용) |
+| **외부 서버 통신** | **opt-in only** (명시적 동의 후 클라우드 백업·Google Workspace 허용) | **opt-in only** (명시적 동의 후 BYOK LLM·클라우드 백업·Google Workspace 허용) |
 
 ### 2.3. 모바일–PC 로컬 통신 설계
 - **예상 데이터 규모**: 도시 직장인 파워유저 기준(GPS 이벤트 150건×200 B, 결제·예약 알림 15건×400 B, 메모 5건×200 B) **1일 원시 JSON 로그는 약 36.1 KB**이며, gzip 압축 시 **1일 약 10.8 KB / 1주 약 75.9 KB / 1년 약 3.86 MB** 수준입니다(영수증 이미지 별도).

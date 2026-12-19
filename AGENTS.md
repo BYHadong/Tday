@@ -22,7 +22,7 @@ Antigravity, others):
 
 - Work on the `dev` branch. Do not commit or push unless the user asks.
 - Never touch or commit uncommitted changes that are not yours.
-- No network calls to external servers from app code; no analytics/ads SDKs; never log personal data.
+- No unconsented network calls to external servers; opt-in user-initiated external calls (cloud backup, Google Workspace, BYOK LLM) are allowed only after explicit consent; no analytics/ads SDKs; never log personal data or secrets.
 - Money is `int` minor units; UI uses design tokens from `lib/theme/` only.
 - State: Riverpod (`tdayStoreProvider`, `Notifier`s). Navigation: go_router (`TdayRoute` + `context.go`/`context.push`). Rules: `.claude/skills/tday-state-navigation/SKILL.md`.
 - Reply to the user in the language they used.
