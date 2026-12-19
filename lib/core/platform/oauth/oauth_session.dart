@@ -1,6 +1,14 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../features/integrations/data/integration_settings.dart';
+import '../cloud_endpoints.dart';
+import '../secret_store.dart';
+import 'android_oauth_session.dart';
+import 'oauth_config.dart';
+import 'pkce_loopback_oauth_session.dart';
 
 enum OAuthProviderId { google, microsoft }
 
@@ -70,10 +78,57 @@ class NotConfiguredOAuthSession implements OAuthSession {
   Future<void> signOut() async {}
 }
 
-final googleOAuthSessionProvider = Provider<OAuthSession>(
-  (ref) => NotConfiguredOAuthSession(OAuthProviderId.google),
-);
+final googleOAuthSessionProvider = Provider<OAuthSession>((ref) {
+  final endpoints = ref.watch(cloudEndpointsProvider);
+  final secretStore = ref.watch(secretStoreProvider);
+  Future<OAuthClientConfig> loadConfig() {
+    final settings = ref.read(integrationSettingsProvider);
+    return OAuthClientConfig.resolve(
+      secretStore: secretStore,
+      googleDesktopClientIdOverride: settings.googleDesktopClientIdOverride,
+      googleServerClientIdOverride: settings.googleServerClientIdOverride,
+      msClientIdOverride: settings.msClientIdOverride,
+    );
+  }
 
-final microsoftOAuthSessionProvider = Provider<OAuthSession>(
-  (ref) => NotConfiguredOAuthSession(OAuthProviderId.microsoft),
-);
+  if (!endpoints.isFake && Platform.isAndroid) {
+    return AndroidGoogleOAuthSession(
+      secretStore: secretStore,
+      configLoader: loadConfig,
+    );
+  }
+  return PkceLoopbackOAuthSession(
+    provider: OAuthProviderId.google,
+    endpoints: endpoints,
+    secretStore: secretStore,
+    configLoader: loadConfig,
+  );
+});
+
+final microsoftOAuthSessionProvider = Provider<OAuthSession>((ref) {
+  final endpoints = ref.watch(cloudEndpointsProvider);
+  final secretStore = ref.watch(secretStoreProvider);
+  Future<OAuthClientConfig> loadConfig() {
+    final settings = ref.read(integrationSettingsProvider);
+    return OAuthClientConfig.resolve(
+      secretStore: secretStore,
+      googleDesktopClientIdOverride: settings.googleDesktopClientIdOverride,
+      googleServerClientIdOverride: settings.googleServerClientIdOverride,
+      msClientIdOverride: settings.msClientIdOverride,
+    );
+  }
+
+  if (!endpoints.isFake && Platform.isAndroid) {
+    return AndroidMicrosoftOAuthSession(
+      endpoints: endpoints,
+      secretStore: secretStore,
+      configLoader: loadConfig,
+    );
+  }
+  return PkceLoopbackOAuthSession(
+    provider: OAuthProviderId.microsoft,
+    endpoints: endpoints,
+    secretStore: secretStore,
+    configLoader: loadConfig,
+  );
+});
