@@ -200,6 +200,9 @@ class LlmConfig {
     this.modelName = 'qwen2.5:7b',
     this.isLocalOnly = true,
     this.hasApiKey = false,
+    this.cloudProvider,
+    this.cloudModel,
+    this.cloudConsentAtUtc,
   });
 
   final String provider;
@@ -207,6 +210,16 @@ class LlmConfig {
   final String modelName;
   final bool isLocalOnly;
   final bool hasApiKey;
+  final String? cloudProvider;
+  final String? cloudModel;
+  final DateTime? cloudConsentAtUtc;
+
+  bool get isCloudReady =>
+      !isLocalOnly &&
+      cloudProvider != null &&
+      cloudProvider!.isNotEmpty &&
+      cloudConsentAtUtc != null &&
+      hasApiKey;
 
   LlmConfig copyWith({
     String? provider,
@@ -214,6 +227,12 @@ class LlmConfig {
     String? modelName,
     bool? isLocalOnly,
     bool? hasApiKey,
+    String? cloudProvider,
+    bool clearCloudProvider = false,
+    String? cloudModel,
+    bool clearCloudModel = false,
+    DateTime? cloudConsentAtUtc,
+    bool clearCloudConsent = false,
   }) {
     return LlmConfig(
       provider: provider ?? this.provider,
@@ -221,6 +240,13 @@ class LlmConfig {
       modelName: modelName ?? this.modelName,
       isLocalOnly: isLocalOnly ?? this.isLocalOnly,
       hasApiKey: hasApiKey ?? this.hasApiKey,
+      cloudProvider: clearCloudProvider
+          ? null
+          : (cloudProvider ?? this.cloudProvider),
+      cloudModel: clearCloudModel ? null : (cloudModel ?? this.cloudModel),
+      cloudConsentAtUtc: clearCloudConsent
+          ? null
+          : (cloudConsentAtUtc ?? this.cloudConsentAtUtc),
     );
   }
 
@@ -230,6 +256,10 @@ class LlmConfig {
     'modelName': modelName,
     'isLocalOnly': isLocalOnly,
     'hasApiKey': hasApiKey,
+    if (cloudProvider != null) 'cloudProvider': cloudProvider,
+    if (cloudModel != null) 'cloudModel': cloudModel,
+    if (cloudConsentAtUtc != null)
+      'cloudConsentAtUtc': cloudConsentAtUtc!.toUtc().toIso8601String(),
   };
 
   factory LlmConfig.fromJson(Map<String, Object?> json) => LlmConfig(
@@ -238,6 +268,11 @@ class LlmConfig {
     modelName: json['modelName'] as String? ?? 'qwen2.5:7b',
     isLocalOnly: json['isLocalOnly'] as bool? ?? true,
     hasApiKey: json['hasApiKey'] as bool? ?? false,
+    cloudProvider: json['cloudProvider'] as String?,
+    cloudModel: json['cloudModel'] as String?,
+    cloudConsentAtUtc: json['cloudConsentAtUtc'] is String
+        ? DateTime.tryParse(json['cloudConsentAtUtc'] as String)?.toUtc()
+        : null,
   );
 }
 

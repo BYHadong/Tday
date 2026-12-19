@@ -6,6 +6,7 @@ import '../../../core/navigation/navigation.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import '../data/llm_runtime_controller.dart';
+import 'llm_byok_card.dart';
 import 'llm_settings_cards.dart';
 import 'llm_strings.dart';
 
@@ -61,7 +62,11 @@ class _LlmSettingsScreenState extends ConsumerState<LlmSettingsScreen> {
     );
     if (consented != true || !mounted) return;
     store.updateLlmConfig(
-      store.llmConfig.copyWith(isLocalOnly: false, provider: 'byok'),
+      store.llmConfig.copyWith(
+        isLocalOnly: false,
+        provider: 'byok',
+        cloudConsentAtUtc: DateTime.now().toUtc(),
+      ),
     );
   }
 
@@ -101,6 +106,8 @@ class _LlmSettingsScreenState extends ConsumerState<LlmSettingsScreen> {
                     subtitle: const Text(LlmStrings.byokSubtitle),
                   ),
                 ),
+                const SizedBox(height: TdaySpace.s16),
+                const ByokCloudCard(),
               ],
             ),
           ),

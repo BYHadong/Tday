@@ -1,0 +1,217 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../domain/system_models.dart';
+import '../data/data.dart';
+import 'cloud_llm_client.dart';
+import 'local_llm_service.dart';
+import 'secret_store.dart';
+
+/// Result of an [LlmRouter] text generation call, including which engine ran.
+class LlmTextResult {
+  const LlmTextResult({
+    required this.text,
+    required this.engineLabel,
+    required this.model,
+    required this.usedCloud,
+    required this.usedFallback,
+    this.cloudError,
+  });
+
+  final String text;
+  final String engineLabel;
+  final String model;
+  final bool usedCloud;
+  final bool usedFallback;
+  final String? cloudError;
+}
+
+/// Routes LLM calls to BYOK cloud (when enabled + consented + key present),
+/// falling back to local Ollama, and finally to a deterministic heuristic.
+class LlmRouter {
+  LlmRouter({
+    required LlmConfig Function() readConfig,
+    required SecretStore secretStore,
+    required LocalLlmService localLlm,
+    required CloudLlmClient cloudLlm,
+  }) : _readConfig = readConfig, // ignore: prefer_initializing_formals
+       _secretStore = secretStore, // ignore: prefer_initializing_formals
+       _localLlm = localLlm, // ignore: prefer_initializing_formals
+       _cloudLlm = cloudLlm; // ignore: prefer_initializing_formals
+
+  final LlmConfig Function() _readConfig;
+  final SecretStore _secretStore;
+  final LocalLlmService _localLlm;
+  final CloudLlmClient _cloudLlm;
+
+  /// Human-readable label of the currently configured active engine.
+  String activeEngineLabel() {
+    final config = _readConfig();
+    final provider = CloudLlmProvider.fromId(config.cloudProvider);
+    if (config.isCloudReady && provider != null) {
+      final model = (config.cloudModel?.trim().isNotEmpty ?? false)
+          ? config.cloudModel!.trim()
+          : provider.defaultModel;
+      return '${provider.displayName} $model';
+    }
+    return '로컬 ${config.modelName}';
+  }
+
+  /// Generates text using Cloud -> Local Ollama -> [heuristicFallback].
+  Future<LlmTextResult> generateText({
+    required String systemPrompt,
+    required String userPrompt,
+    required String Function() heuristicFallback,
+    double temperature = 0.3,
+    int maxTokens = 1024,
+  }) async {
+    final config = _readConfig();
+    final provider = CloudLlmProvider.fromId(config.cloudProvider);
+    String? cloudError;
+
+    if (config.isCloudReady && provider != null) {
+      final apiKey = await _secretStore.read(SecretKeys.llmApiKey(provider.id));
+      if (apiKey != null && apiKey.trim().isNotEmpty) {
+        final model = (config.cloudModel?.trim().isNotEmpty ?? false)
+            ? config.cloudModel!.trim()
+            : provider.defaultModel;
+        try {
+          final text = await _cloudLlm.generateText(
+            provider: provider,
+            apiKey: apiKey,
+            model: model,
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            temperature: temperature,
+            maxTokens: maxTokens,
+          );
+          return LlmTextResult(
+            text: text,
+            engineLabel: '${provider.displayName} $model',
+            model: model,
+            usedCloud: true,
+            usedFallback: false,
+          );
+        } on CloudLlmException catch (e) {
+          cloudError = e.message;
+        } catch (_) {
+          cloudError = '클라우드 LLM 호출에 실패했습니다.';
+        }
+      }
+    }
+
+    try {
+      final endpoint = Uri.tryParse(config.endpointUrl);
+      final localText = await _localLlm.generateRagAnswer(
+        query: userPrompt,
+        retrievedChunks: [systemPrompt],
+        endpoint: endpoint,
+        model: config.modelName,
+      );
+      if (localText.trim().isNotEmpty) {
+        return LlmTextResult(
+          text: localText.trim(),
+          engineLabel: '로컬 ${config.modelName}',
+          model: config.modelName,
+          usedCloud: false,
+          usedFallback: cloudError != null,
+          cloudError: cloudError,
+        );
+      }
+    } catch (_) {
+      // Fall through to deterministic heuristic.
+    }
+
+    return LlmTextResult(
+      text: heuristicFallback(),
+      engineLabel: '휴리스틱',
+      model: 'heuristic',
+      usedCloud: false,
+      usedFallback: true,
+      cloudError: cloudError,
+    );
+  }
+
+  /// Answers a search query grounded in [retrievedChunks].
+  Future<LlmTextResult> answerSearch({
+    required String query,
+    required List<String> retrievedChunks,
+    required String Function() heuristicFallback,
+  }) {
+    final contextText = retrievedChunks.isEmpty
+        ? '기록 없음'
+        : retrievedChunks.join('\n- ');
+    return generateText(
+      systemPrompt:
+          '당신은 개인 라이프로그 비서입니다. 제공된 기록만 근거로 한국어로 간결하게 답변하세요. '
+          '기록에 없는 사실은 지어내지 마세요.',
+      userPrompt: '질문: $query\n\n관련 기록:\n- $contextText',
+      heuristicFallback: heuristicFallback,
+      temperature: 0.2,
+      maxTokens: 512,
+    );
+  }
+
+  /// Extracts a structured payment/notification candidate.
+  Future<LlmExtractionResult> extractNotification(
+    String notificationText,
+  ) async {
+    final config = _readConfig();
+    final provider = CloudLlmProvider.fromId(config.cloudProvider);
+
+    if (config.isCloudReady && provider != null) {
+      final apiKey = await _secretStore.read(SecretKeys.llmApiKey(provider.id));
+      if (apiKey != null && apiKey.trim().isNotEmpty) {
+        final model = (config.cloudModel?.trim().isNotEmpty ?? false)
+            ? config.cloudModel!.trim()
+            : provider.defaultModel;
+        try {
+          final raw = await _cloudLlm.generateText(
+            provider: provider,
+            apiKey: apiKey,
+            model: model,
+            systemPrompt:
+                'Extract payment notification JSON with keys: '
+                'merchant (string), amountMinor (int), currencyCode (string), '
+                'category (string), isCancellation (bool), confidence (number 0..1). '
+                'Return JSON only.',
+            userPrompt: notificationText,
+            temperature: 0.0,
+            maxTokens: 256,
+          );
+          final cleaned = raw
+              .replaceAll(RegExp(r'^```json\s*', multiLine: true), '')
+              .replaceAll(RegExp(r'^```\s*', multiLine: true), '')
+              .trim();
+          final decoded = jsonDecode(cleaned);
+          if (decoded is Map<String, Object?>) {
+            return LlmExtractionResult.fromJsonSafe(decoded);
+          }
+        } catch (_) {
+          // Fall back to local LLM or heuristic.
+        }
+      }
+    }
+
+    try {
+      return await _localLlm.extractNotificationJson(
+        notificationText: notificationText,
+        endpoint: Uri.tryParse(config.endpointUrl),
+        model: config.modelName,
+      );
+    } catch (_) {
+      return LlmExtractionResult.fallbackFromNotification(notificationText);
+    }
+  }
+}
+
+/// Riverpod provider for [LlmRouter].
+final llmRouterProvider = Provider<LlmRouter>((ref) {
+  return LlmRouter(
+    readConfig: () => ref.read(tdayStoreProvider).llmConfig,
+    secretStore: ref.watch(secretStoreProvider),
+    localLlm: createLocalLlmService(),
+    cloudLlm: ref.watch(cloudLlmClientProvider),
+  );
+});
