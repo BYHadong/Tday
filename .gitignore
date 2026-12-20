@@ -52,3 +52,6 @@ app.*.map.json
 # (dev 브랜치에는 Flutter 앱 코드만 커밋)
 # =====================================================================
 /design/
+
+# Local OAuth / API secrets (never commit)
+dart_defines.local.json
