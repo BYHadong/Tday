@@ -177,6 +177,7 @@ button { font: inherit; }
 }
 .btn {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -185,6 +186,7 @@ button { font: inherit; }
   text-decoration: none;
   font-weight: 600;
   font-size: 0.95rem;
+  text-align: center;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -211,6 +213,7 @@ button { font: inherit; }
   padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.2);
+  white-space: nowrap;
 }
 
 /* Device Mockup */

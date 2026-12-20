@@ -167,7 +167,7 @@
           io.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.08 });
+    }, { threshold: 0.02, rootMargin: '0px 0px 80px 0px' });
     els.forEach((el) => io.observe(el));
   }
 
