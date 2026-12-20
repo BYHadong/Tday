@@ -29,9 +29,7 @@
   function isAtLeastV020(tag) {
     const m = /^v?(\d+)\.(\d+)/.exec(tag || '');
     if (!m) return false;
-    const major = Number(m[1]);
-    const minor = Number(m[2]);
-    return major > 0 || minor >= 2;
+    return Number(m[1]) > 0 || Number(m[2]) >= 2;
   }
 
   function detectOs() {
@@ -69,7 +67,7 @@
 
       const badge = document.getElementById('version-badge');
       if (badge && tag) {
-        badge.textContent = dateStr ? tag + ' · ' + dateStr : tag;
+        badge.textContent = '최신 버전 ' + tag + (dateStr ? ' · ' + dateStr : '');
       }
 
       if (isAtLeastV020(tag)) {
@@ -88,8 +86,7 @@
   }
 
   function bindPlatform(platform, asset, tag, dateStr) {
-    const btns = document.querySelectorAll('[data-dl="' + platform + '"]');
-    btns.forEach((btn) => {
+    document.querySelectorAll('[data-dl="' + platform + '"]').forEach((btn) => {
       btn.href = asset && asset.browser_download_url ? asset.browser_download_url : RELEASES_PAGE;
     });
     const meta = document.getElementById('meta-' + platform);
@@ -155,6 +152,22 @@
     });
   }
 
+  function initMobileNav() {
+    const btn = document.getElementById('nav-toggle');
+    const drawer = document.getElementById('mobile-drawer');
+    if (!btn || !drawer) return;
+    btn.addEventListener('click', () => {
+      const open = drawer.classList.toggle('open');
+      btn.setAttribute('aria-expanded', String(open));
+    });
+    drawer.querySelectorAll('a').forEach((a) => {
+      a.addEventListener('click', () => {
+        drawer.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      });
+    });
+  }
+
   function initReveal() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if (!('IntersectionObserver' in window)) return;
@@ -174,5 +187,6 @@
   applyOsHighlight();
   loadLatestRelease();
   initGallery();
+  initMobileNav();
   initReveal();
 })();
