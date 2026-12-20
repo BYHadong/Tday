@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/tday_store.dart';
 import '../../data/tday_store_provider.dart';
+import '../../../features/integrations/data/integration_settings.dart';
 import '../local_backup_service.dart';
 import '../secret_store.dart';
 import 'cloud_backup_providers.dart';
@@ -218,7 +219,23 @@ class CloudBackupScheduler extends Notifier<CloudBackupState> {
         // Ignore corrupted metadata and keep defaults.
       }
     }
-    state = next;
+    final intSettings = await ref
+        .read(integrationSettingsProvider.notifier)
+        .ensureLoaded();
+    final reconciledDrive =
+        next.driveEnabled || intSettings.googleDriveBackupEnabled;
+    final reconciledOneDrive =
+        next.oneDriveEnabled || intSettings.oneDriveBackupEnabled;
+    final changed =
+        reconciledDrive != next.driveEnabled ||
+        reconciledOneDrive != next.oneDriveEnabled;
+    state = next.copyWith(
+      driveEnabled: reconciledDrive,
+      oneDriveEnabled: reconciledOneDrive,
+    );
+    if (changed) {
+      await _persistMeta();
+    }
   }
 
   Future<void> _persistMeta() async {
@@ -240,14 +257,24 @@ class CloudBackupScheduler extends Notifier<CloudBackupState> {
 
   Future<void> setTargetEnabled(
     CloudBackupTargetId target,
-    bool enabled,
-  ) async {
+    bool enabled, {
+    bool syncSettings = true,
+  }) async {
     await ensureLoaded();
     state = switch (target) {
       CloudBackupTargetId.googleDrive => state.copyWith(driveEnabled: enabled),
       CloudBackupTargetId.oneDrive => state.copyWith(oneDriveEnabled: enabled),
     };
     await _persistMeta();
+    if (syncSettings) {
+      final intNotifier = ref.read(integrationSettingsProvider.notifier);
+      switch (target) {
+        case CloudBackupTargetId.googleDrive:
+          await intNotifier.setGoogleDriveBackupEnabled(enabled);
+        case CloudBackupTargetId.oneDrive:
+          await intNotifier.setOneDriveBackupEnabled(enabled);
+      }
+    }
   }
 
   Future<void> setFrequency(CloudBackupFrequency frequency) async {

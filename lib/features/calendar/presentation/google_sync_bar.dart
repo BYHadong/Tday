@@ -7,7 +7,9 @@ import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/google/gmail_suggestion_service.dart';
 import '../../../core/platform/google/google_sync_controller.dart';
+import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../theme/tday_theme.dart';
+import '../../integrations/data/integration_settings.dart';
 
 /// Compact Google Calendar/Tasks sync status bar + Gmail candidate trigger.
 class GoogleSyncBar extends ConsumerStatefulWidget {
@@ -22,7 +24,96 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
   bool _loadingGmail = false;
   String? _gmailError;
 
+  Future<bool> _ensureGoogleScopes(
+    Set<String> scopes, {
+    String? consentTitle,
+    String? consentBody,
+  }) async {
+    final session = ref.read(googleOAuthSessionProvider);
+    final acc = await session.currentAccount();
+    if (acc != null && OAuthScopes.hasAllScopes(acc.grantedScopes, scopes)) {
+      return true;
+    }
+    if (consentTitle != null && consentBody != null && mounted) {
+      final agreed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(consentTitle),
+          content: Text(consentBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('동의 및 연결'),
+            ),
+          ],
+        ),
+      );
+      if (agreed != true || !mounted) return false;
+    }
+    try {
+      await session.signIn(scopes: scopes);
+      return true;
+    } on OAuthException catch (e) {
+      if (!mounted) return false;
+      if (!e.cancelled) {
+        setState(() => _gmailError = e.message);
+      }
+      return false;
+    }
+  }
+
+  Future<void> _syncNow() async {
+    final notifier = ref.read(integrationSettingsProvider.notifier);
+    var settings = await notifier.ensureLoaded();
+    var calEnabled = settings.googleCalendarEnabled;
+    var tasksEnabled = settings.googleTasksEnabled;
+
+    if (!calEnabled && !tasksEnabled) {
+      final ok = await _ensureGoogleScopes(
+        {...OAuthScopes.googleCalendar, ...OAuthScopes.googleTasks},
+        consentTitle: 'Google 캘린더 · 할 일 연동 사용 동의',
+        consentBody: 'Tday의 일정과 할 일을 Google 캘린더 및 Google Tasks와 양방향 동기화합니다.',
+      );
+      if (!ok || !mounted) return;
+      await notifier.setGoogleCalendarEnabled(true);
+      await notifier.setGoogleTasksEnabled(true);
+      calEnabled = true;
+      tasksEnabled = true;
+    } else {
+      final required = <String>{
+        if (calEnabled) ...OAuthScopes.googleCalendar,
+        if (tasksEnabled) ...OAuthScopes.googleTasks,
+      };
+      final ok = await _ensureGoogleScopes(required);
+      if (!ok || !mounted) return;
+    }
+
+    await ref
+        .read(googleSyncControllerProvider.notifier)
+        .syncAll(calendarEnabled: calEnabled, tasksEnabled: tasksEnabled);
+  }
+
   Future<void> _fetchGmailCandidates() async {
+    final notifier = ref.read(integrationSettingsProvider.notifier);
+    final settings = await notifier.ensureLoaded();
+    final ok = await _ensureGoogleScopes(
+      OAuthScopes.gmailReadonly,
+      consentTitle: settings.gmailSuggestionsEnabled
+          ? null
+          : 'Gmail 일정 추천 사용 동의',
+      consentBody: settings.gmailSuggestionsEnabled
+          ? null
+          : '최근 14일 이내 메일의 메타데이터와 요약(snippet)을 읽기 전용으로 조회해 일정 후보를 추출합니다.',
+    );
+    if (!ok || !mounted) return;
+    if (!settings.gmailSuggestionsEnabled) {
+      await notifier.setGmailSuggestionsEnabled(true);
+    }
+
     setState(() {
       _loadingGmail = true;
       _gmailError = null;
@@ -167,11 +258,7 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh, size: 18),
-                  onPressed: syncState.isSyncing
-                      ? null
-                      : () => ref
-                            .read(googleSyncControllerProvider.notifier)
-                            .syncAll(),
+                  onPressed: syncState.isSyncing ? null : _syncNow,
                 ),
               ],
             ),
@@ -189,7 +276,28 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
                   ),
                   if (syncState.needsReauth)
                     TextButton(
-                      onPressed: () => context.push(TdayRoute.integrations),
+                      onPressed: () async {
+                        final settings = ref.read(integrationSettingsProvider);
+                        final required = <String>{
+                          if (settings.googleCalendarEnabled)
+                            ...OAuthScopes.googleCalendar,
+                          if (settings.googleTasksEnabled)
+                            ...OAuthScopes.googleTasks,
+                        };
+                        if (required.isEmpty) {
+                          await context.push(TdayRoute.integrations);
+                          return;
+                        }
+                        final ok = await _ensureGoogleScopes(required);
+                        if (ok && mounted) {
+                          await ref
+                              .read(googleSyncControllerProvider.notifier)
+                              .syncAll(
+                                calendarEnabled: settings.googleCalendarEnabled,
+                                tasksEnabled: settings.googleTasksEnabled,
+                              );
+                        }
+                      },
                       child: const Text('다시 연결'),
                     ),
                 ],

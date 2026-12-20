@@ -31,10 +31,60 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
   final Map<CloudBackupTargetId, bool> _loadingLists = {};
   final Map<CloudBackupTargetId, String?> _listErrors = {};
 
+  StreamSubscription<OAuthAccount?>? _googleSub;
+  StreamSubscription<OAuthAccount?>? _msSub;
+
   @override
   void initState() {
     super.initState();
+    _googleSub = ref.read(googleOAuthSessionProvider).accountChanges.listen((
+      acc,
+    ) {
+      _onAccountChanged(CloudBackupTargetId.googleDrive, acc);
+    });
+    _msSub = ref.read(microsoftOAuthSessionProvider).accountChanges.listen((
+      acc,
+    ) {
+      _onAccountChanged(CloudBackupTargetId.oneDrive, acc);
+    });
     Future.microtask(_loadAccountsAndLists);
+  }
+
+  @override
+  void dispose() {
+    _googleSub?.cancel();
+    _msSub?.cancel();
+    super.dispose();
+  }
+
+  Set<String> _scopesFor(CloudBackupTargetId target) => switch (target) {
+    CloudBackupTargetId.googleDrive => OAuthScopes.googleDrive,
+    CloudBackupTargetId.oneDrive => OAuthScopes.oneDrive,
+  };
+
+  OAuthSession _sessionFor(CloudBackupTargetId target) => switch (target) {
+    CloudBackupTargetId.googleDrive => ref.read(googleOAuthSessionProvider),
+    CloudBackupTargetId.oneDrive => ref.read(microsoftOAuthSessionProvider),
+  };
+
+  void _onAccountChanged(CloudBackupTargetId target, OAuthAccount? acc) {
+    if (!mounted) return;
+    setState(() {
+      if (target == CloudBackupTargetId.googleDrive) {
+        _googleAccount = acc;
+      } else {
+        _msAccount = acc;
+      }
+      _accountsLoaded = true;
+      if (acc == null) {
+        _snapshots.remove(target);
+        _listErrors.remove(target);
+      }
+    });
+    if (acc != null &&
+        OAuthScopes.hasAllScopes(acc.grantedScopes, _scopesFor(target))) {
+      unawaited(_refreshSnapshots(target));
+    }
   }
 
   Future<void> _loadAccountsAndLists() async {
@@ -45,16 +95,117 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
       ref.read(microsoftOAuthSessionProvider),
     );
     if (!mounted) return;
+    final backupState = ref.read(cloudBackupSchedulerProvider);
     setState(() {
       _googleAccount = google;
       _msAccount = ms;
       _accountsLoaded = true;
+      if (google != null &&
+          !OAuthScopes.hasAllScopes(
+            google.grantedScopes,
+            OAuthScopes.googleDrive,
+          ) &&
+          backupState.driveEnabled) {
+        _listErrors[CloudBackupTargetId.googleDrive] =
+            'Google Drive 접근 권한 승인이 필요합니다.';
+      }
+      if (ms != null &&
+          !OAuthScopes.hasAllScopes(ms.grantedScopes, OAuthScopes.oneDrive) &&
+          backupState.oneDriveEnabled) {
+        _listErrors[CloudBackupTargetId.oneDrive] = 'OneDrive 접근 권한 승인이 필요합니다.';
+      }
     });
-    if (google != null) {
+    if (google != null &&
+        OAuthScopes.hasAllScopes(
+          google.grantedScopes,
+          OAuthScopes.googleDrive,
+        )) {
       unawaited(_refreshSnapshots(CloudBackupTargetId.googleDrive));
     }
-    if (ms != null) {
+    if (ms != null &&
+        OAuthScopes.hasAllScopes(ms.grantedScopes, OAuthScopes.oneDrive)) {
       unawaited(_refreshSnapshots(CloudBackupTargetId.oneDrive));
+    }
+  }
+
+  Future<bool> _confirmTargetConsent(CloudBackupTargetId target) async {
+    final title = target == CloudBackupTargetId.googleDrive
+        ? 'Google Drive 백업 사용 동의'
+        : 'OneDrive 백업 사용 동의';
+    final body = target == CloudBackupTargetId.googleDrive
+        ? '암호화된 로컬 백업(.tdayenc) 파일만 Google Drive의 "Tday Backups" 폴더로 전송됩니다.'
+        : '암호화된 로컬 백업(.tdayenc) 파일만 OneDrive 앱 전용 폴더로 전송됩니다.';
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('동의 및 연결'),
+          ),
+        ],
+      ),
+    );
+    return agreed == true;
+  }
+
+  Future<bool> _signInAndEnableTarget(
+    CloudBackupTargetId target, {
+    required bool askConsent,
+    required bool enableTarget,
+  }) async {
+    if (askConsent) {
+      final agreed = await _confirmTargetConsent(target);
+      if (!agreed || !mounted) return false;
+    }
+    try {
+      final account = await _sessionFor(target)
+          .signIn(scopes: _scopesFor(target));
+      if (!mounted) return false;
+      setState(() {
+        if (target == CloudBackupTargetId.googleDrive) {
+          _googleAccount = account;
+        } else {
+          _msAccount = account;
+        }
+        _accountsLoaded = true;
+        _listErrors.remove(target);
+      });
+      if (enableTarget) {
+        await ref
+            .read(cloudBackupSchedulerProvider.notifier)
+            .setTargetEnabled(target, true);
+      }
+      unawaited(_refreshSnapshots(target));
+      return true;
+    } on OAuthException catch (e) {
+      if (!mounted) return false;
+      if (!e.cancelled) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            action: SnackBarAction(
+              label: '계정 설정',
+              onPressed: () async {
+                await context.push(TdayRoute.integrations);
+                if (mounted) await _loadAccountsAndLists();
+              },
+            ),
+          ),
+        );
+      }
+      return false;
+    } catch (e) {
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('연결 실패: $e')));
+      return false;
     }
   }
 
@@ -520,15 +671,33 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
                 ),
                 if (account == null)
                   OutlinedButton(
-                    onPressed: () => context.push(TdayRoute.integrations),
+                    onPressed: () => _signInAndEnableTarget(
+                      target,
+                      askConsent: true,
+                      enableTarget: true,
+                    ),
                     child: const Text('계정 연결'),
                   )
                 else
                   Switch(
                     value: enabled,
-                    onChanged: (v) => ref
-                        .read(cloudBackupSchedulerProvider.notifier)
-                        .setTargetEnabled(target, v),
+                    onChanged: (v) async {
+                      if (v &&
+                          !OAuthScopes.hasAllScopes(
+                            account.grantedScopes,
+                            _scopesFor(target),
+                          )) {
+                        await _signInAndEnableTarget(
+                          target,
+                          askConsent: false,
+                          enableTarget: true,
+                        );
+                        return;
+                      }
+                      await ref
+                          .read(cloudBackupSchedulerProvider.notifier)
+                          .setTargetEnabled(target, v);
+                    },
                   ),
               ],
             ),
@@ -555,7 +724,11 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
                     ),
                     if (status.needsReauth)
                       TextButton(
-                        onPressed: () => context.push(TdayRoute.integrations),
+                        onPressed: () => _signInAndEnableTarget(
+                          target,
+                          askConsent: false,
+                          enableTarget: false,
+                        ),
                         child: const Text('다시 연결'),
                       ),
                   ],
@@ -566,9 +739,29 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
               if (isLoading)
                 const Center(child: CircularProgressIndicator())
               else if (listError != null)
-                Text(
-                  listError,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        listError,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                    if (!OAuthScopes.hasAllScopes(
+                      account.grantedScopes,
+                      _scopesFor(target),
+                    ))
+                      TextButton(
+                        onPressed: () => _signInAndEnableTarget(
+                          target,
+                          askConsent: false,
+                          enableTarget: false,
+                        ),
+                        child: const Text('권한 허용'),
+                      ),
+                  ],
                 )
               else if (snapshots.isEmpty)
                 const Text('저장된 클라우드 백업이 없습니다.')

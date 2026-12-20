@@ -8,13 +8,6 @@ import 'cloud_backup_target.dart';
 import 'google_drive_backup_target.dart';
 import 'onedrive_backup_target.dart';
 
-const Set<String> _driveScopes = {'https://www.googleapis.com/auth/drive.file'};
-const Set<String> _oneDriveScopes = {
-  'Files.ReadWrite.AppFolder',
-  'offline_access',
-  'User.Read',
-};
-
 final cloudBackupClockProvider = Provider<DateTime Function()>(
   (ref) =>
       () => DateTime.now().toUtc(),
@@ -24,8 +17,10 @@ final googleDriveBackupTargetProvider = Provider<CloudBackupTarget>((ref) {
   final session = ref.watch(googleOAuthSessionProvider);
   final endpoints = ref.watch(cloudEndpointsProvider);
   final client = AuthorizedClient(
-    getToken: ({bool forceRefresh = false}) =>
-        session.accessToken(scopes: _driveScopes),
+    getToken: ({bool forceRefresh = false}) => session.accessToken(
+      scopes: OAuthScopes.googleDrive,
+      forceRefresh: forceRefresh,
+    ),
   );
   ref.onDispose(client.close);
   return GoogleDriveBackupTarget(client: client, endpoints: endpoints);
@@ -35,8 +30,10 @@ final oneDriveBackupTargetProvider = Provider<CloudBackupTarget>((ref) {
   final session = ref.watch(microsoftOAuthSessionProvider);
   final endpoints = ref.watch(cloudEndpointsProvider);
   final client = AuthorizedClient(
-    getToken: ({bool forceRefresh = false}) =>
-        session.accessToken(scopes: _oneDriveScopes),
+    getToken: ({bool forceRefresh = false}) => session.accessToken(
+      scopes: OAuthScopes.oneDrive,
+      forceRefresh: forceRefresh,
+    ),
   );
   ref.onDispose(client.close);
   return OneDriveBackupTarget(client: client, endpoints: endpoints);

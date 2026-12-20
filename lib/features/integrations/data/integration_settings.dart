@@ -98,17 +98,21 @@ class IntegrationSettings {
 
 class IntegrationSettingsNotifier extends Notifier<IntegrationSettings> {
   static const _storageKey = 'integration_settings_v1';
+  Future<IntegrationSettings>? _loadFuture;
 
   @override
   IntegrationSettings build() {
-    _load();
+    _loadFuture = _load();
     return const IntegrationSettings();
   }
 
-  Future<void> _load() async {
+  Future<IntegrationSettings> ensureLoaded() =>
+      _loadFuture ?? (_loadFuture = _load());
+
+  Future<IntegrationSettings> _load() async {
     final store = ref.read(secretStoreProvider);
     final raw = await store.read(_storageKey);
-    if (raw == null || raw.isEmpty) return;
+    if (raw == null || raw.isEmpty) return state;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
@@ -117,6 +121,7 @@ class IntegrationSettingsNotifier extends Notifier<IntegrationSettings> {
     } catch (_) {
       // Ignore malformed settings and keep defaults.
     }
+    return state;
   }
 
   Future<void> _save(IntegrationSettings next) async {
@@ -139,6 +144,18 @@ class IntegrationSettingsNotifier extends Notifier<IntegrationSettings> {
 
   Future<void> setGmailSuggestionsEnabled(bool enabled) =>
       _save(state.copyWith(gmailSuggestionsEnabled: enabled));
+
+  Future<void> clearGoogleServices() => _save(
+    state.copyWith(
+      googleDriveBackupEnabled: false,
+      googleCalendarEnabled: false,
+      googleTasksEnabled: false,
+      gmailSuggestionsEnabled: false,
+    ),
+  );
+
+  Future<void> clearMicrosoftServices() =>
+      _save(state.copyWith(oneDriveBackupEnabled: false));
 
   Future<void> setClientIdOverrides({
     String? googleDesktopClientId,

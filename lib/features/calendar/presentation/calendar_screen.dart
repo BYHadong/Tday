@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/data/data.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import '../../integrations/data/integration_settings.dart';
 import 'calendar_widgets.dart';
 import 'google_sync_bar.dart';
 
@@ -37,6 +39,20 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     _focusedMonth = DateTime(now.year, now.month, 1);
     _selectedDate = DateTime(now.year, now.month, now.day);
     _reservations = List.of(widget.reservations ?? const []);
+    Future.microtask(() async {
+      final settings = await ref
+          .read(integrationSettingsProvider.notifier)
+          .ensureLoaded();
+      if (!mounted) return;
+      if (settings.googleCalendarEnabled || settings.googleTasksEnabled) {
+        await ref
+            .read(googleSyncControllerProvider.notifier)
+            .syncAll(
+              calendarEnabled: settings.googleCalendarEnabled,
+              tasksEnabled: settings.googleTasksEnabled,
+            );
+      }
+    });
   }
 
   void _changeMonth(int delta) {
@@ -73,7 +89,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   Future<void> _openTodoDialog([TodoSchedule? existing]) async {
-    await showDialog<void>(
+    final result = await showDialog<({String action, TodoSchedule item})>(
       context: context,
       builder: (ctx) => _TodoEditDialog(
         store: _store,
@@ -82,6 +98,20 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         existing: existing,
       ),
     );
+    if (result == null || !mounted) return;
+    final settings = ref.read(integrationSettingsProvider);
+    final enabled = switch (result.item.type) {
+      TodoType.schedule => settings.googleCalendarEnabled,
+      TodoType.todo => settings.googleTasksEnabled,
+      TodoType.habit => false,
+    };
+    if (!enabled) return;
+    final sync = ref.read(googleSyncControllerProvider.notifier);
+    if (result.action == 'delete') {
+      await sync.pushDelete(result.item, enabled: true);
+    } else {
+      await sync.pushCreateOrUpdate(result.item, enabled: true);
+    }
   }
 
   @override
@@ -352,7 +382,7 @@ class _TodoEditDialogState extends State<_TodoEditDialog> {
           TextButton(
             onPressed: () {
               widget.store.deleteTodo(existing.id);
-              Navigator.of(context).pop();
+              Navigator.of(context).pop((action: 'delete', item: existing));
             },
             child: Text(
               '삭제',
@@ -375,22 +405,21 @@ class _TodoEditDialogState extends State<_TodoEditDialog> {
               hour,
               minute,
             ).toUtc();
-            widget.store.upsertTodo(
-              TodoSchedule(
-                id:
-                    existing?.id ??
-                    'todo_${DateTime.now().microsecondsSinceEpoch}',
-                title: title,
-                type: _type,
-                dueAtUtc: due,
-                isCompleted: existing?.isCompleted ?? false,
-                categoryId: _categoryId,
-                targetUnit: _unitCtrl.text.trim().isEmpty
-                    ? null
-                    : _unitCtrl.text.trim(),
-              ),
+            final item = TodoSchedule(
+              id:
+                  existing?.id ??
+                  'todo_${DateTime.now().microsecondsSinceEpoch}',
+              title: title,
+              type: _type,
+              dueAtUtc: due,
+              isCompleted: existing?.isCompleted ?? false,
+              categoryId: _categoryId,
+              targetUnit: _unitCtrl.text.trim().isEmpty
+                  ? null
+                  : _unitCtrl.text.trim(),
             );
-            Navigator.of(context).pop();
+            widget.store.upsertTodo(item);
+            Navigator.of(context).pop((action: 'upsert', item: item));
           },
           child: const Text('저장'),
         ),

@@ -45,6 +45,44 @@ void main() {
     expect(find.text('계정 연결'), findsNWidgets(2));
   });
 
+  testWidgets('CloudBackupScreen connects Google Drive directly and updates', (
+    tester,
+  ) async {
+    final store = TdayStore();
+    final secrets = InMemorySecretStore();
+    final google = FakeOAuthSession(provider: OAuthProviderId.google);
+    final ms = FakeOAuthSession(provider: OAuthProviderId.microsoft);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          tdayStoreSourceProvider.overrideWithValue(store),
+          secretStoreProvider.overrideWithValue(secrets),
+          googleOAuthSessionProvider.overrideWithValue(google),
+          microsoftOAuthSessionProvider.overrideWithValue(ms),
+        ],
+        child: MaterialApp(
+          theme: TdayTheme.light,
+          home: const CloudBackupScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('계정 연결').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Google Drive 백업 사용 동의'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '동의 및 연결'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('연결됨: tester@example.com'), findsOneWidget);
+    final acc = await google.currentAccount();
+    expect(
+      OAuthScopes.hasAllScopes(acc!.grantedScopes, OAuthScopes.googleDrive),
+      isTrue,
+    );
+  });
+
   testWidgets('CloudBackupScreen renders empty and error states', (
     tester,
   ) async {

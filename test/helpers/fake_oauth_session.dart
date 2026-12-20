@@ -44,7 +44,10 @@ class FakeOAuthSession implements OAuthSession {
   }
 
   @override
-  Future<String> accessToken({required Set<String> scopes}) async {
+  Future<String> accessToken({
+    required Set<String> scopes,
+    bool forceRefresh = false,
+  }) async {
     if (nextError != null) {
       final err = nextError!;
       nextError = null;
@@ -52,6 +55,12 @@ class FakeOAuthSession implements OAuthSession {
     }
     if (_account == null) {
       throw const OAuthException('Not signed in', needsReauth: true);
+    }
+    if (!OAuthScopes.hasAllScopes(_account!.grantedScopes, scopes)) {
+      throw const OAuthException(
+        '추가 권한이 필요합니다. 계정을 다시 연결해 주세요.',
+        needsReauth: true,
+      );
     }
     return _token;
   }

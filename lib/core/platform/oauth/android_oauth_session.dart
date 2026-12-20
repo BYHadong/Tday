@@ -85,7 +85,10 @@ class AndroidGoogleOAuthSession implements OAuthSession {
   }
 
   @override
-  Future<String> accessToken({required Set<String> scopes}) async {
+  Future<String> accessToken({
+    required Set<String> scopes,
+    bool forceRefresh = false,
+  }) async {
     await _ensureInitialized();
     final raw = await _secretStore.read(
       SecretKeys.oauthTokens(OAuthProviderId.google.name),
@@ -94,8 +97,9 @@ class AndroidGoogleOAuthSession implements OAuthSession {
     if (existing == null) {
       throw const OAuthException('Google 계정이 연결되어 있지 않습니다.', needsReauth: true);
     }
-    if (!existing.isExpiredOrExpiringSoon &&
-        existing.grantedScopes.containsAll(scopes)) {
+    if (!forceRefresh &&
+        !existing.isExpiredOrExpiringSoon &&
+        OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
       return existing.accessToken;
     }
     final user = await GoogleSignIn.instance.attemptLightweightAuthentication();
@@ -278,7 +282,10 @@ class AndroidMicrosoftOAuthSession implements OAuthSession {
   }
 
   @override
-  Future<String> accessToken({required Set<String> scopes}) async {
+  Future<String> accessToken({
+    required Set<String> scopes,
+    bool forceRefresh = false,
+  }) async {
     final existing = OAuthTokenSet.tryParse(
       await _secretStore.read(_secretKey),
     );
@@ -288,13 +295,13 @@ class AndroidMicrosoftOAuthSession implements OAuthSession {
         needsReauth: true,
       );
     }
-    if (!existing.grantedScopes.containsAll(scopes)) {
+    if (!OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
       throw const OAuthException(
         '추가 권한이 필요합니다. 계정을 다시 연결해 주세요.',
         needsReauth: true,
       );
     }
-    if (!existing.isExpiredOrExpiringSoon) {
+    if (!forceRefresh && !existing.isExpiredOrExpiringSoon) {
       return existing.accessToken;
     }
     final refreshToken = existing.refreshToken;

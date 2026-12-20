@@ -10,6 +10,8 @@ import 'android_oauth_session.dart';
 import 'oauth_config.dart';
 import 'pkce_loopback_oauth_session.dart';
 
+export 'oauth_scopes.dart';
+
 enum OAuthProviderId { google, microsoft }
 
 class OAuthAccount {
@@ -44,7 +46,10 @@ class OAuthException implements Exception {
 abstract interface class OAuthSession {
   Future<OAuthAccount?> currentAccount();
   Future<OAuthAccount> signIn({required Set<String> scopes});
-  Future<String> accessToken({required Set<String> scopes});
+  Future<String> accessToken({
+    required Set<String> scopes,
+    bool forceRefresh = false,
+  });
   Future<void> signOut();
   Stream<OAuthAccount?> get accountChanges;
 }
@@ -67,7 +72,10 @@ class NotConfiguredOAuthSession implements OAuthSession {
   }
 
   @override
-  Future<String> accessToken({required Set<String> scopes}) async {
+  Future<String> accessToken({
+    required Set<String> scopes,
+    bool forceRefresh = false,
+  }) async {
     throw OAuthException(
       '${provider.name} OAuth is not configured yet.',
       needsReauth: true,

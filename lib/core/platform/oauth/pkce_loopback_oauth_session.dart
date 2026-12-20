@@ -102,7 +102,7 @@ class PkceLoopbackOAuthSession implements OAuthSession {
         final code = params['code'];
 
         if (returnedState != state) {
-          _sendHtml(
+          await _sendHtml(
             request.response,
             HttpStatus.badRequest,
             '인증 상태(state)가 일치하지 않습니다. 창을 닫고 다시 시도해 주세요.',
@@ -117,7 +117,7 @@ class PkceLoopbackOAuthSession implements OAuthSession {
 
         if (error != null) {
           final cancelled = error == 'access_denied';
-          _sendHtml(
+          await _sendHtml(
             request.response,
             HttpStatus.ok,
             cancelled
@@ -136,7 +136,7 @@ class PkceLoopbackOAuthSession implements OAuthSession {
         }
 
         if (code == null || code.isEmpty) {
-          _sendHtml(
+          await _sendHtml(
             request.response,
             HttpStatus.badRequest,
             '인증 코드를 받지 못했습니다. 창을 닫고 다시 시도해 주세요.',
@@ -149,7 +149,7 @@ class PkceLoopbackOAuthSession implements OAuthSession {
           return;
         }
 
-        _sendHtml(
+        await _sendHtml(
           request.response,
           HttpStatus.ok,
           'Tday 계정 연결이 완료되었습니다. 이 창을 닫고 앱으로 돌아가 주세요.',
@@ -192,9 +192,11 @@ class PkceLoopbackOAuthSession implements OAuthSession {
       final refreshToken =
           tokenResponse['refresh_token'] as String? ?? existing?.refreshToken;
       final scopeStr = tokenResponse['scope'] as String?;
-      final granted = scopeStr != null && scopeStr.trim().isNotEmpty
+      final hasReturnedScopes = scopeStr != null && scopeStr.trim().isNotEmpty;
+      final returnedScopes = hasReturnedScopes
           ? scopeStr.trim().split(RegExp(r'\s+')).toSet()
           : requestedScopes;
+      final mergedScopes = {...?existing?.grantedScopes, ...returnedScopes};
 
       final profile = await _fetchUserInfo(accessToken);
       final tokenSet = OAuthTokenSet(
@@ -204,12 +206,23 @@ class PkceLoopbackOAuthSession implements OAuthSession {
         expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: expiresIn)),
         email: profile.$1,
         displayName: profile.$2,
-        grantedScopes: granted,
+        grantedScopes: mergedScopes,
       );
 
       await _writeTokens(tokenSet);
       final account = tokenSet.toAccount();
       _accountController.add(account);
+
+      if (hasReturnedScopes) {
+        final apiScopes = scopes.difference(_baseScopes());
+        if (apiScopes.isNotEmpty &&
+            !OAuthScopes.hasAllScopes(returnedScopes, apiScopes)) {
+          throw const OAuthException(
+            '동의 화면에서 필요한 권한을 모두 체크해 주세요.',
+            needsReauth: true,
+          );
+        }
+      }
       return account;
     } finally {
       await server.close(force: true);
@@ -217,7 +230,10 @@ class PkceLoopbackOAuthSession implements OAuthSession {
   }
 
   @override
-  Future<String> accessToken({required Set<String> scopes}) async {
+  Future<String> accessToken({
+    required Set<String> scopes,
+    bool forceRefresh = false,
+  }) async {
     final existing = await _readTokens();
     if (existing == null) {
       throw OAuthException(
@@ -225,10 +241,13 @@ class PkceLoopbackOAuthSession implements OAuthSession {
         needsReauth: true,
       );
     }
-    if (!existing.grantedScopes.containsAll(scopes)) {
-      throw OAuthException('추가 권한이 필요합니다. 계정을 다시 연결해 주세요.', needsReauth: true);
+    if (!OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
+      throw const OAuthException(
+        '추가 권한이 필요합니다. 계정을 다시 연결해 주세요.',
+        needsReauth: true,
+      );
     }
-    if (!existing.isExpiredOrExpiringSoon) {
+    if (!forceRefresh && !existing.isExpiredOrExpiringSoon) {
       return existing.accessToken;
     }
 
@@ -330,6 +349,7 @@ class PkceLoopbackOAuthSession implements OAuthSession {
       if (provider == OAuthProviderId.google) ...{
         'access_type': 'offline',
         'prompt': 'consent',
+        'include_granted_scopes': 'true',
       },
     };
     return Uri.parse(base).replace(queryParameters: params);
@@ -440,7 +460,11 @@ class PkceLoopbackOAuthSession implements OAuthSession {
     return base64UrlEncode(bytes).replaceAll('=', '');
   }
 
-  static void _sendHtml(HttpResponse response, int status, String message) {
+  static Future<void> _sendHtml(
+    HttpResponse response,
+    int status,
+    String message,
+  ) async {
     response.statusCode = status;
     response.headers.contentType = ContentType.html;
     response.write(
@@ -449,6 +473,6 @@ class PkceLoopbackOAuthSession implements OAuthSession {
       '<body style="font-family:sans-serif;padding:32px;text-align:center;">'
       '<h2>$message</h2></body></html>',
     );
-    response.close();
+    await response.close();
   }
 }

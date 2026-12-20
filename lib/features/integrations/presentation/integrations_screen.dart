@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
+import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
+import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../core/platform/secret_store.dart';
 import '../../../core/widgets/tday_state_view.dart';
@@ -94,9 +96,17 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
       _googleError = null;
     });
     try {
+      final settings = ref.read(integrationSettingsProvider);
+      final scopes = <String>{
+        ...OAuthScopes.googleBase,
+        if (settings.googleDriveBackupEnabled) ...OAuthScopes.googleDrive,
+        if (settings.googleCalendarEnabled) ...OAuthScopes.googleCalendar,
+        if (settings.googleTasksEnabled) ...OAuthScopes.googleTasks,
+        if (settings.gmailSuggestionsEnabled) ...OAuthScopes.gmailReadonly,
+      };
       final account = await ref
           .read(googleOAuthSessionProvider)
-          .signIn(scopes: {'openid', 'email', 'profile'});
+          .signIn(scopes: scopes);
       if (mounted) setState(() => _googleAccount = account);
     } on OAuthException catch (e) {
       if (mounted && !e.cancelled) {
@@ -118,6 +128,16 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
     });
     try {
       await ref.read(googleOAuthSessionProvider).signOut();
+      await ref
+          .read(integrationSettingsProvider.notifier)
+          .clearGoogleServices();
+      await ref
+          .read(cloudBackupSchedulerProvider.notifier)
+          .setTargetEnabled(
+            CloudBackupTargetId.googleDrive,
+            false,
+            syncSettings: false,
+          );
       if (mounted) setState(() => _googleAccount = null);
     } finally {
       if (mounted) setState(() => _googleBusy = false);
@@ -130,9 +150,14 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
       _microsoftError = null;
     });
     try {
+      final settings = ref.read(integrationSettingsProvider);
+      final scopes = <String>{
+        ...OAuthScopes.msBase,
+        if (settings.oneDriveBackupEnabled) ...OAuthScopes.oneDrive,
+      };
       final account = await ref
           .read(microsoftOAuthSessionProvider)
-          .signIn(scopes: {'offline_access', 'User.Read'});
+          .signIn(scopes: scopes);
       if (mounted) setState(() => _microsoftAccount = account);
     } on OAuthException catch (e) {
       if (mounted && !e.cancelled) {
@@ -154,6 +179,16 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
     });
     try {
       await ref.read(microsoftOAuthSessionProvider).signOut();
+      await ref
+          .read(integrationSettingsProvider.notifier)
+          .clearMicrosoftServices();
+      await ref
+          .read(cloudBackupSchedulerProvider.notifier)
+          .setTargetEnabled(
+            CloudBackupTargetId.oneDrive,
+            false,
+            syncSettings: false,
+          );
       if (mounted) setState(() => _microsoftAccount = null);
     } finally {
       if (mounted) setState(() => _microsoftBusy = false);
@@ -183,6 +218,8 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
 
   Future<void> _toggleService({
     required bool nextValue,
+    required OAuthProviderId provider,
+    required Set<String> requiredScopes,
     required String title,
     required String consentBody,
     required Future<void> Function(bool) onApply,
@@ -208,9 +245,88 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         ],
       ),
     );
-    if (agreed == true) {
-      await onApply(true);
+    if (agreed != true || !mounted) return;
+
+    final session = provider == OAuthProviderId.google
+        ? ref.read(googleOAuthSessionProvider)
+        : ref.read(microsoftOAuthSessionProvider);
+    final acc = await session.currentAccount();
+    if (acc == null ||
+        !OAuthScopes.hasAllScopes(acc.grantedScopes, requiredScopes)) {
+      setState(() {
+        if (provider == OAuthProviderId.google) {
+          _googleBusy = true;
+          _googleError = null;
+        } else {
+          _microsoftBusy = true;
+          _microsoftError = null;
+        }
+      });
+      try {
+        final signedIn = await session.signIn(scopes: requiredScopes);
+        if (!mounted) return;
+        setState(() {
+          if (provider == OAuthProviderId.google) {
+            _googleAccount = signedIn;
+          } else {
+            _microsoftAccount = signedIn;
+          }
+        });
+      } on OAuthException catch (e) {
+        if (!mounted) return;
+        if (!e.cancelled) {
+          setState(() {
+            if (provider == OAuthProviderId.google) {
+              _googleError = e.message;
+            } else {
+              _microsoftError = e.message;
+            }
+          });
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.message)));
+        }
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        final msg = '연결 실패: $e';
+        setState(() {
+          if (provider == OAuthProviderId.google) {
+            _googleError = msg;
+          } else {
+            _microsoftError = msg;
+          }
+        });
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(msg)));
+        return;
+      } finally {
+        if (mounted) {
+          setState(() {
+            if (provider == OAuthProviderId.google) {
+              _googleBusy = false;
+            } else {
+              _microsoftBusy = false;
+            }
+          });
+        }
+      }
     }
+
+    await onApply(true);
+  }
+
+  Future<void> _resetAdvancedConfig() async {
+    _googleDesktopIdCtrl.clear();
+    _googleDesktopSecretCtrl.clear();
+    _googleServerIdCtrl.clear();
+    _msClientIdCtrl.clear();
+    await ref.read(integrationSettingsProvider.notifier).setClientIdOverrides();
+    await ref
+        .read(secretStoreProvider)
+        .delete(SecretKeys.googleDesktopClientSecret);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('기본 OAuth 설정으로 초기화되었습니다.')));
   }
 
   Future<void> _saveAdvancedConfig() async {
@@ -283,9 +399,20 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
               value: settings.googleDriveBackupEnabled,
               onChanged: (v) => _toggleService(
                 nextValue: v,
+                provider: OAuthProviderId.google,
+                requiredScopes: OAuthScopes.googleDrive,
                 title: 'Google Drive 백업',
                 consentBody: '암호화된 로컬 백업(.tdayenc) 파일만 Google Drive의 "Tday Backups" 폴더로 전송됩니다.',
-                onApply: notifier.setGoogleDriveBackupEnabled,
+                onApply: (enabled) async {
+                  await ref
+                      .read(cloudBackupSchedulerProvider.notifier)
+                      .setTargetEnabled(
+                        CloudBackupTargetId.googleDrive,
+                        enabled,
+                        syncSettings: false,
+                      );
+                  await notifier.setGoogleDriveBackupEnabled(enabled);
+                },
               ),
             ),
             SwitchListTile(
@@ -296,10 +423,21 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
               value: settings.oneDriveBackupEnabled,
               onChanged: (v) => _toggleService(
                 nextValue: v,
+                provider: OAuthProviderId.microsoft,
+                requiredScopes: OAuthScopes.oneDrive,
                 title: 'OneDrive 백업',
                 consentBody:
                     '암호화된 로컬 백업(.tdayenc) 파일만 OneDrive 앱 전용 폴더로 전송됩니다.',
-                onApply: notifier.setOneDriveBackupEnabled,
+                onApply: (enabled) async {
+                  await ref
+                      .read(cloudBackupSchedulerProvider.notifier)
+                      .setTargetEnabled(
+                        CloudBackupTargetId.oneDrive,
+                        enabled,
+                        syncSettings: false,
+                      );
+                  await notifier.setOneDriveBackupEnabled(enabled);
+                },
               ),
             ),
             SwitchListTile(
@@ -308,6 +446,8 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
               value: settings.googleCalendarEnabled,
               onChanged: (v) => _toggleService(
                 nextValue: v,
+                provider: OAuthProviderId.google,
+                requiredScopes: OAuthScopes.googleCalendar,
                 title: 'Google 캘린더',
                 consentBody:
                     'Tday의 일정(제목, 시간, 장소, 메모)이 Google 캘린더 API로 전송·동기화됩니다.',
@@ -320,6 +460,8 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
               value: settings.googleTasksEnabled,
               onChanged: (v) => _toggleService(
                 nextValue: v,
+                provider: OAuthProviderId.google,
+                requiredScopes: OAuthScopes.googleTasks,
                 title: 'Google Tasks',
                 consentBody: 'Tday의 할 일(제목, 마감일, 완료 여부, 메모)이 Google Tasks API로 전송·동기화됩니다.',
                 onApply: notifier.setGoogleTasksEnabled,
@@ -331,6 +473,8 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
               value: settings.gmailSuggestionsEnabled,
               onChanged: (v) => _toggleService(
                 nextValue: v,
+                provider: OAuthProviderId.google,
+                requiredScopes: OAuthScopes.gmailReadonly,
                 title: 'Gmail 일정 추천',
                 consentBody: '최근 14일 이내 메일의 메타데이터와 요약(snippet)을 읽기 전용으로 조회해 일정 후보를 추출합니다.',
                 onApply: notifier.setGmailSuggestionsEnabled,
@@ -385,13 +529,25 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  '비워 두면 앱에 내장된 기본 Google OAuth 설정을 사용합니다.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton(
-                    onPressed: _saveAdvancedConfig,
-                    child: const Text('설정 저장'),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _resetAdvancedConfig,
+                      child: const Text('기본값으로 초기화'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _saveAdvancedConfig,
+                      child: const Text('설정 저장'),
+                    ),
+                  ],
                 ),
               ],
             ),

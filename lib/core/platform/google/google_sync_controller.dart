@@ -249,10 +249,8 @@ final googleCalendarServiceProvider = Provider<GoogleCalendarService>((ref) {
   final endpoints = ref.watch(cloudEndpointsProvider);
   final client = AuthorizedClient(
     getToken: ({bool forceRefresh = false}) => session.accessToken(
-      scopes: const {
-        'https://www.googleapis.com/auth/calendar.events',
-        'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-      },
+      scopes: OAuthScopes.googleCalendar,
+      forceRefresh: forceRefresh,
     ),
   );
   return HttpGoogleCalendarService(client: client, endpoints: endpoints);
@@ -263,7 +261,8 @@ final googleTasksServiceProvider = Provider<GoogleTasksService>((ref) {
   final endpoints = ref.watch(cloudEndpointsProvider);
   final client = AuthorizedClient(
     getToken: ({bool forceRefresh = false}) => session.accessToken(
-      scopes: const {'https://www.googleapis.com/auth/tasks'},
+      scopes: OAuthScopes.googleTasks,
+      forceRefresh: forceRefresh,
     ),
   );
   return HttpGoogleTasksService(client: client, endpoints: endpoints);
@@ -274,7 +273,8 @@ final gmailSuggestionServiceProvider = Provider<GmailSuggestionService>((ref) {
   final endpoints = ref.watch(cloudEndpointsProvider);
   final client = AuthorizedClient(
     getToken: ({bool forceRefresh = false}) => session.accessToken(
-      scopes: const {'https://www.googleapis.com/auth/gmail.readonly'},
+      scopes: OAuthScopes.gmailReadonly,
+      forceRefresh: forceRefresh,
     ),
   );
   return HttpGmailSuggestionService(client: client, endpoints: endpoints);
