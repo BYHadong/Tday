@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tday — 프라이버시 퍼스트 AI 라이프로그</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --brand: #0B7FC0;
+      --brand-soft: rgba(11, 127, 192, 0.10);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1220;
+        --surface: #111a2e;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #1e293b;
+        --brand: #38bdf8;
+        --brand-soft: rgba(56, 189, 248, 0.12);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .wrap {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      margin-bottom: 28px;
+    }
+    header img {
+      width: 64px;
+      height: 64px;
+      border-radius: 16px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.9rem;
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .lead {
+      font-size: 1.08rem;
+      color: var(--muted);
+      margin: 0 0 28px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 1.15rem;
+      color: var(--brand);
+    }
+    ul {
+      margin: 0;
+      padding-left: 20px;
+    }
+    li { margin-bottom: 8px; }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 24px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+    .btn.primary {
+      background: var(--brand);
+      color: #ffffff;
+      border-color: var(--brand);
+    }
+    footer {
+      margin-top: 40px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <img src="icon.png" alt="Tday 아이콘">
+      <div>
+        <h1>Tday</h1>
+        <span class="badge">개인 프로젝트 · Privacy-First AI Lifelog</span>
+      </div>
+    </header>
+
+    <p class="lead">
+      프라이버시 퍼스트 AI 라이프로그 — 일과·지출·일정을 기기 안에서 정리하는 개인 비서입니다.
+    </p>
+
+    <section class="card">
+      <h2>주요 기능</h2>
+      <ul>
+        <li><strong>타임라인 · 가계부 · 캘린더</strong>: 하루의 활동, 지출, 할 일과 습관을 한 곳에서 기록하고 관리합니다.</li>
+        <li><strong>로컬 AI 자동 일기</strong>: 기기 내 로컬 모델(Ollama)을 기본으로 사용해 외부 전송 없이 오늘의 일기를 정리합니다.</li>
+        <li><strong>선택형 BYOK</strong>: 원할 경우 사용자가 직접 발급한 OpenAI, Google Gemini, Anthropic API 키를 연결해 일기·검색 품질을 높일 수 있습니다.</li>
+        <li><strong>암호화 백업</strong>: AES-256-GCM으로 암호화한 백업 파일을 로컬이나 Google Drive · OneDrive에 보관할 수 있습니다.</li>
+        <li><strong>Google 연동 (선택)</strong>: Google 캘린더 · Google Tasks 양방향 연동 및 Gmail 최근 메일 기반 일정 후보 추천(읽기 전용)을 지원합니다.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>프라이버시 원칙</h2>
+      <p style="margin: 0; color: var(--muted);">
+        Tday에는 개발자가 운영하는 중앙 서버가 없습니다. 모든 데이터는 사용자 기기의 암호화된 저장소에 보관되며,
+        PC와 휴대폰 간 동기화도 같은 로컬 네트워크(LAN) 안에서 사용자 기기끼리만 이루어집니다.
+        클라우드 백업, Google 연동, BYOK 기능은 모두 사용자가 직접 켜고 동의한 경우에만 동작합니다.
+      </p>
+    </section>
+
+    <div class="links">
+      <a class="btn primary" href="privacy.html">개인정보처리방침</a>
+      <a class="btn" href="https://github.com/BYHadong/Tday" target="_blank" rel="noopener">GitHub 저장소</a>
+      <a class="btn" href="mailto:byou0070@gmail.com">문의: byou0070@gmail.com</a>
+    </div>
+
+    <footer>
+      © 2026 Tday (Personal Project). Contact: byou0070@gmail.com
+    </footer>
+  </div>
+</body>
+</html>
