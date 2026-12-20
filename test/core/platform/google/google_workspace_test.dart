@@ -233,7 +233,9 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await container.read(googleSyncControllerProvider.notifier).syncAll();
+      await container
+          .read(googleSyncControllerProvider.notifier)
+          .syncAll(calendarEnabled: true, tasksEnabled: true);
       expect(store.todos.any((t) => t.externalId == 'e1'), isTrue);
       expect(container.read(googleSyncControllerProvider).lastError, isNull);
     });

@@ -42,6 +42,10 @@ class TdayStore extends ChangeNotifier {
     : _clock = clock ?? defaultClock {
     if (seed) {
       loadSampleSeedData(notify: false);
+    } else {
+      _categories
+        ..clear()
+        ..addAll(TdaySeedData.categories());
     }
   }
 
@@ -138,6 +142,62 @@ class TdayStore extends ChangeNotifier {
     if (syncToken != null) _googleCalendarSyncToken = syncToken;
     if (lastSyncAtUtc != null) _lastGoogleSyncAtUtc = lastSyncAtUtc;
     _commit();
+  }
+
+  /// Clears the stored Google Calendar incremental syncToken so the next sync
+  /// performs a full list (e.g. after a 410 GONE response).
+  void clearGoogleCalendarSyncToken() {
+    if (_googleCalendarSyncToken == null) return;
+    _googleCalendarSyncToken = null;
+    _commit();
+  }
+
+  /// Removes any demo/sample seed records from the store and ensures all
+  /// default categories exist. Returns `true` if the store was modified.
+  bool purgeDemoSeedData({bool notify = true}) {
+    const demoIds = TdaySeedData.demoEntityIds;
+    var changed = false;
+
+    void removeWhereChanged<T>(List<T> list, bool Function(T) test) {
+      final before = list.length;
+      list.removeWhere(test);
+      if (list.length != before) changed = true;
+    }
+
+    removeWhereChanged(_activities, (a) => demoIds.contains(a.id));
+    removeWhereChanged(_payments, (p) => demoIds.contains(p.id));
+    removeWhereChanged(_subscriptions, (s) => demoIds.contains(s.id));
+    removeWhereChanged(_budgets, (b) => demoIds.contains(b.id));
+    removeWhereChanged(_todos, (t) => demoIds.contains(t.id));
+    removeWhereChanged(
+      _habitLogs,
+      (h) => demoIds.contains(h.id) || demoIds.contains(h.todoScheduleId),
+    );
+    removeWhereChanged(_routineTemplates, (r) => demoIds.contains(r.id));
+    removeWhereChanged(_rawNotifications, (n) => demoIds.contains(n.id));
+    removeWhereChanged(_reservations, (r) => demoIds.contains(r.id));
+    removeWhereChanged(_ragChunks, (r) => demoIds.contains(r.id));
+    removeWhereChanged(
+      _changeLogs,
+      (c) => demoIds.contains(c.id) || demoIds.contains(c.entityId),
+    );
+
+    final existingCategoryIds = _categories.map((c) => c.id).toSet();
+    for (final cat in TdaySeedData.categories()) {
+      if (!existingCategoryIds.contains(cat.id)) {
+        _categories.add(cat);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      if (notify) {
+        _commit();
+      } else {
+        onPersist?.call(toJson());
+      }
+    }
+    return changed;
   }
 
   /// Inserts or updates a [TodoSchedule] from Google without duplicating
@@ -1358,7 +1418,7 @@ class TdayStore extends ChangeNotifier {
   }
 
   Map<String, Object?> toJson() => {
-    'schemaVersion': 2,
+    'schemaVersion': 3,
     'themeMode': _themeMode.name,
     'appSettings': _appSettings.toJson(),
     'llmConfig': _llmConfig.toJson(),

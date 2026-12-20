@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +25,26 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
   List<GmailScheduleCandidate> _gmailCandidates = const [];
   bool _loadingGmail = false;
   String? _gmailError;
+  OAuthAccount? _googleAccount;
+  StreamSubscription<OAuthAccount?>? _googleSub;
+
+  @override
+  void initState() {
+    super.initState();
+    final session = ref.read(googleOAuthSessionProvider);
+    _googleSub = session.accountChanges.listen((acc) {
+      if (mounted) setState(() => _googleAccount = acc);
+    });
+    session.currentAccount().then((acc) {
+      if (mounted) setState(() => _googleAccount = acc);
+    });
+  }
+
+  @override
+  void dispose() {
+    _googleSub?.cancel();
+    super.dispose();
+  }
 
   Future<bool> _ensureGoogleScopes(
     Set<String> scopes, {
@@ -74,15 +96,13 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
 
     if (!calEnabled && !tasksEnabled) {
       final ok = await _ensureGoogleScopes(
-        {...OAuthScopes.googleCalendar, ...OAuthScopes.googleTasks},
-        consentTitle: 'Google 캘린더 · 할 일 연동 사용 동의',
-        consentBody: 'Tday의 일정과 할 일을 Google 캘린더 및 Google Tasks와 양방향 동기화합니다.',
+        OAuthScopes.googleCalendar,
+        consentTitle: 'Google 캘린더 연동 사용 동의',
+        consentBody: 'Tday의 일정을 Google 캘린더와 양방향 동기화합니다.',
       );
       if (!ok || !mounted) return;
       await notifier.setGoogleCalendarEnabled(true);
-      await notifier.setGoogleTasksEnabled(true);
       calEnabled = true;
-      tasksEnabled = true;
     } else {
       final required = <String>{
         if (calEnabled) ...OAuthScopes.googleCalendar,
@@ -180,7 +200,15 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
   Widget build(BuildContext context) {
     final syncState = ref.watch(googleSyncControllerProvider);
     final store = ref.watch(tdayStoreProvider);
+    final settings = ref.watch(integrationSettingsProvider);
     final lastSync = syncState.lastSyncedAtUtc ?? store.lastGoogleSyncAtUtc;
+    final missingCalScope =
+        settings.googleCalendarEnabled &&
+        _googleAccount != null &&
+        !OAuthScopes.hasAllScopes(
+          _googleAccount!.grantedScopes,
+          OAuthScopes.googleCalendarEvents,
+        );
 
     return Card(
       margin: EdgeInsets.zero,
@@ -234,7 +262,10 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
                         store.setSelectedGoogleCalendarId(v);
                         ref
                             .read(googleSyncControllerProvider.notifier)
-                            .syncAll();
+                            .syncAll(
+                              calendarEnabled: settings.googleCalendarEnabled,
+                              tasksEnabled: settings.googleTasksEnabled,
+                            );
                       }
                     },
                   ),
@@ -262,6 +293,24 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
                 ),
               ],
             ),
+            if (missingCalScope) ...[
+              const SizedBox(height: TdaySpace.s8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Google 캘린더 권한이 필요합니다.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        _ensureGoogleScopes(OAuthScopes.googleCalendar),
+                    child: const Text('권한 허용'),
+                  ),
+                ],
+              ),
+            ],
             if (syncState.lastError != null) ...[
               const SizedBox(height: TdaySpace.s8),
               Row(

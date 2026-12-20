@@ -18,7 +18,7 @@ import 'package:tday/features/settings/data/llm_runtime_controller.dart';
 
 import '../test/helpers/fake_oauth_session.dart';
 
-const String _shotDir = r'D:\project\tday\test\전수테스트\4차\screenshots\desktop';
+const String _shotDir = r'D:\project\tday\test\전수테스트\5차\screenshots\desktop';
 
 class _FakeLocalLlmService implements LocalLlmService {
   @override
@@ -173,7 +173,7 @@ Future<void> _mountApp(
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Round 4 Desktop & Tablet Exhaustive QA', (tester) async {
+  testWidgets('Round 5 Desktop & Tablet Exhaustive QA (v0.2.2)', (tester) async {
     final recordedErrors = <String>[];
     final originalOnError = FlutterError.onError;
     FlutterError.onError = (details) {
@@ -182,6 +182,12 @@ void main() {
     };
 
     try {
+      // 0. Clean vault cold start check (0 demo items, 12 default categories)
+      final cleanStore = TdayStore(seed: false);
+      expect(cleanStore.activities, isEmpty);
+      expect(cleanStore.payments, isEmpty);
+      expect(cleanStore.categories.length, 12);
+
       final store = TdayStore(seed: true);
       final secretStore = InMemorySecretStore();
       await secretStore.write(
@@ -333,15 +339,57 @@ void main() {
         msAuth: msAuth,
         driveTarget: driveTarget,
         oneDriveTarget: oneDriveTarget,
-        deepLink: '/ledger',
+        deepLink: '/calendar',
       );
-      await _capture(tester, boundaryKey, '22_tablet_dark_ledger.png');
+      await _capture(tester, boundaryKey, '22_tablet_dark_calendar.png');
+
+      // 4b. Calendar '루틴' tab & Authoring Modal on Desktop Light
+      store.setThemeMode(ThemeMode.light);
+      await _mountApp(
+        tester,
+        boundaryKey: boundaryKey,
+        size: const Size(1440, 900),
+        store: store,
+        secretStore: secretStore,
+        googleAuth: googleAuth,
+        msAuth: msAuth,
+        driveTarget: driveTarget,
+        oneDriveTarget: oneDriveTarget,
+        deepLink: '/calendar',
+      );
+      final routineTab = find.text('루틴');
+      if (routineTab.evaluate().isNotEmpty) {
+        await tester.tap(routineTab.first);
+        await _pumpFrames(tester, 6);
+        await _capture(tester, boundaryKey, '23_desktop_light_calendar_routine.png');
+      }
+
+      // 4c. QuickCaptureSheet (Home + button) in Desktop Light & Dark
+      await _mountApp(
+        tester,
+        boundaryKey: boundaryKey,
+        size: const Size(1440, 900),
+        store: store,
+        secretStore: secretStore,
+        googleAuth: googleAuth,
+        msAuth: msAuth,
+        driveTarget: driveTarget,
+        oneDriveTarget: oneDriveTarget,
+        deepLink: '/home',
+      );
+      final addIcon = find.byIcon(Icons.add);
+      if (addIcon.evaluate().isNotEmpty) {
+        await tester.tap(addIcon.first);
+        await _pumpFrames(tester, 6);
+        await _capture(tester, boundaryKey, '24_desktop_light_quick_capture.png');
+      }
 
       // 5. Cold-restart persistence check
       final jsonStr = jsonEncode(store.toJson());
       final restored = TdayStore();
       restored.loadFromJson(jsonDecode(jsonStr) as Map<String, dynamic>);
       expect(restored.categories, isNotEmpty);
+      expect(restored.categories.length, 12);
 
       // Verify zero FlutterError exceptions / overflows
       expect(

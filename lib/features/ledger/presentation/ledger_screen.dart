@@ -57,42 +57,42 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   }
 
   void _openReviewDialog(List<PaymentLog> items) {
-    showDialog<void>(
+    showTdayAuthoringModal<void>(
       context: context,
       builder: (_) => LowConfidenceReviewDialog(store: _store, items: items),
     );
   }
 
   void _openEditDialog(PaymentLog payment) {
-    showDialog<void>(
+    showTdayAuthoringModal<void>(
       context: context,
       builder: (_) => PaymentEditDialog(store: _store, payment: payment),
     );
   }
 
   void _openCsvUpload() {
-    showDialog<int>(
+    showTdayAuthoringModal<int>(
       context: context,
       builder: (_) => CsvStatementUploadDialog(store: _store),
     );
   }
 
   void _openSubscriptionDialog([Subscription? sub]) {
-    showDialog<void>(
+    showTdayAuthoringModal<void>(
       context: context,
       builder: (_) => SubscriptionEditDialog(store: _store, subscription: sub),
     );
   }
 
   void _openBudgetDialog() {
-    showDialog<void>(
+    showTdayAuthoringModal<void>(
       context: context,
       builder: (_) => BudgetEditDialog(store: _store, monthKey: _monthKey),
     );
   }
 
   void _openAddExpenseDialog() {
-    showDialog<void>(
+    showTdayAuthoringModal<void>(
       context: context,
       builder: (_) => ManualExpenseAddDialog(store: _store),
     );
@@ -356,6 +356,11 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               for (final cat in expenseCats) ...[
                 const SizedBox(width: TdaySpace.s8),
                 ChoiceChip(
+                  avatar: TdayCategoryIcon(
+                    iconName: cat.iconName,
+                    categoryName: cat.name,
+                    size: 16,
+                  ),
                   label: Text(cat.name),
                   labelPadding: const EdgeInsets.symmetric(
                     horizontal: TdaySpace.s8,

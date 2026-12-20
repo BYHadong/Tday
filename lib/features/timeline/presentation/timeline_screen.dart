@@ -205,7 +205,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   }
 
   void _addManualPayment(List<ActivityBlock> dayBlocks) {
-    showDialog<void>(
+    showTdayAuthoringModal<void>(
       context: context,
       builder: (ctx) => _ManualPaymentDialog(
         store: _store,
@@ -247,7 +247,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     final defaultCat = timeCats.isNotEmpty
         ? timeCats.first.id
         : _store.categories.first.id;
-    showDialog<void>(
+    showTdayAuthoringModal<void>(
       context: context,
       builder: (context) => RoutineTemplateDialog(
         templates: _store.routineTemplates,
@@ -298,10 +298,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   }
 
   void _openBlockEditor(ActivityBlock? existing) {
-    showModalBottomSheet<void>(
+    showTdayAuthoringModal<void>(
       context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
       builder: (context) => _BlockEditorSheet(
         store: _store,
         clock: widget.clock,
@@ -639,98 +637,204 @@ class _BlockEditorSheetState extends State<_BlockEditorSheet> {
     );
   }
 
+  Future<void> _pickTime(TextEditingController controller) async {
+    final parsed = _parseHhmm(controller.text, widget.selectedDayStart);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: parsed.hour, minute: parsed.minute),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      controller.text =
+          '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    });
+  }
+
+  void _applyDurationChip(String label) {
+    final minutes = switch (label) {
+      '+30분' => 30,
+      '1시간' => 60,
+      '1시간 30분' => 90,
+      '2시간' => 120,
+      _ => 60,
+    };
+    final startLocal = _parseHhmm(
+      _startController.text,
+      widget.selectedDayStart,
+    );
+    final endLocal = startLocal.add(Duration(minutes: minutes));
+    final crossesMidnight =
+        endLocal.day != startLocal.day ||
+        endLocal.month != startLocal.month ||
+        endLocal.year != startLocal.year;
+    setState(() {
+      _endController.text = _hhmm(endLocal);
+      _endsNextDay = crossesMidnight;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: TdaySpace.s24,
-        right: TdaySpace.s24,
-        top: TdaySpace.s24,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + TdaySpace.s24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.existing == null ? '새 일과 추가' : '일과 편집',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              if (widget.existing != null &&
-                  widget.existing!.id.isNotEmpty) ...[
+    final tday = context.tdayColors;
+    final tt = Theme.of(context).textTheme;
+    final timeCats = widget.store.categories
+        .where((c) => c.type != CategoryType.expense || c.id == _categoryId)
+        .toList();
+    final isEditing = widget.existing != null && widget.existing!.id.isNotEmpty;
+
+    return TdayAuthoringShell(
+      heroIcon: Icons.view_timeline_rounded,
+      title: isEditing ? '일과 편집' : '새 일과 추가',
+      headerTrailing: isEditing
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 IconButton(
                   tooltip: '일과 삭제',
                   onPressed: _confirmDelete,
-                  icon: const Icon(Icons.delete_outline),
+                  icon: Icon(
+                    Icons.delete_outline,
+                    color: tday.authoringHeaderFg,
+                  ),
                 ),
-                TextButton(onPressed: _openHistory, child: const Text('변경 이력')),
+                TextButton(
+                  onPressed: _openHistory,
+                  child: Text(
+                    '변경 이력',
+                    style: tt.labelLarge?.copyWith(
+                      color: tday.authoringHeaderFg,
+                    ),
+                  ),
+                ),
               ],
-            ],
+            )
+          : null,
+      onSubmit: _save,
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.category_outlined,
+          title: '카테고리',
+          child: TdayAuthoringCategoryPicker(
+            categories: timeCats,
+            selectedId: _categoryId,
+            onSelected: (cat) => setState(() => _categoryId = cat.id),
           ),
-          const SizedBox(height: TdaySpace.s12),
-          DropdownButtonFormField<String>(
-            initialValue: _categoryId,
-            decoration: const InputDecoration(labelText: '카테고리'),
-            items: [
-              for (final c in widget.store.categories.where(
-                (c) => c.type != CategoryType.expense || c.id == _categoryId,
-              ))
-                DropdownMenuItem(value: c.id, child: Text(c.name)),
-            ],
-            onChanged: (v) {
-              if (v != null) setState(() => _categoryId = v);
-            },
-          ),
-          const SizedBox(height: TdaySpace.s12),
-          TextField(
+        ),
+        TdayAuthoringSectionCard(
+          icon: Icons.edit_outlined,
+          title: '일과 제목',
+          child: TextField(
             controller: _titleController,
-            decoration: const InputDecoration(labelText: '일과 제목'),
+            decoration: TdayAuthoringInputDecoration.of(
+              context,
+              hintText: '예: 오전 집중 업무',
+            ).copyWith(labelText: '일과 제목'),
           ),
-          const SizedBox(height: TdaySpace.s8),
-          Row(
+        ),
+        TdayAuthoringSectionCard(
+          icon: Icons.schedule_outlined,
+          title: '시간',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _startController,
-                  decoration: const InputDecoration(labelText: '시작 (HH:mm)'),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _startController,
+                      decoration: TdayAuthoringInputDecoration.of(context)
+                          .copyWith(
+                            labelText: '시작 (HH:mm)',
+                            suffixIcon: IconButton(
+                              tooltip: '시작 시간 선택',
+                              icon: const Icon(Icons.access_time, size: 18),
+                              onPressed: () => _pickTime(_startController),
+                            ),
+                          ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TdaySpace.s8,
+                    ),
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 18,
+                      color: tday.authoringCardMutedFg,
+                    ),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: _endController,
+                      decoration: TdayAuthoringInputDecoration.of(context)
+                          .copyWith(
+                            labelText: '종료 (HH:mm)',
+                            suffixIcon: IconButton(
+                              tooltip: '종료 시간 선택',
+                              icon: const Icon(Icons.access_time, size: 18),
+                              onPressed: () => _pickTime(_endController),
+                            ),
+                          ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: TdaySpace.s8),
-              Expanded(
-                child: TextField(
-                  controller: _endController,
-                  decoration: const InputDecoration(labelText: '종료 (HH:mm)'),
+              const SizedBox(height: TdaySpace.s12),
+              TdayAuthoringQuickChips(
+                labels: const ['+30분', '1시간', '1시간 30분', '2시간'],
+                onTap: _applyDurationChip,
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              Material(
+                color: tday.authoringFieldBg,
+                borderRadius: BorderRadius.circular(TdayRadius.md),
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                  ),
+                  title: const Text('익일 종료 (자정 연결)'),
+                  value: _endsNextDay,
+                  onChanged: (v) => setState(() => _endsNextDay = v),
                 ),
               ),
             ],
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('익일 종료 (자정 연결)'),
-            value: _endsNextDay,
-            onChanged: (v) => setState(() => _endsNextDay = v),
+        ),
+        TdayAuthoringSectionCard(
+          icon: Icons.notes_outlined,
+          title: '메모',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _noteController,
+                maxLines: 2,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '일과 메모를 입력하세요',
+                ).copyWith(labelText: '메모'),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              Material(
+                color: tday.authoringFieldBg,
+                borderRadius: BorderRadius.circular(TdayRadius.md),
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                  ),
+                  secondary: Icon(
+                    Icons.receipt_long_outlined,
+                    color: tday.authoringCardFg,
+                  ),
+                  title: const Text('영수증 사진 첨부'),
+                  value: _hasReceipt,
+                  onChanged: (v) => setState(() => _hasReceipt = v),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: TdaySpace.s12),
-          TextField(
-            controller: _noteController,
-            maxLines: 2,
-            decoration: const InputDecoration(labelText: '메모'),
-          ),
-          const SizedBox(height: TdaySpace.s8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('영수증 사진 첨부'),
-            value: _hasReceipt,
-            onChanged: (v) => setState(() => _hasReceipt = v),
-          ),
-          const SizedBox(height: TdaySpace.s16),
-          FilledButton(onPressed: _save, child: const Text('저장')),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -806,86 +910,118 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
     ).toUtc();
   }
 
+  void _addAmountChip(String label) {
+    final delta = switch (label) {
+      '+1천' => 1000,
+      '+5천' => 5000,
+      '+1만' => 10000,
+      '+5만' => 50000,
+      _ => 0,
+    };
+    final current = int.tryParse(_amountCtrl.text.trim()) ?? 0;
+    setState(() {
+      _amountCtrl.text = '${current + delta}';
+    });
+  }
+
+  void _saveManualPayment() {
+    final merchant = _merchantCtrl.text.trim();
+    final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
+    if (merchant.isEmpty || amount <= 0) return;
+    final tsUtc = _parseTimestamp();
+    widget.store.upsertPayment(
+      PaymentLog(
+        id: 'pay_manual_${tsUtc.millisecondsSinceEpoch}',
+        merchant: merchant,
+        amount: amount,
+        timestampUtc: tsUtc,
+        categoryId: _selectedCat,
+        activityBlockId: _selectedBlockId,
+      ),
+    );
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final expenseCats = widget.store.categories
         .where((c) => c.type != CategoryType.time)
         .toList();
 
-    return AlertDialog(
-      title: const Text('수동 지출 추가'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _merchantCtrl,
-              decoration: const InputDecoration(labelText: '가맹점'),
-            ),
-            const SizedBox(height: TdaySpace.s8),
-            TextField(
-              controller: _amountCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '금액 (원)'),
-            ),
-            const SizedBox(height: TdaySpace.s8),
-            TextField(
-              controller: _timeCtrl,
-              decoration: const InputDecoration(labelText: '결제 시각 (HH:mm)'),
-            ),
-            const SizedBox(height: TdaySpace.s8),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedCat,
-              decoration: const InputDecoration(labelText: '카테고리'),
-              items: [
-                for (final c in expenseCats)
-                  DropdownMenuItem(value: c.id, child: Text(c.name)),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _selectedCat = v);
-              },
-            ),
-            if (widget.dayBlocks.isNotEmpty) ...[
+    return TdayAuthoringShell(
+      heroIcon: Icons.receipt_long_rounded,
+      title: '수동 지출 추가',
+      onSubmit: _saveManualPayment,
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.storefront_outlined,
+          title: '가맹점 및 금액',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _merchantCtrl,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '예: 스타벅스',
+                ).copyWith(labelText: '가맹점'),
+              ),
               const SizedBox(height: TdaySpace.s8),
-              DropdownButtonFormField<String?>(
-                initialValue: _selectedBlockId,
-                decoration: const InputDecoration(labelText: '연결 일과'),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('연결 안 함')),
-                  for (final b in widget.dayBlocks)
-                    DropdownMenuItem(value: b.id, child: Text(b.title)),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _amountCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: TdayAuthoringInputDecoration.of(
+                        context,
+                        suffixText: '원',
+                      ).copyWith(labelText: '금액 (원)'),
+                    ),
+                  ),
+                  const SizedBox(width: TdaySpace.s8),
+                  Expanded(
+                    child: TextField(
+                      controller: _timeCtrl,
+                      decoration: TdayAuthoringInputDecoration.of(context)
+                          .copyWith(labelText: '결제 시각 (HH:mm)'),
+                    ),
+                  ),
                 ],
-                onChanged: (v) => setState(() => _selectedBlockId = v),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TdayAuthoringQuickChips(
+                labels: const ['+1천', '+5천', '+1만', '+5만'],
+                onTap: _addAmountChip,
               ),
             ],
-          ],
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
+        TdayAuthoringSectionCard(
+          icon: Icons.category_outlined,
+          title: '카테고리',
+          child: TdayAuthoringCategoryPicker(
+            categories: expenseCats,
+            selectedId: _selectedCat,
+            onSelected: (cat) => setState(() => _selectedCat = cat.id),
+          ),
         ),
-        FilledButton(
-          onPressed: () {
-            final merchant = _merchantCtrl.text.trim();
-            final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
-            if (merchant.isEmpty || amount <= 0) return;
-            final tsUtc = _parseTimestamp();
-            widget.store.upsertPayment(
-              PaymentLog(
-                id: 'pay_manual_${tsUtc.millisecondsSinceEpoch}',
-                merchant: merchant,
-                amount: amount,
-                timestampUtc: tsUtc,
-                categoryId: _selectedCat,
-                activityBlockId: _selectedBlockId,
-              ),
-            );
-            Navigator.of(context).pop();
-          },
-          child: const Text('저장'),
-        ),
+        if (widget.dayBlocks.isNotEmpty)
+          TdayAuthoringSectionCard(
+            icon: Icons.link_outlined,
+            title: '연결 일과',
+            child: DropdownButtonFormField<String?>(
+              initialValue: _selectedBlockId,
+              decoration: TdayAuthoringInputDecoration.of(context)
+                  .copyWith(labelText: '연결 일과'),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('연결 안 함')),
+                for (final b in widget.dayBlocks)
+                  DropdownMenuItem(value: b.id, child: Text(b.title)),
+              ],
+              onChanged: (v) => setState(() => _selectedBlockId = v),
+            ),
+          ),
       ],
     );
   }

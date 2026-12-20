@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
-import '../../../theme/tday_theme.dart';
+import '../../../core/widgets/widgets.dart';
+import '../../../theme/tday_theme.dart' hide TdayTone;
 
 /// Monthly budget summary card shown at the top of the expense tab.
 class LedgerBudgetSummaryCard extends StatelessWidget {
@@ -198,7 +199,7 @@ class PaymentDateGroupList extends StatelessWidget {
                     if (i > 0) const Divider(height: 1),
                     _PaymentRowTile(
                       payment: items[i],
-                      categoryName: _categoryName(items[i].categoryId),
+                      category: _categoryOf(items[i].categoryId),
                       onTap: () => onTapPayment(items[i]),
                     ),
                   ],
@@ -212,28 +213,29 @@ class PaymentDateGroupList extends StatelessWidget {
     );
   }
 
-  String _categoryName(String categoryId) {
+  Category? _categoryOf(String categoryId) {
     for (final c in categories) {
-      if (c.id == categoryId) return c.name;
+      if (c.id == categoryId) return c;
     }
-    return '기타';
+    return null;
   }
 }
 
 class _PaymentRowTile extends StatelessWidget {
   const _PaymentRowTile({
     required this.payment,
-    required this.categoryName,
+    required this.category,
     required this.onTap,
   });
 
   final PaymentLog payment;
-  final String categoryName;
+  final Category? category;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final categoryName = category?.name ?? '기타';
     final local = payment.timestampUtc.toLocal();
     final timeText =
         '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
@@ -247,14 +249,21 @@ class _PaymentRowTile extends StatelessWidget {
 
     return ListTile(
       onTap: onTap,
-      leading: CircleAvatar(
-        backgroundColor: scheme.secondaryContainer,
-        child: Icon(
-          payment.isCancelled ? Icons.cancel_outlined : Icons.receipt_long,
-          color: scheme.onSecondaryContainer,
-          size: 20,
-        ),
-      ),
+      leading: payment.isCancelled
+          ? CircleAvatar(
+              backgroundColor: scheme.secondaryContainer,
+              child: Icon(
+                Icons.cancel_outlined,
+                color: scheme.onSecondaryContainer,
+                size: 20,
+              ),
+            )
+          : TdayCategoryBadgeAvatar(
+              tone: category?.tone ?? TdayTone.lavender,
+              iconName: category?.iconName ?? 'label',
+              categoryName: categoryName,
+              size: 36,
+            ),
       title: Text(payment.merchant),
       subtitle: Text(
         '$timeText · $statusNote',
@@ -318,12 +327,10 @@ class PaymentDataTable extends StatelessWidget {
                 final local = p.timestampUtc.toLocal();
                 final dateStr =
                     '${local.month}.${local.day} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-                final catName =
-                    categories
-                        .where((c) => c.id == p.categoryId)
-                        .map((c) => c.name)
-                        .firstOrNull ??
-                    '기타';
+                final cat = categories
+                    .where((c) => c.id == p.categoryId)
+                    .firstOrNull;
+                final catName = cat?.name ?? '기타';
                 final linkedActivity = p.activityBlockId == null
                     ? '-'
                     : (activities
@@ -356,7 +363,18 @@ class PaymentDataTable extends StatelessWidget {
                       onTap: () => onTapPayment(p),
                     ),
                     DataCell(
-                      Text(catName, softWrap: false),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TdayCategoryIcon(
+                            iconName: cat?.iconName ?? 'label',
+                            categoryName: catName,
+                            size: 16,
+                          ),
+                          const SizedBox(width: TdaySpace.s8),
+                          Text(catName, softWrap: false),
+                        ],
+                      ),
                       onTap: () => onTapPayment(p),
                     ),
                     DataCell(
@@ -559,7 +577,7 @@ class BudgetProgressListView extends StatelessWidget {
             const SizedBox(height: TdaySpace.s12),
             for (final cat in expenseCats) ...[
               _BudgetRow(
-                name: cat.name,
+                category: cat,
                 progress: store.budgetProgress(cat.id, monthKey),
                 scheme: scheme,
               ),
@@ -574,12 +592,12 @@ class BudgetProgressListView extends StatelessWidget {
 
 class _BudgetRow extends StatelessWidget {
   const _BudgetRow({
-    required this.name,
+    required this.category,
     required this.progress,
     required this.scheme,
   });
 
-  final String name;
+  final Category category;
   final BudgetProgress progress;
   final ColorScheme scheme;
 
@@ -607,7 +625,14 @@ class _BudgetRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(name, style: Theme.of(context).textTheme.bodyMedium),
+            TdayCategoryBadgeAvatar(
+              tone: category.tone,
+              iconName: category.iconName,
+              categoryName: category.name,
+              size: 24,
+            ),
+            const SizedBox(width: TdaySpace.s8),
+            Text(category.name, style: Theme.of(context).textTheme.bodyMedium),
             const SizedBox(width: TdaySpace.s8),
             Text(
               statusText,

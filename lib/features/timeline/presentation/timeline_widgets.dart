@@ -135,6 +135,15 @@ class TimelineBlockCard extends StatelessWidget {
                   const SizedBox(height: TdaySpace.s8),
                   Row(
                     children: [
+                      if (category != null) ...[
+                        TdayCategoryBadgeAvatar(
+                          tone: category!.tone,
+                          iconName: category!.iconName,
+                          categoryName: category!.name,
+                          size: 32,
+                        ),
+                        const SizedBox(width: TdaySpace.s8),
+                      ],
                       Expanded(child: Text(block.title, style: tt.titleMedium)),
                       if (category != null)
                         TdayCategoryChip(category: category!),
@@ -357,70 +366,94 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
     return 9 * 60;
   }
 
+  void _createTemplate() {
+    final title = _nameController.text.trim();
+    if (title.isEmpty) return;
+    final startMin = _parseStartMinutes(_startTimeController.text);
+    final duration = (int.tryParse(_durationController.text.trim()) ?? 60)
+        .clamp(1, 1440);
+    widget.onCreateTemplate(
+      RoutineTemplate(
+        id: 'tpl_${DateTime.now().millisecondsSinceEpoch}',
+        title: title,
+        categoryId: _categoryId,
+        preferredStartMinuteOfDay: startMin,
+        defaultDurationMinutes: duration,
+      ),
+    );
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('루틴 템플릿'),
-      content: SizedBox(
-        width: 360,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final tpl in widget.templates)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tpl.title),
-                  subtitle: Text(
-                    tpl.blocks.isEmpty
-                        ? '${tpl.defaultDurationMinutes}분'
-                        : '${tpl.blocks.length}개 블록',
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                    tooltip: '템플릿 삭제',
-                    onPressed: () {
-                      widget.onDeleteTemplate(tpl.id);
+    return TdayAuthoringShell(
+      heroIcon: Icons.repeat_rounded,
+      title: '루틴 템플릿',
+      submitLabel: '추가',
+      onSubmit: _createTemplate,
+      children: [
+        if (widget.templates.isNotEmpty)
+          TdayAuthoringSectionCard(
+            icon: Icons.list_alt_outlined,
+            title: '저장된 템플릿',
+            child: Column(
+              children: [
+                for (final tpl in widget.templates)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(tpl.title),
+                    subtitle: Text(
+                      tpl.blocks.isEmpty
+                          ? '${tpl.defaultDurationMinutes}분'
+                          : '${tpl.blocks.length}개 블록',
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      tooltip: '템플릿 삭제',
+                      onPressed: () {
+                        widget.onDeleteTemplate(tpl.id);
+                        Navigator.of(context).pop();
+                      },
+                    ),
+                    onTap: () {
+                      widget.onApplyTemplate(tpl);
                       Navigator.of(context).pop();
                     },
                   ),
-                  onTap: () {
-                    widget.onApplyTemplate(tpl);
-                    Navigator.of(context).pop();
-                  },
-                ),
-              const Divider(),
-              if (widget.categories.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  initialValue:
-                      widget.categories.any((c) => c.id == _categoryId)
-                      ? _categoryId
-                      : widget.categories.first.id,
-                  decoration: const InputDecoration(
-                    labelText: '카테고리',
-                    isDense: true,
-                  ),
-                  items: widget.categories
-                      .map(
-                        (c) =>
-                            DropdownMenuItem(value: c.id, child: Text(c.name)),
-                      )
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _categoryId = v);
-                  },
-                ),
-                const SizedBox(height: TdaySpace.s8),
               ],
+            ),
+          ),
+        if (widget.categories.isNotEmpty)
+          TdayAuthoringSectionCard(
+            icon: Icons.category_outlined,
+            title: '카테고리',
+            child: TdayAuthoringCategoryPicker(
+              categories: widget.categories,
+              selectedId: _categoryId,
+              onSelected: (cat) => setState(() => _categoryId = cat.id),
+            ),
+          ),
+        TdayAuthoringSectionCard(
+          icon: Icons.add_circle_outline,
+          title: '새 템플릿 만들기',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _nameController,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '새 템플릿 이름',
+                ),
+              ),
+              const SizedBox(height: TdaySpace.s8),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _startTimeController,
-                      decoration: const InputDecoration(
-                        labelText: '시작 (HH:mm)',
-                        isDense: true,
-                      ),
+                      decoration: TdayAuthoringInputDecoration.of(context)
+                          .copyWith(labelText: '시작 (HH:mm)'),
                     ),
                   ),
                   const SizedBox(width: TdaySpace.s8),
@@ -428,60 +461,24 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
                     child: TextField(
                       controller: _durationController,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: '시간 (분)',
-                        isDense: true,
-                      ),
+                      decoration: TdayAuthoringInputDecoration.of(
+                        context,
+                        suffixText: '분',
+                      ).copyWith(labelText: '시간 (분)'),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: TdaySpace.s8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        hintText: '새 템플릿 이름',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  FilledButton.tonal(
-                    onPressed: () {
-                      final title = _nameController.text.trim();
-                      if (title.isEmpty) return;
-                      final startMin = _parseStartMinutes(
-                        _startTimeController.text,
-                      );
-                      final duration =
-                          (int.tryParse(_durationController.text.trim()) ?? 60)
-                              .clamp(1, 1440);
-                      widget.onCreateTemplate(
-                        RoutineTemplate(
-                          id: 'tpl_${DateTime.now().millisecondsSinceEpoch}',
-                          title: title,
-                          categoryId: _categoryId,
-                          preferredStartMinuteOfDay: startMin,
-                          defaultDurationMinutes: duration,
-                        ),
-                      );
-                      Navigator.of(context).pop();
-                    },
-                    child: const Text('추가'),
-                  ),
-                ],
+              TdayAuthoringQuickChips(
+                labels: const ['30분', '60분', '90분', '120분'],
+                onTap: (label) {
+                  final mins = label.replaceAll('분', '');
+                  setState(() => _durationController.text = mins);
+                },
               ),
             ],
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('닫기'),
         ),
       ],
     );

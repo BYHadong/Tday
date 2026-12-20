@@ -132,5 +132,39 @@ void main() {
         );
       },
     );
+
+    test('OAuthScopes handles superset hierarchies and missingScopes', () {
+      expect(
+        OAuthScopes.hasAllScopes({
+          'https://www.googleapis.com/auth/calendar',
+        }, OAuthScopes.googleCalendar),
+        isTrue,
+      );
+      expect(
+        OAuthScopes.hasAllScopes({
+          'https://www.googleapis.com/auth/calendar.readonly',
+        }, OAuthScopes.googleCalendarList),
+        isTrue,
+      );
+      expect(
+        OAuthScopes.hasAllScopes({
+          'https://www.googleapis.com/auth/drive',
+        }, OAuthScopes.googleDrive),
+        isTrue,
+      );
+      expect(
+        OAuthScopes.hasAllScopes({
+          'https://www.googleapis.com/auth/gmail.modify',
+        }, OAuthScopes.gmailReadonly),
+        isTrue,
+      );
+      expect(
+        OAuthScopes.missingScopes(
+          OAuthScopes.googleCalendarEvents,
+          OAuthScopes.googleCalendar,
+        ),
+        OAuthScopes.googleCalendarList,
+      );
+    });
   });
 }

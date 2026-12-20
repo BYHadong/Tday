@@ -44,6 +44,12 @@ void main() {
         const Color(0xFF5A3D12),
       );
       expect(TdayColors.light.pastel(TdayTone.mint), const Color(0xFFCFF3E8));
+      expect(TdayColors.light.authoringHeaderBg, const Color(0xFF0B7FC0));
+      expect(TdayColors.dark.authoringHeaderBg, const Color(0xFF0A4F78));
+      expect(
+        TdayColors.light.lerp(TdayColors.dark, 0.5).authoringCardBg,
+        Color.lerp(const Color(0xFFFFFFFF), const Color(0xFF14191F), 0.5),
+      );
     });
 
     test('type scale follows Figma (Noto Sans KR)', () {

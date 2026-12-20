@@ -99,6 +99,16 @@ class TdayColors extends ThemeExtension<TdayColors> {
     required this.chartLavender,
     required this.chartPeach,
     required this.chartPink,
+    required this.authoringHeaderBg,
+    required this.authoringHeaderFg,
+    required this.authoringBackdrop,
+    required this.authoringCardBg,
+    required this.authoringCardFg,
+    required this.authoringCardMutedFg,
+    required this.authoringFieldBg,
+    required this.authoringCardBorder,
+    required this.authoringAccentBg,
+    required this.authoringAccentFg,
   });
 
   // 카테고리 Pill 배경 (파스텔)
@@ -126,6 +136,18 @@ class TdayColors extends ThemeExtension<TdayColors> {
   final Color chartPeach;
   final Color chartPink;
 
+  // Authoring card tokens
+  final Color authoringHeaderBg;
+  final Color authoringHeaderFg;
+  final Color authoringBackdrop;
+  final Color authoringCardBg;
+  final Color authoringCardFg;
+  final Color authoringCardMutedFg;
+  final Color authoringFieldBg;
+  final Color authoringCardBorder;
+  final Color authoringAccentBg;
+  final Color authoringAccentFg;
+
   static const TdayColors light = TdayColors(
     sky: Color(0xFFD3EEFC),
     mint: Color(0xFFCFF3E8),
@@ -142,6 +164,16 @@ class TdayColors extends ThemeExtension<TdayColors> {
     chartLavender: Color(0xFFB1A2EC),
     chartPeach: Color(0xFFFFC48A),
     chartPink: Color(0xFFF4A6C1),
+    authoringHeaderBg: Color(0xFF0B7FC0),
+    authoringHeaderFg: Color(0xFFFFFFFF),
+    authoringBackdrop: Color(0xFFD9EFFC),
+    authoringCardBg: Color(0xFFFFFFFF),
+    authoringCardFg: Color(0xFF111417),
+    authoringCardMutedFg: Color(0xFF525B65),
+    authoringFieldBg: Color(0xFFF4F6F8),
+    authoringCardBorder: Color(0xFFD8E4EE),
+    authoringAccentBg: Color(0xFF111417),
+    authoringAccentFg: Color(0xFFFFFFFF),
   );
 
   static const TdayColors dark = TdayColors(
@@ -160,6 +192,16 @@ class TdayColors extends ThemeExtension<TdayColors> {
     chartLavender: Color(0xFFB1A2EC),
     chartPeach: Color(0xFFFFC48A),
     chartPink: Color(0xFFF4A6C1),
+    authoringHeaderBg: Color(0xFF0A4F78),
+    authoringHeaderFg: Color(0xFFEAF6FF),
+    authoringBackdrop: Color(0xFF0B1924),
+    authoringCardBg: Color(0xFF14191F),
+    authoringCardFg: Color(0xFFF5F8FA),
+    authoringCardMutedFg: Color(0xFF9BA5B0),
+    authoringFieldBg: Color(0xFF1E252D),
+    authoringCardBorder: Color(0xFF2B3642),
+    authoringAccentBg: Color(0xFF8CCFF5),
+    authoringAccentFg: Color(0xFF00344F),
   );
 
   /// 카테고리 톤 이름(Figma `Category Chip` variant)으로 파스텔 배경색 조회.
@@ -190,6 +232,16 @@ class TdayColors extends ThemeExtension<TdayColors> {
     Color? chartLavender,
     Color? chartPeach,
     Color? chartPink,
+    Color? authoringHeaderBg,
+    Color? authoringHeaderFg,
+    Color? authoringBackdrop,
+    Color? authoringCardBg,
+    Color? authoringCardFg,
+    Color? authoringCardMutedFg,
+    Color? authoringFieldBg,
+    Color? authoringCardBorder,
+    Color? authoringAccentBg,
+    Color? authoringAccentFg,
   }) {
     return TdayColors(
       sky: sky ?? this.sky,
@@ -207,6 +259,16 @@ class TdayColors extends ThemeExtension<TdayColors> {
       chartLavender: chartLavender ?? this.chartLavender,
       chartPeach: chartPeach ?? this.chartPeach,
       chartPink: chartPink ?? this.chartPink,
+      authoringHeaderBg: authoringHeaderBg ?? this.authoringHeaderBg,
+      authoringHeaderFg: authoringHeaderFg ?? this.authoringHeaderFg,
+      authoringBackdrop: authoringBackdrop ?? this.authoringBackdrop,
+      authoringCardBg: authoringCardBg ?? this.authoringCardBg,
+      authoringCardFg: authoringCardFg ?? this.authoringCardFg,
+      authoringCardMutedFg: authoringCardMutedFg ?? this.authoringCardMutedFg,
+      authoringFieldBg: authoringFieldBg ?? this.authoringFieldBg,
+      authoringCardBorder: authoringCardBorder ?? this.authoringCardBorder,
+      authoringAccentBg: authoringAccentBg ?? this.authoringAccentBg,
+      authoringAccentFg: authoringAccentFg ?? this.authoringAccentFg,
     );
   }
 
@@ -229,6 +291,48 @@ class TdayColors extends ThemeExtension<TdayColors> {
       chartLavender: Color.lerp(chartLavender, other.chartLavender, t)!,
       chartPeach: Color.lerp(chartPeach, other.chartPeach, t)!,
       chartPink: Color.lerp(chartPink, other.chartPink, t)!,
+      authoringHeaderBg: Color.lerp(
+        authoringHeaderBg,
+        other.authoringHeaderBg,
+        t,
+      )!,
+      authoringHeaderFg: Color.lerp(
+        authoringHeaderFg,
+        other.authoringHeaderFg,
+        t,
+      )!,
+      authoringBackdrop: Color.lerp(
+        authoringBackdrop,
+        other.authoringBackdrop,
+        t,
+      )!,
+      authoringCardBg: Color.lerp(authoringCardBg, other.authoringCardBg, t)!,
+      authoringCardFg: Color.lerp(authoringCardFg, other.authoringCardFg, t)!,
+      authoringCardMutedFg: Color.lerp(
+        authoringCardMutedFg,
+        other.authoringCardMutedFg,
+        t,
+      )!,
+      authoringFieldBg: Color.lerp(
+        authoringFieldBg,
+        other.authoringFieldBg,
+        t,
+      )!,
+      authoringCardBorder: Color.lerp(
+        authoringCardBorder,
+        other.authoringCardBorder,
+        t,
+      )!,
+      authoringAccentBg: Color.lerp(
+        authoringAccentBg,
+        other.authoringAccentBg,
+        t,
+      )!,
+      authoringAccentFg: Color.lerp(
+        authoringAccentFg,
+        other.authoringAccentFg,
+        t,
+      )!,
     );
   }
 }

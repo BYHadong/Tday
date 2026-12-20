@@ -8,112 +8,294 @@ import '../../../theme/tday_theme.dart';
 
 enum CalendarDetailTab { todo, schedule, habit }
 
-/// Monthly/weekly calendar header and day grid with routine/expense dot indicators.
+/// Monthly/weekly calendar header and day grid with in-cell item pills.
 class CalendarMonthGrid extends StatelessWidget {
   const CalendarMonthGrid({
     super.key,
     required this.focusedMonth,
     required this.selectedDate,
+    required this.today,
     required this.isWeekly,
+    required this.todos,
+    required this.reservations,
+    required this.habitLogs,
     required this.routineDateKeys,
     required this.expenseDateKeys,
     required this.onToggleWeekly,
     required this.onChangeMonth,
     required this.onSelectDate,
+    this.onJumpToday,
+    this.onAddItem,
   });
 
   final DateTime focusedMonth;
   final DateTime selectedDate;
+  final DateTime today;
   final bool isWeekly;
+  final List<TodoSchedule> todos;
+  final List<Reservation> reservations;
+  final List<HabitLog> habitLogs;
   final Set<String> routineDateKeys;
   final Set<String> expenseDateKeys;
   final ValueChanged<bool> onToggleWeekly;
   final ValueChanged<int> onChangeMonth;
   final ValueChanged<DateTime> onSelectDate;
+  final VoidCallback? onJumpToday;
+  final VoidCallback? onAddItem;
 
   @override
   Widget build(BuildContext context) {
     final days = _buildVisibleDays();
     final weekdays = const ['일', '월', '화', '수', '목', '금', '토'];
+    final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 1024;
+    final titleStyle = (isDesktop ? tt.headlineSmall : tt.titleLarge)
+        ?.copyWith(fontWeight: FontWeight.w700)
+        .tabular;
+
+    final weeks = <List<DateTime>>[];
+    for (var i = 0; i < days.length; i += 7) {
+      weeks.add(days.sublist(i, i + 7));
+    }
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(TdaySpace.s16),
+        padding: EdgeInsets.all(isDesktop ? TdaySpace.s16 : TdaySpace.s12),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            Wrap(
+              spacing: TdaySpace.s8,
+              runSpacing: TdaySpace.s8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: Text(
-                    '${focusedMonth.year}년 ${focusedMonth.month}월',
-                    style: Theme.of(context).textTheme.titleMedium?.tabular,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '이전',
-                  onPressed: () => onChangeMonth(-1),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                IconButton(
-                  tooltip: '다음',
-                  onPressed: () => onChangeMonth(1),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-                SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('월')),
-                    ButtonSegment(value: true, label: Text('주')),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${focusedMonth.year}년 ${focusedMonth.month}월',
+                      style: titleStyle,
+                    ),
+                    const SizedBox(width: TdaySpace.s8),
+                    if (onJumpToday != null)
+                      OutlinedButton(
+                        onPressed: onJumpToday,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TdaySpace.s12,
+                            vertical: TdaySpace.s4,
+                          ),
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('오늘'),
+                      ),
                   ],
-                  selected: {isWeekly},
-                  onSelectionChanged: (v) => onToggleWeekly(v.first),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _BorderedChevronButton(
+                      tooltip: '이전',
+                      icon: Icons.chevron_left,
+                      onPressed: () => onChangeMonth(-1),
+                    ),
+                    const SizedBox(width: TdaySpace.s4),
+                    _BorderedChevronButton(
+                      tooltip: '다음',
+                      icon: Icons.chevron_right,
+                      onPressed: () => onChangeMonth(1),
+                    ),
+                    const SizedBox(width: TdaySpace.s8),
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: false,
+                          icon: Icon(
+                            Icons.calendar_view_month_outlined,
+                            size: 16,
+                          ),
+                          label: Text('월'),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          icon: Icon(
+                            Icons.calendar_view_week_outlined,
+                            size: 16,
+                          ),
+                          label: Text('주'),
+                        ),
+                      ],
+                      selected: {isWeekly},
+                      onSelectionChanged: (v) => onToggleWeekly(v.first),
+                    ),
+                    if (isDesktop && onAddItem != null) ...[
+                      const SizedBox(width: TdaySpace.s12),
+                      FilledButton.icon(
+                        onPressed: onAddItem,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('일정·루틴 작성'),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),
             const SizedBox(height: TdaySpace.s12),
             Row(
-              children: weekdays
-                  .map(
-                    (w) => Expanded(
-                      child: Center(
-                        child: Text(
-                          w,
-                          style: Theme.of(context).textTheme.labelMedium,
+              children: [
+                for (var i = 0; i < weekdays.length; i++)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        weekdays[i],
+                        style: tt.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: i == 0
+                              ? scheme.error
+                              : i == 6
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
                         ),
                       ),
                     ),
-                  )
-                  .toList(),
+                  ),
+              ],
             ),
             const SizedBox(height: TdaySpace.s8),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                childAspectRatio: 1.0,
-              ),
-              itemCount: days.length,
-              itemBuilder: (context, index) {
-                final day = days[index];
-                final key = formatDateKey(day);
-                final isSelected = formatDateKey(selectedDate) == key;
-                final isCurrentMonth = day.month == focusedMonth.month;
-                return _CalendarDayCell(
-                  day: day,
-                  isSelected: isSelected,
-                  isCurrentMonth: isCurrentMonth,
-                  hasRoutine: routineDateKeys.contains(key),
-                  hasExpense: expenseDateKeys.contains(key),
-                  onTap: () => onSelectDate(day),
-                );
-              },
+            Column(
+              children: [
+                for (final week in weeks)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final day in week)
+                        Expanded(
+                          child: _CalendarDayCell(
+                            day: day,
+                            isDesktop: isDesktop,
+                            isWeekly: isWeekly,
+                            isToday: formatDateKey(today) == formatDateKey(day),
+                            isSelected:
+                                formatDateKey(selectedDate) ==
+                                formatDateKey(day),
+                            isCurrentMonth: day.month == focusedMonth.month,
+                            hasExpense: expenseDateKeys.contains(
+                              formatDateKey(day),
+                            ),
+                            pills: _buildPillsForDay(
+                              context,
+                              day: day,
+                              isSelected:
+                                  formatDateKey(selectedDate) ==
+                                  formatDateKey(day),
+                              isToday:
+                                  formatDateKey(today) == formatDateKey(day),
+                            ),
+                            onTap: () => onSelectDate(day),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  List<_CellPillData> _buildPillsForDay(
+    BuildContext context, {
+    required DateTime day,
+    required bool isSelected,
+    required bool isToday,
+  }) {
+    final key = formatDateKey(day);
+    final scheme = Theme.of(context).colorScheme;
+    final successColor =
+        Theme.of(context).extension<TdayColors>()?.success ?? scheme.tertiary;
+    final items = <_CellPillData>[];
+
+    // 예정: TodoType.schedule & Reservation on day
+    for (final t in todos) {
+      if (t.type == TodoType.schedule &&
+          t.dueAtUtc != null &&
+          formatDateKey(t.dueAtUtc!.toLocal()) == key) {
+        items.add(
+          _CellPillData(
+            label: t.title,
+            icon: Icons.event_rounded,
+            bgColor: scheme.primaryContainer.withValues(alpha: 0.7),
+            fgColor: scheme.onPrimaryContainer,
+          ),
+        );
+      }
+    }
+    for (final r in reservations) {
+      if (formatDateKey(r.scheduledAtUtc.toLocal()) == key) {
+        items.add(
+          _CellPillData(
+            label: r.title,
+            icon: Icons.event_rounded,
+            bgColor: scheme.primaryContainer.withValues(alpha: 0.7),
+            fgColor: scheme.onPrimaryContainer,
+          ),
+        );
+      }
+    }
+
+    // 할일: TodoType.todo with dueAtUtc on day
+    for (final t in todos) {
+      if (t.type == TodoType.todo &&
+          t.dueAtUtc != null &&
+          formatDateKey(t.dueAtUtc!.toLocal()) == key) {
+        items.add(
+          _CellPillData(
+            label: t.title,
+            icon: Icons.task_alt,
+            bgColor: scheme.secondaryContainer.withValues(alpha: 0.8),
+            fgColor: scheme.onSecondaryContainer,
+          ),
+        );
+      }
+    }
+
+    // 루틴: TodoType.habit
+    final completedHabitIds = habitLogs
+        .where((l) => l.isCompleted && l.dateKey == key)
+        .map((l) => l.todoScheduleId)
+        .toSet();
+    for (final t in todos) {
+      if (t.type != TodoType.habit) continue;
+      final isCompletedOnDay = completedHabitIds.contains(t.id);
+      final isDueOnDay =
+          t.dueAtUtc != null && formatDateKey(t.dueAtUtc!.toLocal()) == key;
+      if (isCompletedOnDay) {
+        items.add(
+          _CellPillData(
+            label: t.title,
+            icon: Icons.loop_rounded,
+            bgColor: successColor.withValues(alpha: 0.18),
+            fgColor: successColor,
+          ),
+        );
+      } else if (isToday || isSelected || isWeekly || isDueOnDay) {
+        items.add(
+          _CellPillData(
+            label: t.title,
+            icon: Icons.loop_rounded,
+            bgColor: scheme.tertiaryContainer.withValues(alpha: 0.75),
+            fgColor: scheme.onTertiaryContainer,
+          ),
+        );
+      }
+    }
+
+    return items;
   }
 
   List<DateTime> _buildVisibleDays() {
@@ -125,70 +307,237 @@ class CalendarMonthGrid extends StatelessWidget {
     }
     final first = DateTime(focusedMonth.year, focusedMonth.month, 1);
     final leading = first.weekday % 7;
+    final daysInMonth = DateTime(
+      focusedMonth.year,
+      focusedMonth.month + 1,
+      0,
+    ).day;
+    final weekCount = ((leading + daysInMonth) / 7).ceil();
     final start = first.subtract(Duration(days: leading));
-    return List.generate(35, (i) => start.add(Duration(days: i)));
+    return List.generate(weekCount * 7, (i) => start.add(Duration(days: i)));
   }
+}
+
+class _BorderedChevronButton extends StatelessWidget {
+  const _BorderedChevronButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(TdayRadius.sm),
+      ),
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, size: 18),
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+}
+
+class _CellPillData {
+  const _CellPillData({
+    required this.label,
+    required this.icon,
+    required this.bgColor,
+    required this.fgColor,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color bgColor;
+  final Color fgColor;
 }
 
 class _CalendarDayCell extends StatelessWidget {
   const _CalendarDayCell({
     required this.day,
+    required this.isDesktop,
+    required this.isWeekly,
+    required this.isToday,
     required this.isSelected,
     required this.isCurrentMonth,
-    required this.hasRoutine,
     required this.hasExpense,
+    required this.pills,
     required this.onTap,
   });
 
   final DateTime day;
+  final bool isDesktop;
+  final bool isWeekly;
+  final bool isToday;
   final bool isSelected;
   final bool isCurrentMonth;
-  final bool hasRoutine;
   final bool hasExpense;
+  final List<_CellPillData> pills;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(TdayRadius.sm),
-      child: Container(
-        decoration: isSelected
-            ? BoxDecoration(
-                color: scheme.primary,
-                borderRadius: BorderRadius.circular(TdayRadius.full),
-              )
-            : null,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              '${day.day}',
-              style: Theme.of(context).textTheme.bodyMedium?.tabular.copyWith(
-                color: isSelected
+    final tt = Theme.of(context).textTheme;
+    final minHeight = isDesktop
+        ? (isWeekly ? 180.0 : 110.0)
+        : (isWeekly ? 120.0 : 74.0);
+    final maxPills = isDesktop ? 3 : 2;
+    final visiblePills = pills.take(maxPills).toList();
+    final overflowCount = pills.length - visiblePills.length;
+
+    final dayNumberStyle = isDesktop
+        ? tt.titleLarge
+              ?.copyWith(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: isToday
                     ? scheme.onPrimary
                     : isCurrentMonth
                     ? scheme.onSurface
                     : scheme.outline,
-              ),
-            ),
-            const SizedBox(height: 2),
+              )
+              .tabular
+        : tt.titleMedium
+              ?.copyWith(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: isToday
+                    ? scheme.onPrimary
+                    : isCurrentMonth
+                    ? scheme.onSurface
+                    : scheme.outline,
+              )
+              .tabular;
+
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        constraints: BoxConstraints(minHeight: minHeight),
+        padding: EdgeInsets.all(isDesktop ? TdaySpace.s4 : 3),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? scheme.primaryContainer.withValues(alpha: 0.22)
+              : isToday
+              ? scheme.primaryContainer.withValues(alpha: 0.08)
+              : null,
+          border: Border.all(
+            color: isSelected ? scheme.primary : scheme.outlineVariant,
+            width: isSelected ? 2 : 0.5,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                if (hasRoutine)
-                  _Dot(
-                    color: isSelected
-                        ? scheme.onPrimary
-                        : (Theme.of(context).extension<TdayColors>()?.success ??
-                              scheme.tertiary),
+                if (isToday)
+                  Container(
+                    width: isDesktop ? 32 : 26,
+                    height: isDesktop ? 32 : 26,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: scheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('${day.day}', style: dayNumberStyle),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Text(
+                        '${day.day}',
+                        style: dayNumberStyle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                if (hasRoutine && hasExpense) const SizedBox(width: 3),
-                if (hasExpense)
-                  _Dot(color: isSelected ? scheme.onPrimary : scheme.primary),
+                if (hasExpense) ...[
+                  const SizedBox(width: 2),
+                  isDesktop
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(TdayRadius.xs),
+                          ),
+                          child: Text(
+                            '지출',
+                            style: tt.labelSmall?.copyWith(
+                              fontSize: 10,
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      : _Dot(color: scheme.primary),
+                ],
               ],
             ),
+            if (visiblePills.isNotEmpty) const SizedBox(height: 3),
+            for (final pill in visiblePills) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 2),
+                padding: EdgeInsets.symmetric(
+                  horizontal: isDesktop ? 5 : 3,
+                  vertical: isDesktop ? 2 : 1,
+                ),
+                decoration: BoxDecoration(
+                  color: pill.bgColor,
+                  borderRadius: BorderRadius.circular(TdayRadius.xs),
+                ),
+                child: Row(
+                  children: [
+                    if (isDesktop) ...[
+                      Icon(pill.icon, size: 11, color: pill.fgColor),
+                      const SizedBox(width: 3),
+                    ],
+                    Expanded(
+                      child: Text(
+                        pill.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.labelSmall?.copyWith(
+                          fontSize: isDesktop ? 11 : 10,
+                          color: pill.fgColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (overflowCount > 0 && isDesktop)
+              Text(
+                '+$overflowCount개',
+                style: tt.labelSmall?.copyWith(
+                  fontSize: 10,
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
           ],
         ),
       ),
@@ -210,25 +559,93 @@ class _Dot extends StatelessWidget {
   }
 }
 
-/// Legend for calendar dot indicators.
+/// Legend for calendar pill & dot indicators.
 class CalendarLegendRow extends StatelessWidget {
   const CalendarLegendRow({super.key});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     final successColor =
         Theme.of(context).extension<TdayColors>()?.success ?? scheme.tertiary;
-    return Row(
+    return Wrap(
+      spacing: TdaySpace.s12,
+      runSpacing: TdaySpace.s8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _Dot(color: successColor),
-        const SizedBox(width: TdaySpace.s4),
-        Text('루틴 달성', style: Theme.of(context).textTheme.labelSmall),
-        const SizedBox(width: TdaySpace.s16),
-        _Dot(color: scheme.primary),
-        const SizedBox(width: TdaySpace.s4),
-        Text('지출', style: Theme.of(context).textTheme.labelSmall),
+        _LegendChip(
+          color: scheme.primaryContainer,
+          fgColor: scheme.onPrimaryContainer,
+          icon: Icons.event_rounded,
+          label: '예정',
+          tt: tt,
+        ),
+        _LegendChip(
+          color: scheme.secondaryContainer,
+          fgColor: scheme.onSecondaryContainer,
+          icon: Icons.task_alt,
+          label: '할일',
+          tt: tt,
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Dot(color: successColor),
+            const SizedBox(width: TdaySpace.s4),
+            Text('루틴 달성', style: tt.labelSmall),
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Dot(color: scheme.primary),
+            const SizedBox(width: TdaySpace.s4),
+            Text('지출', style: tt.labelSmall),
+          ],
+        ),
       ],
+    );
+  }
+}
+
+class _LegendChip extends StatelessWidget {
+  const _LegendChip({
+    required this.color,
+    required this.fgColor,
+    required this.icon,
+    required this.label,
+    required this.tt,
+  });
+
+  final Color color;
+  final Color fgColor;
+  final IconData icon;
+  final String label;
+  final TextTheme tt;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(TdayRadius.xs),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: fgColor),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: tt.labelSmall?.copyWith(
+              color: fgColor,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -283,7 +700,7 @@ class CalendarDetailPanel extends StatelessWidget {
                   ),
                   ButtonSegment(
                     value: CalendarDetailTab.habit,
-                    label: Text('습관'),
+                    label: Text('루틴'),
                   ),
                 ],
                 selected: {selectedTab},
@@ -303,6 +720,7 @@ class CalendarDetailPanel extends StatelessWidget {
         const SizedBox(height: TdaySpace.s12),
         if (selectedTab == CalendarDetailTab.todo)
           _TodoTabList(
+            store: store,
             todos: store.todos.where((t) => t.type == TodoType.todo).toList(),
             onToggle: store.toggleTodo,
             onConvertToActivity: onConvertToActivity,
@@ -335,12 +753,14 @@ class CalendarDetailPanel extends StatelessWidget {
 
 class _TodoTabList extends StatelessWidget {
   const _TodoTabList({
+    required this.store,
     required this.todos,
     required this.onToggle,
     required this.onConvertToActivity,
     this.onEdit,
   });
 
+  final TdayStore store;
   final List<TodoSchedule> todos;
   final ValueChanged<String> onToggle;
   final ValueChanged<TodoSchedule> onConvertToActivity;
@@ -366,7 +786,17 @@ class _TodoTabList extends StatelessWidget {
               onChanged: (_) => onToggle(todos[i].id),
               title: GestureDetector(
                 onTap: onEdit == null ? null : () => onEdit!(todos[i]),
-                child: Text(todos[i].title),
+                child: Row(
+                  children: [
+                    _CategoryOrTypeAvatar(
+                      store: store,
+                      categoryId: todos[i].categoryId,
+                      fallbackIcon: Icons.task_alt,
+                    ),
+                    const SizedBox(width: TdaySpace.s8),
+                    Expanded(child: Text(todos[i].title)),
+                  ],
+                ),
               ),
               subtitle: todos[i].dueAtUtc != null
                   ? Text(
@@ -430,6 +860,11 @@ class _ScheduleTabList extends StatelessWidget {
           for (final s in schedules) ...[
             ListTile(
               onTap: onEdit == null ? null : () => onEdit!(s),
+              leading: _CategoryOrTypeAvatar(
+                store: store,
+                categoryId: s.categoryId,
+                fallbackIcon: Icons.event_rounded,
+              ),
               title: Text(s.title),
               subtitle: _buildScheduleSubtitle(context, s, scheme),
               trailing: Switch(
@@ -517,7 +952,7 @@ class _HabitTabList extends StatelessWidget {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(TdaySpace.s24),
-          child: Center(child: Text('등록된 습관이 없습니다.')),
+          child: Center(child: Text('등록된 루틴이 없습니다.')),
         ),
       );
     }
@@ -528,6 +963,7 @@ class _HabitTabList extends StatelessWidget {
           for (var i = 0; i < habits.length; i++) ...[
             if (i > 0) const Divider(height: 1),
             _HabitTile(
+              store: store,
               habit: habits[i],
               isDoneOnDate: store.isHabitCompletedOn(
                 habits[i].id,
@@ -556,6 +992,7 @@ class _HabitTabList extends StatelessWidget {
 
 class _HabitTile extends StatelessWidget {
   const _HabitTile({
+    required this.store,
     required this.habit,
     required this.isDoneOnDate,
     required this.streakCount,
@@ -565,6 +1002,7 @@ class _HabitTile extends StatelessWidget {
     this.onEdit,
   });
 
+  final TdayStore store;
   final TodoSchedule habit;
   final bool isDoneOnDate;
   final int streakCount;
@@ -580,7 +1018,17 @@ class _HabitTile extends StatelessWidget {
     return ListTile(
       onTap: onEdit,
       leading: Checkbox(value: isDoneOnDate, onChanged: (_) => onToggle()),
-      title: Text(habit.title),
+      title: Row(
+        children: [
+          _CategoryOrTypeAvatar(
+            store: store,
+            categoryId: habit.categoryId,
+            fallbackIcon: Icons.loop_rounded,
+          ),
+          const SizedBox(width: TdaySpace.s8),
+          Expanded(child: Text(habit.title)),
+        ],
+      ),
       subtitle: Text(
         '연속 $streakCount일 · 월 $pct% · $unit',
         style: Theme.of(context).textTheme.bodySmall?.tabular,
@@ -588,6 +1036,43 @@ class _HabitTile extends StatelessWidget {
       trailing: isDoneOnDate
           ? FilledButton.tonal(onPressed: onConvert, child: const Text('일과 전환'))
           : null,
+    );
+  }
+}
+
+class _CategoryOrTypeAvatar extends StatelessWidget {
+  const _CategoryOrTypeAvatar({
+    required this.store,
+    required this.categoryId,
+    required this.fallbackIcon,
+  });
+
+  final TdayStore store;
+  final String? categoryId;
+  final IconData fallbackIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final cat = categoryId == null
+        ? null
+        : store.categories.where((c) => c.id == categoryId).firstOrNull;
+    if (cat != null) {
+      return TdayCategoryBadgeAvatar(
+        tone: cat.tone,
+        iconName: cat.iconName,
+        categoryName: cat.name,
+        size: 28,
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(TdayRadius.sm),
+      ),
+      child: Icon(fallbackIcon, size: 16, color: scheme.onSurfaceVariant),
     );
   }
 }

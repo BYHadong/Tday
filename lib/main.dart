@@ -25,11 +25,15 @@ Future<void> main() async {
     saved = null;
   }
   final store = TdayStore(
-    seed: saved == null,
+    seed: false,
     onPersist: (json) => vault.writeJson(_vaultKey, jsonEncode(json)),
   );
   if (saved != null) {
     store.loadFromJson(saved);
+    final savedSchema = (saved['schemaVersion'] as num?)?.toInt() ?? 1;
+    if (savedSchema < 3) {
+      store.purgeDemoSeedData();
+    }
   }
   runApp(
     ProviderScope(

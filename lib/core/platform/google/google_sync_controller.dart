@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/data.dart';
 import '../../domain/domain.dart';
+import '../../../features/integrations/data/integration_settings.dart';
 import '../cloud_endpoints.dart';
 import '../oauth/authorized_client.dart';
 import '../oauth/oauth_session.dart';
@@ -55,10 +56,7 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
       ref.read(googleCalendarServiceProvider);
   GoogleTasksService get _tasks => ref.read(googleTasksServiceProvider);
 
-  Future<void> syncAll({
-    bool calendarEnabled = true,
-    bool tasksEnabled = true,
-  }) async {
+  Future<void> syncAll({bool? calendarEnabled, bool? tasksEnabled}) async {
     if (state.isSyncing) return;
     state = state.copyWith(
       isSyncing: true,
@@ -67,20 +65,28 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
     );
 
     try {
-      await _flushPendingOps();
+      final settings = (calendarEnabled == null || tasksEnabled == null)
+          ? await ref.read(integrationSettingsProvider.notifier).ensureLoaded()
+          : null;
+      final calOn = calendarEnabled ?? settings!.googleCalendarEnabled;
+      final tasksOn = tasksEnabled ?? settings!.googleTasksEnabled;
+
+      await _flushPendingOps(calendarEnabled: calOn, tasksEnabled: tasksOn);
 
       List<GoogleCalendarInfo> calendars = state.calendars;
       List<GoogleTaskListInfo> taskLists = state.taskLists;
 
-      if (calendarEnabled) {
-        calendars = await _calendar.listCalendars();
+      if (calOn) {
+        try {
+          calendars = await _calendar.listCalendars();
+        } on GoogleApiException catch (e) {
+          if (e.statusCode != 403) rethrow;
+          calendars = const [
+            GoogleCalendarInfo(id: 'primary', summary: '기본 캘린더', primary: true),
+          ];
+        }
         final now = DateTime.now().toUtc();
-        final page = await _calendar.listEvents(
-          calendarId: _store.selectedGoogleCalendarId,
-          timeMin: now.subtract(const Duration(days: 30)),
-          timeMax: now.add(const Duration(days: 180)),
-          syncToken: _store.googleCalendarSyncToken,
-        );
+        final page = await _listEventsWithSyncTokenRetry(now);
         for (final remote in page.events) {
           _applyRemoteSchedule(remote);
         }
@@ -90,7 +96,7 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
         );
       }
 
-      if (tasksEnabled) {
+      if (tasksOn) {
         taskLists = await _tasks.listTaskLists();
         final tasks = await _tasks.listTasks(
           taskListId: _store.selectedGoogleTaskListId,
@@ -203,7 +209,32 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
     }
   }
 
-  Future<void> _flushPendingOps() async {
+  Future<GoogleEventsPage> _listEventsWithSyncTokenRetry(DateTime now) async {
+    try {
+      return await _calendar.listEvents(
+        calendarId: _store.selectedGoogleCalendarId,
+        timeMin: now.subtract(const Duration(days: 30)),
+        timeMax: now.add(const Duration(days: 180)),
+        syncToken: _store.googleCalendarSyncToken,
+      );
+    } on GoogleApiException catch (e) {
+      if (e.statusCode != 410 || _store.googleCalendarSyncToken == null) {
+        rethrow;
+      }
+      _store.clearGoogleCalendarSyncToken();
+      return _calendar.listEvents(
+        calendarId: _store.selectedGoogleCalendarId,
+        timeMin: now.subtract(const Duration(days: 30)),
+        timeMax: now.add(const Duration(days: 180)),
+        syncToken: null,
+      );
+    }
+  }
+
+  Future<void> _flushPendingOps({
+    required bool calendarEnabled,
+    required bool tasksEnabled,
+  }) async {
     final ops = List<Map<String, Object?>>.from(_store.pendingGoogleOps);
     for (var i = ops.length - 1; i >= 0; i--) {
       final op = ops[i];
@@ -218,6 +249,10 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
           _store.removeGoogleOpAt(i);
           continue;
         }
+        final isEnabled = item.type == TodoType.schedule
+            ? calendarEnabled
+            : tasksEnabled;
+        if (!isEnabled) continue;
         await pushCreateOrUpdate(item, enabled: true);
         _store.removeGoogleOpAt(i);
       } else if (kind == 'delete') {
@@ -227,11 +262,13 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
         if (extId != null && typeName != null) {
           final type = TodoType.values.byName(typeName);
           if (type == TodoType.schedule) {
+            if (!calendarEnabled) continue;
             await _calendar.deleteEvent(
               calId ?? _store.selectedGoogleCalendarId,
               extId,
             );
           } else if (type == TodoType.todo) {
+            if (!tasksEnabled) continue;
             await _tasks.deleteTask(
               calId ?? _store.selectedGoogleTaskListId,
               extId,
@@ -249,7 +286,7 @@ final googleCalendarServiceProvider = Provider<GoogleCalendarService>((ref) {
   final endpoints = ref.watch(cloudEndpointsProvider);
   final client = AuthorizedClient(
     getToken: ({bool forceRefresh = false}) => session.accessToken(
-      scopes: OAuthScopes.googleCalendar,
+      scopes: OAuthScopes.googleCalendarEvents,
       forceRefresh: forceRefresh,
     ),
   );

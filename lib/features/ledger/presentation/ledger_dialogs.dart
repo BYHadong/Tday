@@ -70,114 +70,84 @@ class _LowConfidenceReviewDialogState extends State<LowConfidenceReviewDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final expenseCats = widget.store.categories
         .where(
           (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
         )
         .toList();
 
-    return AlertDialog(
-      title: const Text('검토 필요 결제 항목'),
-      content: SizedBox(
-        width: 480,
-        child: widget.items.isEmpty
-            ? const Text('검토가 필요한 항목이 없습니다.')
-            : ListView.separated(
-                shrinkWrap: true,
-                itemCount: widget.items.length,
-                separatorBuilder: (_, _) =>
-                    const Divider(height: TdaySpace.s16),
-                itemBuilder: (context, index) {
-                  final item = widget.items[index];
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return TdayAuthoringShell(
+      heroIcon: Icons.fact_check_outlined,
+      title: '검토 필요 결제 항목',
+      subtitle: widget.items.isEmpty
+          ? null
+          : 'AI가 확신하지 못한 결제 ${widget.items.length}건',
+      cancelLabel: '닫기',
+      submitLabel: widget.items.isNotEmpty ? '모두 승인' : '확인',
+      onSubmit: () {
+        for (final item in widget.items) {
+          _confirmItem(item);
+        }
+        Navigator.of(context).pop();
+      },
+      children: [
+        if (widget.items.isEmpty)
+          const TdayAuthoringSectionCard(
+            icon: Icons.check_circle_outline,
+            title: '검토 완료',
+            child: Text('검토가 필요한 항목이 없습니다.'),
+          )
+        else
+          for (final item in widget.items)
+            TdayAuthoringSectionCard(
+              icon: Icons.receipt_long_outlined,
+              title: item.merchant,
+              trailing: FilledButton.tonal(
+                onPressed: () {
+                  _confirmItem(item);
+                  Navigator.of(context).pop();
+                },
+                child: const Text('승인'),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _merchantCtrls[item.id],
-                              decoration: const InputDecoration(
-                                labelText: '가맹점',
-                                isDense: true,
-                              ),
-                            ),
+                      Expanded(
+                        child: TextField(
+                          controller: _merchantCtrls[item.id],
+                          decoration: TdayAuthoringInputDecoration.of(
+                            context,
+                            hintText: '가맹점',
                           ),
-                          const SizedBox(width: TdaySpace.s8),
-                          SizedBox(
-                            width: 110,
-                            child: TextField(
-                              controller: _amountCtrls[item.id],
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: '금액',
-                                isDense: true,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: TdaySpace.s8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue:
-                                  expenseCats.any(
-                                    (c) => c.id == _categoryIds[item.id],
-                                  )
-                                  ? _categoryIds[item.id]
-                                  : null,
-                              decoration: const InputDecoration(
-                                labelText: '카테고리',
-                                isDense: true,
-                              ),
-                              items: expenseCats
-                                  .map(
-                                    (c) => DropdownMenuItem(
-                                      value: c.id,
-                                      child: Text(c.name),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(() => _categoryIds[item.id] = v);
-                                }
-                              },
-                            ),
+                      const SizedBox(width: TdaySpace.s8),
+                      SizedBox(
+                        width: 120,
+                        child: TextField(
+                          controller: _amountCtrls[item.id],
+                          keyboardType: TextInputType.number,
+                          decoration: TdayAuthoringInputDecoration.of(
+                            context,
+                            hintText: '금액',
+                            suffixText: '원',
                           ),
-                          const SizedBox(width: TdaySpace.s8),
-                          FilledButton.tonal(
-                            onPressed: () {
-                              _confirmItem(item);
-                              Navigator.of(context).pop();
-                            },
-                            child: const Text('승인'),
-                          ),
-                        ],
+                        ),
                       ),
                     ],
-                  );
-                },
+                  ),
+                  const SizedBox(height: TdaySpace.s12),
+                  TdayAuthoringCategoryPicker(
+                    categories: expenseCats,
+                    selectedId: _categoryIds[item.id],
+                    onSelected: (c) =>
+                        setState(() => _categoryIds[item.id] = c.id),
+                  ),
+                ],
               ),
-      ),
-      actions: [
-        if (widget.items.isNotEmpty)
-          TextButton(
-            onPressed: () {
-              for (final item in widget.items) {
-                _confirmItem(item);
-              }
-              Navigator.of(context).pop();
-            },
-            child: Text('모두 승인', style: TextStyle(color: scheme.primary)),
-          ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('닫기'),
-        ),
+            ),
       ],
     );
   }
@@ -242,6 +212,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tday = context.tdayColors;
     final expenseCategories = widget.store.categories
         .where(
           (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
@@ -249,150 +220,157 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
         .toList();
     final activities = widget.store.activities;
 
-    return AlertDialog(
-      title: Text(widget.payment.merchant),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            DropdownButtonFormField<String>(
-              initialValue: expenseCategories.any((c) => c.id == _categoryId)
-                  ? _categoryId
-                  : null,
-              decoration: const InputDecoration(labelText: '카테고리'),
-              items: expenseCategories
-                  .map(
-                    (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
-                  )
+    return TdayAuthoringShell(
+      heroIcon: Icons.receipt_long_outlined,
+      title: widget.payment.merchant,
+      subtitle: '결제 내역 수정',
+      headerTrailing: TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: tday.authoringHeaderFg),
+        onPressed: () {
+          showModalBottomSheet<void>(
+            context: context,
+            useRootNavigator: true,
+            builder: (_) => ChangeLogSheet(
+              logs: widget.store.changeLogs
+                  .where((l) => l.entityId == widget.payment.id)
                   .toList(),
-              onChanged: (val) {
-                if (val != null) setState(() => _categoryId = val);
-              },
+              onRevert: widget.store.revertChangeLog,
             ),
-            const SizedBox(height: TdaySpace.s12),
-            DropdownButtonFormField<String?>(
-              initialValue: activities.any((a) => a.id == _activityBlockId)
-                  ? _activityBlockId
-                  : null,
-              decoration: const InputDecoration(labelText: '연결 일과'),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('연결 안 함'),
-                ),
-                ...activities.map(
-                  (a) => DropdownMenuItem<String?>(
-                    value: a.id,
-                    child: Text(a.title, overflow: TextOverflow.ellipsis),
+          );
+        },
+        icon: const Icon(Icons.history, size: 18),
+        label: const Text('변경 이력'),
+      ),
+      onSubmit: () {
+        final totalAmount =
+            int.tryParse(_amountController.text.trim()) ??
+            widget.payment.amount;
+        final refundAmount = _statusMode == _PaymentStatusMode.partialRefund
+            ? (int.tryParse(_refundController.text.trim()) ?? 0)
+            : 0;
+        final myShare = _isDutchPay
+            ? (int.tryParse(_myShareController.text.trim()) ?? totalAmount)
+            : null;
+        widget.store.upsertPayment(
+          widget.payment.copyWith(
+            categoryId: _categoryId,
+            activityBlockId: _activityBlockId,
+            amount: totalAmount,
+            originalTotalAmount: _isDutchPay ? totalAmount : null,
+            myShareAmount: myShare,
+            isCancelled: _statusMode == _PaymentStatusMode.cancelled,
+            isRefund: _statusMode == _PaymentStatusMode.partialRefund,
+            refundedAmount: refundAmount,
+            isDutchPay: _isDutchPay,
+            lowConfidenceReview: false,
+            sourceVersion: SourceVersion.userEdited,
+          ),
+        );
+        Navigator.of(context).pop();
+      },
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.payments_outlined,
+          title: '결제 상태 및 금액',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TdayAuthoringIconTileRow<_PaymentStatusMode>(
+                options: const [
+                  TdayAuthoringIconTileOption(
+                    value: _PaymentStatusMode.normal,
+                    label: '정상',
+                    icon: Icons.check_circle_outline,
+                  ),
+                  TdayAuthoringIconTileOption(
+                    value: _PaymentStatusMode.partialRefund,
+                    label: '부분 환불',
+                    icon: Icons.replay_outlined,
+                  ),
+                  TdayAuthoringIconTileOption(
+                    value: _PaymentStatusMode.cancelled,
+                    label: '전액 취소',
+                    icon: Icons.cancel_outlined,
+                  ),
+                ],
+                selected: _statusMode,
+                onSelected: (v) => setState(() => _statusMode = v),
+              ),
+              if (_statusMode == _PaymentStatusMode.partialRefund) ...[
+                const SizedBox(height: TdaySpace.s12),
+                TextField(
+                  controller: _refundController,
+                  keyboardType: TextInputType.number,
+                  decoration: TdayAuthoringInputDecoration.of(
+                    context,
+                    hintText: '환불 금액',
+                    suffixText: '원',
                   ),
                 ),
               ],
-              onChanged: (val) => setState(() => _activityBlockId = val),
-            ),
-            const SizedBox(height: TdaySpace.s12),
-            SegmentedButton<_PaymentStatusMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: _PaymentStatusMode.normal,
-                  label: Text('정상'),
+              const SizedBox(height: TdaySpace.s12),
+              TextField(
+                controller: _amountController,
+                keyboardType: TextInputType.number,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: _isDutchPay ? '총 결제 금액' : '결제 금액',
+                  suffixText: '원',
                 ),
-                ButtonSegment(
-                  value: _PaymentStatusMode.partialRefund,
-                  label: Text('부분 환불'),
-                ),
-                ButtonSegment(
-                  value: _PaymentStatusMode.cancelled,
-                  label: Text('전액 취소'),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('더치페이 (내 부담금만 반영)'),
+                value: _isDutchPay,
+                onChanged: (val) => setState(() => _isDutchPay = val),
+              ),
+              if (_isDutchPay) ...[
+                const SizedBox(height: TdaySpace.s8),
+                TextField(
+                  controller: _myShareController,
+                  keyboardType: TextInputType.number,
+                  decoration: TdayAuthoringInputDecoration.of(
+                    context,
+                    hintText: '내 부담금',
+                    suffixText: '원',
+                  ),
                 ),
               ],
-              selected: {_statusMode},
-              onSelectionChanged: (v) => setState(() => _statusMode = v.first),
-            ),
-            if (_statusMode == _PaymentStatusMode.partialRefund) ...[
-              const SizedBox(height: TdaySpace.s8),
-              TextField(
-                controller: _refundController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '환불 금액 (원)'),
+            ],
+          ),
+        ),
+        TdayAuthoringSectionCard(
+          icon: Icons.category_outlined,
+          title: '카테고리',
+          child: TdayAuthoringCategoryPicker(
+            categories: expenseCategories,
+            selectedId: _categoryId,
+            onSelected: (c) => setState(() => _categoryId = c.id),
+          ),
+        ),
+        TdayAuthoringSectionCard(
+          icon: Icons.event_note_outlined,
+          title: '연결 일과',
+          child: DropdownButtonFormField<String?>(
+            initialValue: activities.any((a) => a.id == _activityBlockId)
+                ? _activityBlockId
+                : null,
+            decoration: TdayAuthoringInputDecoration.of(context),
+            items: [
+              const DropdownMenuItem<String?>(
+                value: null,
+                child: Text('연결 안 함'),
+              ),
+              ...activities.map(
+                (a) => DropdownMenuItem<String?>(
+                  value: a.id,
+                  child: Text(a.title, overflow: TextOverflow.ellipsis),
+                ),
               ),
             ],
-            const SizedBox(height: TdaySpace.s8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('더치페이 (내 부담금만 반영)'),
-              value: _isDutchPay,
-              onChanged: (val) => setState(() => _isDutchPay = val),
-            ),
-            TextField(
-              controller: _amountController,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: _isDutchPay ? '총 결제 금액 (원)' : '결제 금액 (원)',
-              ),
-            ),
-            if (_isDutchPay) ...[
-              const SizedBox(height: TdaySpace.s8),
-              TextField(
-                controller: _myShareController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '내 부담금 (원)'),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton.icon(
-          onPressed: () {
-            showModalBottomSheet<void>(
-              context: context,
-              useRootNavigator: true,
-              builder: (_) => ChangeLogSheet(
-                logs: widget.store.changeLogs
-                    .where((l) => l.entityId == widget.payment.id)
-                    .toList(),
-                onRevert: widget.store.revertChangeLog,
-              ),
-            );
-          },
-          icon: const Icon(Icons.history),
-          label: const Text('변경 이력'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final totalAmount =
-                int.tryParse(_amountController.text.trim()) ??
-                widget.payment.amount;
-            final refundAmount = _statusMode == _PaymentStatusMode.partialRefund
-                ? (int.tryParse(_refundController.text.trim()) ?? 0)
-                : 0;
-            final myShare = _isDutchPay
-                ? (int.tryParse(_myShareController.text.trim()) ?? totalAmount)
-                : null;
-            widget.store.upsertPayment(
-              widget.payment.copyWith(
-                categoryId: _categoryId,
-                activityBlockId: _activityBlockId,
-                amount: totalAmount,
-                originalTotalAmount: _isDutchPay ? totalAmount : null,
-                myShareAmount: myShare,
-                isCancelled: _statusMode == _PaymentStatusMode.cancelled,
-                isRefund: _statusMode == _PaymentStatusMode.partialRefund,
-                refundedAmount: refundAmount,
-                isDutchPay: _isDutchPay,
-                lowConfidenceReview: false,
-                sourceVersion: SourceVersion.userEdited,
-              ),
-            );
-            Navigator.of(context).pop();
-          },
-          child: const Text('저장'),
+            onChanged: (val) => setState(() => _activityBlockId = val),
+          ),
         ),
       ],
     );
@@ -411,9 +389,7 @@ class CsvStatementUploadDialog extends StatefulWidget {
 }
 
 class _CsvStatementUploadDialogState extends State<CsvStatementUploadDialog> {
-  final _controller = TextEditingController(
-    text: '일시,가맹점,금액,카테고리\n2026-12-12 18:30,교보문고,18500,도서',
-  );
+  final _controller = TextEditingController();
   String? _status;
 
   @override
@@ -508,45 +484,37 @@ class _CsvStatementUploadDialogState extends State<CsvStatementUploadDialog> {
   @override
   Widget build(BuildContext context) {
     final preview = _parsePreview();
-    return AlertDialog(
-      title: const Text('명세서 CSV 업로드'),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
+    return TdayAuthoringShell(
+      heroIcon: Icons.upload_file_outlined,
+      title: '명세서 CSV 업로드',
+      subtitle: '카드/은행 명세서 CSV 내용을 붙여넣어 일괄 등록합니다.',
+      cancelLabel: '닫기',
+      submitLabel: '가져오기',
+      onSubmit: _importCsv,
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.description_outlined,
+          title: 'CSV 데이터',
+          trailing: TextButton(
+            onPressed: () {
+              _controller.text =
+                  '일시,가맹점,금액,카테고리\n2026-12-12 18:30,교보문고,18500,도서';
+              setState(() => _status = null);
+            },
+            child: const Text('예시 양식 채우기'),
+          ),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('카드/은행 명세서 CSV 내용을 붙여넣어 일괄 등록합니다.'),
-              const SizedBox(height: TdaySpace.s12),
               TextField(
                 controller: _controller,
-                maxLines: 4,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
+                maxLines: 5,
+                onChanged: (_) => setState(() => _status = null),
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
                   hintText: '일시,가맹점,금액,카테고리',
                 ),
               ),
-              if (preview.isNotEmpty) ...[
-                const SizedBox(height: TdaySpace.s12),
-                Text(
-                  '미리보기 (${preview.length}건)',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: TdaySpace.s4),
-                for (final r in preview.take(4))
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('${r.merchant} (${r.categoryName})'),
-                    subtitle: Text(formatDateKey(r.timestampUtc.toLocal())),
-                    trailing: Text(
-                      r.isDuplicate ? '중복 제외' : formatKrw(r.amount),
-                      style: Theme.of(context).textTheme.bodySmall?.tabular,
-                    ),
-                  ),
-              ],
               if (_status != null) ...[
                 const SizedBox(height: TdaySpace.s8),
                 Text(
@@ -557,16 +525,27 @@ class _CsvStatementUploadDialogState extends State<CsvStatementUploadDialog> {
             ],
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('닫기'),
-        ),
-        FilledButton.icon(
-          onPressed: _importCsv,
-          icon: const Icon(Icons.upload_file),
-          label: const Text('가져오기'),
+        TdayAuthoringSectionCard(
+          icon: Icons.preview_outlined,
+          title: '미리보기',
+          badgeText: '${preview.length}건',
+          child: preview.isEmpty
+              ? const Text('CSV를 입력하면 가져올 항목이 표시됩니다.')
+              : Column(
+                  children: [
+                    for (final r in preview.take(4))
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${r.merchant} (${r.categoryName})'),
+                        subtitle: Text(formatDateKey(r.timestampUtc.toLocal())),
+                        trailing: Text(
+                          r.isDuplicate ? '중복 제외' : formatKrw(r.amount),
+                          style: Theme.of(context).textTheme.bodySmall?.tabular,
+                        ),
+                      ),
+                  ],
+                ),
         ),
       ],
     );
@@ -631,74 +610,106 @@ class _SubscriptionEditDialogState extends State<SubscriptionEditDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.subscription != null;
-    return AlertDialog(
-      title: Text(isEdit ? '구독 수정' : '구독 추가'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _nameCtrl,
-            decoration: const InputDecoration(labelText: '서비스명'),
-          ),
-          const SizedBox(height: TdaySpace.s8),
-          TextField(
-            controller: _amountCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '월 결제 금액 (원)'),
-          ),
-          const SizedBox(height: TdaySpace.s8),
-          TextField(
-            controller: _dayCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '매월 결제일 (1~31)'),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('활성 구독'),
-            value: _isActive,
-            onChanged: (v) => setState(() => _isActive = v),
-          ),
-        ],
-      ),
-      actions: [
-        if (isEdit)
-          TextButton(
-            onPressed: () {
-              widget.store.deleteSubscription(widget.subscription!.id);
-              Navigator.of(context).pop();
-            },
-            child: Text(
-              '삭제',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final name = _nameCtrl.text.trim();
-            final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
-            final day = (int.tryParse(_dayCtrl.text.trim()) ?? 1).clamp(1, 31);
-            if (name.isEmpty || amount <= 0) return;
-            final now = DateTime.now().toUtc();
-            widget.store.upsertSubscription(
-              Subscription(
-                id:
-                    widget.subscription?.id ??
-                    'sub_${now.microsecondsSinceEpoch}',
-                name: name,
-                amount: amount,
-                billingDay: day,
-                categoryId: widget.subscription?.categoryId ?? 'cat_sub',
-                isActive: _isActive,
-                nextBillingDateUtc: DateTime.utc(now.year, now.month, day),
+    return TdayAuthoringShell(
+      heroIcon: Icons.autorenew_outlined,
+      title: isEdit ? '구독 수정' : '구독 추가',
+      subtitle: '매월 반복되는 정기 결제를 관리합니다.',
+      leadingFooterAction: isEdit
+          ? TextButton(
+              onPressed: () {
+                widget.store.deleteSubscription(widget.subscription!.id);
+                Navigator.of(context).pop();
+              },
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
               ),
-            );
-            Navigator.of(context).pop();
-          },
-          child: const Text('저장'),
+              child: const Text('삭제'),
+            )
+          : null,
+      onSubmit: () {
+        final name = _nameCtrl.text.trim();
+        final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
+        final day = (int.tryParse(_dayCtrl.text.trim()) ?? 1).clamp(1, 31);
+        if (name.isEmpty || amount <= 0) return;
+        final now = DateTime.now().toUtc();
+        widget.store.upsertSubscription(
+          Subscription(
+            id: widget.subscription?.id ?? 'sub_${now.microsecondsSinceEpoch}',
+            name: name,
+            amount: amount,
+            billingDay: day,
+            categoryId: widget.subscription?.categoryId ?? 'cat_sub',
+            isActive: _isActive,
+            nextBillingDateUtc: DateTime.utc(now.year, now.month, day),
+          ),
+        );
+        Navigator.of(context).pop();
+      },
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.subscriptions_outlined,
+          title: '서비스 및 금액',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '서비스명 (예: 넷플릭스)',
+                ),
+              ),
+              const SizedBox(height: TdaySpace.s12),
+              TextField(
+                controller: _amountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '월 결제 금액',
+                  suffixText: '원',
+                ),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TdayAuthoringQuickChips(
+                labels: const ['9,900', '14,900', '19,900', '29,000'],
+                onTap: (label) {
+                  _amountCtrl.text = label.replaceAll(',', '');
+                },
+              ),
+            ],
+          ),
+        ),
+        TdayAuthoringSectionCard(
+          icon: Icons.calendar_today_outlined,
+          title: '결제일 및 상태',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _dayCtrl,
+                keyboardType: TextInputType.number,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '매월 결제일 (1~31)',
+                  suffixText: '일',
+                ),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TdayAuthoringQuickChips(
+                labels: const ['1일', '10일', '15일', '25일'],
+                onTap: (label) {
+                  _dayCtrl.text = label.replaceAll('일', '');
+                },
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('활성 구독'),
+                value: _isActive,
+                onChanged: (v) => setState(() => _isActive = v),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -761,71 +772,128 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
           (b) => b.categoryId == _categoryId && b.monthKey == widget.monthKey,
         )
         .firstOrNull;
-    return AlertDialog(
-      title: const Text('예산 설정 / 수정'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          DropdownButtonFormField<String>(
-            initialValue: cats.any((c) => c.id == _categoryId)
-                ? _categoryId
-                : null,
-            decoration: const InputDecoration(labelText: '카테고리'),
-            items: cats
-                .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
-                .toList(),
-            onChanged: (v) {
-              if (v == null) return;
+    final progress = widget.store.budgetProgress(_categoryId, widget.monthKey);
+    final previewLimit = int.tryParse(_limitCtrl.text.trim()) ?? 0;
+    final previewRatio = previewLimit <= 0
+        ? 0.0
+        : (progress.spent / previewLimit);
+    final scheme = Theme.of(context).colorScheme;
+    final barColor = previewLimit <= 0
+        ? scheme.onSurfaceVariant
+        : previewRatio >= 1.0
+        ? scheme.error
+        : previewRatio >= 0.8
+        ? scheme.tertiary
+        : scheme.primary;
+
+    return TdayAuthoringShell(
+      heroIcon: Icons.savings_outlined,
+      title: '예산 설정 / 수정',
+      subtitle: '${widget.monthKey} 월간 카테고리 목표 예산',
+      leadingFooterAction: existing != null
+          ? TextButton(
+              onPressed: () {
+                widget.store.deleteBudget(existing.id);
+                Navigator.of(context).pop();
+              },
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              child: const Text('예산 해제'),
+            )
+          : null,
+      onSubmit: () {
+        final limit = int.tryParse(_limitCtrl.text.trim()) ?? 0;
+        if (limit <= 0) return;
+        widget.store.upsertBudget(
+          Budget(
+            id: existing?.id ?? 'bud_${_categoryId}_${widget.monthKey}',
+            categoryId: _categoryId,
+            monthKey: widget.monthKey,
+            limitAmount: limit,
+          ),
+        );
+        Navigator.of(context).pop();
+      },
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.category_outlined,
+          title: '카테고리 선택',
+          badgeText: '이번 달 ${formatKrw(progress.spent)}',
+          child: TdayAuthoringCategoryPicker(
+            categories: cats,
+            selectedId: _categoryId,
+            onSelected: (c) {
               setState(() {
-                _categoryId = v;
+                _categoryId = c.id;
                 final b = widget.store.budgets
                     .where(
-                      (e) => e.categoryId == v && e.monthKey == widget.monthKey,
+                      (e) =>
+                          e.categoryId == c.id && e.monthKey == widget.monthKey,
                     )
                     .firstOrNull;
                 _limitCtrl.text = (b?.limitAmount ?? 300000).toString();
               });
             },
           ),
-          const SizedBox(height: TdaySpace.s8),
-          TextField(
-            controller: _limitCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '월 목표 예산 (원)'),
-          ),
-        ],
-      ),
-      actions: [
-        if (existing != null)
-          TextButton(
-            onPressed: () {
-              widget.store.deleteBudget(existing.id);
-              Navigator.of(context).pop();
-            },
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('예산 해제'),
-          ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
         ),
-        FilledButton(
-          onPressed: () {
-            final limit = int.tryParse(_limitCtrl.text.trim()) ?? 0;
-            if (limit <= 0) return;
-            widget.store.upsertBudget(
-              Budget(
-                id: existing?.id ?? 'bud_${_categoryId}_${widget.monthKey}',
-                categoryId: _categoryId,
-                monthKey: widget.monthKey,
-                limitAmount: limit,
+        TdayAuthoringSectionCard(
+          icon: Icons.track_changes_outlined,
+          title: '월 목표 예산',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _limitCtrl,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '월 목표 예산',
+                  suffixText: '원',
+                ),
               ),
-            );
-            Navigator.of(context).pop();
-          },
-          child: const Text('저장'),
+              const SizedBox(height: TdaySpace.s8),
+              TdayAuthoringQuickChips(
+                labels: const ['10만', '30만', '50만', '100만'],
+                onTap: (label) {
+                  final val = switch (label) {
+                    '10만' => '100000',
+                    '30만' => '300000',
+                    '50만' => '500000',
+                    '100만' => '1000000',
+                    _ => '300000',
+                  };
+                  setState(() => _limitCtrl.text = val);
+                },
+              ),
+              const SizedBox(height: TdaySpace.s12),
+              Row(
+                children: [
+                  Text(
+                    '현재 진행률',
+                    style: Theme.of(context).textTheme.labelMedium,
+                  ),
+                  const Spacer(),
+                  Text(
+                    previewLimit <= 0
+                        ? '예산 미설정'
+                        : '${(previewRatio * 100).round()}%',
+                    style: Theme.of(context).textTheme.labelMedium?.tabular
+                        .copyWith(color: barColor),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TdaySpace.s4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+                child: LinearProgressIndicator(
+                  value: previewLimit <= 0 ? 0.0 : previewRatio.clamp(0.0, 1.0),
+                  minHeight: 8,
+                  color: barColor,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -917,6 +985,7 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
         amount: amount,
         merchant: merchant,
         categoryId: _categoryId,
+        activityBlockId: _activityId,
         sourceVersion: SourceVersion.userEdited,
       ),
     );
@@ -933,84 +1002,103 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
     final dateStr =
         '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
 
-    return AlertDialog(
-      title: const Text('지출 추가'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today, size: 16),
-                    label: Text(dateStr),
-                  ),
+    return TdayAuthoringShell(
+      heroIcon: Icons.add_card_outlined,
+      title: '지출 추가',
+      subtitle: '직접 결제 내역을 기록합니다.',
+      onSubmit: _save,
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.storefront_outlined,
+          title: '가맹점 및 금액',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _merchantCtrl,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '가맹점 / 내용',
                 ),
-                const SizedBox(width: TdaySpace.s8),
-                SizedBox(
-                  width: 96,
-                  child: TextField(
-                    controller: _timeCtrl,
-                    decoration: const InputDecoration(labelText: '시간 (HH:mm)'),
-                  ),
+              ),
+              const SizedBox(height: TdaySpace.s12),
+              TextField(
+                controller: _amountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '금액',
+                  suffixText: '원',
                 ),
-              ],
-            ),
-            const SizedBox(height: TdaySpace.s8),
-            TextField(
-              controller: _merchantCtrl,
-              decoration: const InputDecoration(labelText: '가맹점 / 내용'),
-            ),
-            const SizedBox(height: TdaySpace.s8),
-            TextField(
-              controller: _amountCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: '금액 (원)'),
-            ),
-            const SizedBox(height: TdaySpace.s8),
-            DropdownButtonFormField<String>(
-              initialValue: cats.any((c) => c.id == _categoryId)
-                  ? _categoryId
-                  : null,
-              decoration: const InputDecoration(labelText: '카테고리'),
-              items: cats
-                  .map(
-                    (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
-                  )
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) setState(() => _categoryId = v);
-              },
-            ),
-            const SizedBox(height: TdaySpace.s8),
-            DropdownButtonFormField<String?>(
-              initialValue: _activityId,
-              decoration: const InputDecoration(labelText: '연결된 일과 (선택)'),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('연결 안 함'),
-                ),
-                ...widget.store.activities.map(
-                  (a) => DropdownMenuItem<String?>(
-                    value: a.id,
-                    child: Text(a.title),
-                  ),
-                ),
-              ],
-              onChanged: (v) => setState(() => _activityId = v),
-            ),
-          ],
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TdayAuthoringQuickChips(
+                labels: const ['5,000', '10,000', '15,000', '30,000'],
+                onTap: (label) {
+                  _amountCtrl.text = label.replaceAll(',', '');
+                },
+              ),
+            ],
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
+        TdayAuthoringSectionCard(
+          icon: Icons.category_outlined,
+          title: '카테고리',
+          child: TdayAuthoringCategoryPicker(
+            categories: cats,
+            selectedId: _categoryId,
+            onSelected: (c) => setState(() => _categoryId = c.id),
+          ),
         ),
-        FilledButton(onPressed: _save, child: const Text('저장')),
+        TdayAuthoringSectionCard(
+          icon: Icons.schedule_outlined,
+          title: '일시 및 연결 일과',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickDate,
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(dateStr),
+                    ),
+                  ),
+                  const SizedBox(width: TdaySpace.s8),
+                  SizedBox(
+                    width: 108,
+                    child: TextField(
+                      controller: _timeCtrl,
+                      decoration: TdayAuthoringInputDecoration.of(
+                        context,
+                        hintText: 'HH:mm',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TdaySpace.s12),
+              DropdownButtonFormField<String?>(
+                initialValue: _activityId,
+                decoration: TdayAuthoringInputDecoration.of(context),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('연결 안 함'),
+                  ),
+                  ...widget.store.activities.map(
+                    (a) => DropdownMenuItem<String?>(
+                      value: a.id,
+                      child: Text(a.title, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+                onChanged: (v) => setState(() => _activityId = v),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }

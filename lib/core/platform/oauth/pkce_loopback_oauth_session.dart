@@ -215,8 +215,13 @@ class PkceLoopbackOAuthSession implements OAuthSession {
 
       if (hasReturnedScopes) {
         final apiScopes = scopes.difference(_baseScopes());
-        if (apiScopes.isNotEmpty &&
-            !OAuthScopes.hasAllScopes(returnedScopes, apiScopes)) {
+        final requiredForSignIn =
+            apiScopes.length == OAuthScopes.googleCalendar.length &&
+                apiScopes.containsAll(OAuthScopes.googleCalendar)
+            ? OAuthScopes.googleCalendarEvents
+            : apiScopes;
+        if (requiredForSignIn.isNotEmpty &&
+            !OAuthScopes.hasAllScopes(returnedScopes, requiredForSignIn)) {
           throw const OAuthException(
             '동의 화면에서 필요한 권한을 모두 체크해 주세요.',
             needsReauth: true,
@@ -241,17 +246,26 @@ class PkceLoopbackOAuthSession implements OAuthSession {
         needsReauth: true,
       );
     }
-    if (!OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
-      throw const OAuthException(
-        '추가 권한이 필요합니다. 계정을 다시 연결해 주세요.',
-        needsReauth: true,
-      );
+    var current = existing;
+    if (!OAuthScopes.hasAllScopes(current.grantedScopes, scopes)) {
+      if (provider == OAuthProviderId.google && !_endpoints.isFake) {
+        final healed = await _healGoogleScopesFromTokenInfo(current);
+        if (healed != null) {
+          current = healed;
+        }
+      }
+      if (!OAuthScopes.hasAllScopes(current.grantedScopes, scopes)) {
+        throw const OAuthException(
+          '추가 권한이 필요합니다. 계정을 다시 연결해 주세요.',
+          needsReauth: true,
+        );
+      }
     }
-    if (!forceRefresh && !existing.isExpiredOrExpiringSoon) {
-      return existing.accessToken;
+    if (!forceRefresh && !current.isExpiredOrExpiringSoon) {
+      return current.accessToken;
     }
 
-    final refreshToken = existing.refreshToken;
+    final refreshToken = current.refreshToken;
     if (refreshToken == null || refreshToken.isEmpty) {
       throw OAuthException('인증이 만료되었습니다. 다시 연결해 주세요.', needsReauth: true);
     }
@@ -275,13 +289,47 @@ class PkceLoopbackOAuthSession implements OAuthSession {
       throw OAuthException('토큰 갱신에 실패했습니다. 다시 연결해 주세요.', needsReauth: true);
     }
     final expiresIn = (refreshed['expires_in'] as num?)?.toInt() ?? 3600;
-    final updated = existing.copyWith(
+    final refreshedScopeStr = refreshed['scope'] as String?;
+    final refreshedScopes =
+        refreshedScopeStr != null && refreshedScopeStr.trim().isNotEmpty
+        ? refreshedScopeStr.trim().split(RegExp(r'\s+')).toSet()
+        : const <String>{};
+    final updated = current.copyWith(
       accessToken: newAccess,
       refreshToken: refreshed['refresh_token'] as String? ?? refreshToken,
       expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: expiresIn)),
+      grantedScopes: {...current.grantedScopes, ...refreshedScopes},
     );
     await _writeTokens(updated);
     return updated.accessToken;
+  }
+
+  Future<OAuthTokenSet?> _healGoogleScopesFromTokenInfo(
+    OAuthTokenSet current,
+  ) async {
+    try {
+      final uri = Uri.parse(
+        'https://oauth2.googleapis.com/tokeninfo?access_token=${Uri.encodeQueryComponent(current.accessToken)}',
+      );
+      final resp = await _httpClient
+          .get(uri)
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) return null;
+      final body = jsonDecode(resp.body);
+      if (body is! Map<String, Object?>) return null;
+      final scopeStr = body['scope'] as String?;
+      if (scopeStr == null || scopeStr.trim().isEmpty) return null;
+      final tokenInfoScopes = scopeStr.trim().split(RegExp(r'\s+')).toSet();
+      final merged = {...current.grantedScopes, ...tokenInfoScopes};
+      if (merged.length == current.grantedScopes.length) return null;
+      final healed = current.copyWith(grantedScopes: merged);
+      await _writeTokens(healed);
+      _accountController.add(healed.toAccount());
+      return healed;
+    } catch (_) {
+      // Tokeninfo healing is best-effort; fall back to normal reauth error.
+      return null;
+    }
   }
 
   @override

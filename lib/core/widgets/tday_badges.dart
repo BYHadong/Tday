@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart' hide TdayTone;
 import '../domain/domain.dart';
+import 'tday_category_icon.dart';
 
 /// Pastel category pill mapped to [TdayColors].
 class TdayCategoryChip extends StatelessWidget {
@@ -35,9 +36,23 @@ class TdayCategoryChip extends StatelessWidget {
           color: bg,
           borderRadius: BorderRadius.circular(TdayRadius.sm),
         ),
-        child: Text(
-          category.name,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(color: fg),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TdayCategoryIcon(
+              iconName: category.iconName,
+              categoryName: category.name,
+              size: 14,
+              color: fg,
+              accentColor: fg.withValues(alpha: 0.18),
+            ),
+            const SizedBox(width: TdaySpace.s4),
+            Text(
+              category.name,
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: fg),
+            ),
+          ],
         ),
       ),
     );

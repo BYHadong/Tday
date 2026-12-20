@@ -82,7 +82,60 @@ abstract final class TdaySeedData {
       iconName: 'label',
       isDefault: true,
     ),
+    Category(
+      id: 'cat_shopping',
+      name: '쇼핑',
+      type: CategoryType.expense,
+      tone: TdayTone.pink,
+      iconName: 'shopping',
+      isDefault: true,
+    ),
+    Category(
+      id: 'cat_medical',
+      name: '의료·건강',
+      type: CategoryType.both,
+      tone: TdayTone.mint,
+      iconName: 'medical',
+      isDefault: true,
+    ),
+    Category(
+      id: 'cat_leisure',
+      name: '문화·여가',
+      type: CategoryType.both,
+      tone: TdayTone.lavender,
+      iconName: 'leisure',
+      isDefault: true,
+    ),
   ];
+
+  /// IDs of all demo/sample records created by [TdaySeedData].
+  static const Set<String> demoEntityIds = {
+    'act_1',
+    'act_2',
+    'act_3',
+    'act_4',
+    'pay_1',
+    'pay_2',
+    'pay_3',
+    'sub_1',
+    'sub_2',
+    'bud_food',
+    'bud_cafe',
+    'todo_1',
+    'todo_2',
+    'todo_3',
+    'hlog_1_1',
+    'hlog_1_2',
+    'hlog_1_3',
+    'rt_weekend',
+    'rt_focus',
+    'notif_1',
+    'notif_2',
+    'res_dental_1',
+    'rag_1',
+    'rag_2',
+    'rag_3',
+  };
 
   static List<ActivityBlock> activities(DateTime nowUtc) => [
     ActivityBlock(

@@ -163,7 +163,7 @@ void main() {
     );
 
     final json = store.toJson();
-    expect(json['schemaVersion'], 2);
+    expect(json['schemaVersion'], 3);
 
     final restored = TdayStore(seed: false);
     restored.loadFromJson(json);
@@ -357,5 +357,43 @@ void main() {
     expect(result.protectedCount, 1);
     expect(result.acceptedCount, 0);
     expect(local.activities.single.title, '사용자 수정');
+  });
+
+  test('TdayStore(seed: false) has 12 default categories and 0 demo items', () {
+    final store = TdayStore(seed: false);
+    expect(store.categories.length, 12);
+    expect(
+      store.categories.map((c) => c.id),
+      containsAll(['cat_shopping', 'cat_medical', 'cat_leisure']),
+    );
+    expect(store.activities, isEmpty);
+    expect(store.payments, isEmpty);
+    expect(store.todos, isEmpty);
+  });
+
+  test('purgeDemoSeedData removes demo records and preserves user records', () {
+    final store = TdayStore(seed: true);
+    store.upsertPayment(
+      PaymentLog(
+        id: 'user_pay_1',
+        amount: 5000,
+        merchant: '내 결제',
+        categoryId: 'cat_food',
+        timestampUtc: DateTime.utc(2026, 3, 1, 10),
+      ),
+    );
+    expect(store.purgeDemoSeedData(), isTrue);
+    expect(store.activities, isEmpty);
+    expect(store.payments.map((p) => p.id), ['user_pay_1']);
+    expect(store.todos, isEmpty);
+    expect(store.categories.length, 12);
+  });
+
+  test('clearGoogleCalendarSyncToken clears stored syncToken', () {
+    final store = TdayStore(seed: false);
+    store.setGoogleSyncState(syncToken: 'tok_123');
+    expect(store.googleCalendarSyncToken, 'tok_123');
+    store.clearGoogleCalendarSyncToken();
+    expect(store.googleCalendarSyncToken, isNull);
   });
 }

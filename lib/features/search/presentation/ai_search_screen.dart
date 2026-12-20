@@ -282,7 +282,7 @@ class _AnswerCard extends StatelessWidget {
     'activity' => '일과 타임라인',
     'note' => '빠른 메모',
     'subscription' => '정기 구독',
-    'todo' => '할일·습관',
+    'todo' => '할일·루틴',
     _ => sourceType,
   };
 }

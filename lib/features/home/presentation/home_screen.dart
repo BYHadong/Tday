@@ -7,7 +7,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../../theme/tday_theme.dart';
+import '../../../theme/tday_theme.dart' hide TdayTone;
 import 'diary_sheet.dart';
 import 'home_widgets.dart';
 
@@ -457,6 +457,17 @@ class _TodayTimelineCard extends StatelessWidget {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   onTap: () => onOpenTimeline?.call(block.id),
+                  leading: Builder(
+                    builder: (context) {
+                      final cat = store.categoriesById[block.categoryId];
+                      return TdayCategoryBadgeAvatar(
+                        tone: cat?.tone ?? TdayTone.sky,
+                        iconName: cat?.iconName ?? 'label',
+                        categoryName: cat?.name,
+                        size: 36,
+                      );
+                    },
+                  ),
                   title: Row(
                     children: [
                       Expanded(child: Text(block.title)),

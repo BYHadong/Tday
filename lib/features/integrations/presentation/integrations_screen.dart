@@ -67,7 +67,10 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
   Future<void> _loadAdvancedFields() async {
     if (_advancedLoaded) return;
     _advancedLoaded = true;
-    final settings = ref.read(integrationSettingsProvider);
+    final settings = await ref
+        .read(integrationSettingsProvider.notifier)
+        .ensureLoaded();
+    if (!mounted) return;
     _googleDesktopIdCtrl.text = settings.googleDesktopClientIdOverride ?? '';
     _googleServerIdCtrl.text = settings.googleServerClientIdOverride ?? '';
     _msClientIdCtrl.text = settings.msClientIdOverride ?? '';
@@ -90,13 +93,28 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
     super.dispose();
   }
 
+  bool _hasMissingGoogleScopes(IntegrationSettings settings) {
+    final acc = _googleAccount;
+    if (acc == null) return false;
+    final required = <String>{
+      if (settings.googleDriveBackupEnabled) ...OAuthScopes.googleDrive,
+      if (settings.googleCalendarEnabled) ...OAuthScopes.googleCalendarEvents,
+      if (settings.googleTasksEnabled) ...OAuthScopes.googleTasks,
+      if (settings.gmailSuggestionsEnabled) ...OAuthScopes.gmailReadonly,
+    };
+    if (required.isEmpty) return false;
+    return OAuthScopes.missingScopes(acc.grantedScopes, required).isNotEmpty;
+  }
+
   Future<void> _connectGoogle() async {
     setState(() {
       _googleBusy = true;
       _googleError = null;
     });
     try {
-      final settings = ref.read(integrationSettingsProvider);
+      final settings = await ref
+          .read(integrationSettingsProvider.notifier)
+          .ensureLoaded();
       final scopes = <String>{
         ...OAuthScopes.googleBase,
         if (settings.googleDriveBackupEnabled) ...OAuthScopes.googleDrive,
@@ -150,7 +168,9 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
       _microsoftError = null;
     });
     try {
-      final settings = ref.read(integrationSettingsProvider);
+      final settings = await ref
+          .read(integrationSettingsProvider.notifier)
+          .ensureLoaded();
       final scopes = <String>{
         ...OAuthScopes.msBase,
         if (settings.oneDriveBackupEnabled) ...OAuthScopes.oneDrive,
@@ -374,8 +394,47 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
               isBusy: _googleBusy,
               errorText: _googleError,
               onConnect: _connectGoogle,
+              onReauth: _connectGoogle,
               onDisconnect: _disconnectGoogle,
             ),
+            if (_googleAccount != null &&
+                _hasMissingGoogleScopes(settings)) ...[
+              const SizedBox(height: 8),
+              Card(
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onTertiaryContainer,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          '활성화된 Google 서비스에 필요한 권한이 누락되었습니다.',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onTertiaryContainer,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonalIcon(
+                        onPressed: _googleBusy ? null : _connectGoogle,
+                        icon: const Icon(Icons.verified_user_outlined),
+                        label: const Text('권한 허용'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             _AccountCard(
               title: 'Microsoft 계정',
@@ -566,6 +625,7 @@ class _AccountCard extends StatelessWidget {
     required this.isBusy,
     required this.onConnect,
     required this.onDisconnect,
+    this.onReauth,
     this.errorText,
   });
 
@@ -576,6 +636,7 @@ class _AccountCard extends StatelessWidget {
   final String? errorText;
   final VoidCallback onConnect;
   final VoidCallback onDisconnect;
+  final VoidCallback? onReauth;
 
   @override
   Widget build(BuildContext context) {
@@ -610,9 +671,19 @@ class _AccountCard extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 else if (isConnected)
-                  OutlinedButton(
-                    onPressed: onDisconnect,
-                    child: const Text('연결 해제'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      if (onReauth != null)
+                        TextButton(
+                          onPressed: onReauth,
+                          child: const Text('권한 재연결'),
+                        ),
+                      OutlinedButton(
+                        onPressed: onDisconnect,
+                        child: const Text('연결 해제'),
+                      ),
+                    ],
                   )
                 else
                   FilledButton(onPressed: onConnect, child: const Text('연결')),

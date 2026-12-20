@@ -34,6 +34,11 @@ void main() {
       expect(find.text('월간 예산'), findsOneWidget);
       expect(find.text('오늘 활동시간'), findsOneWidget);
       expect(find.text('오늘의 타임라인'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.textContaining('다가오는 Todo'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.textContaining('다가오는 Todo'), findsOneWidget);
     },
   );
