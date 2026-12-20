@@ -4,163 +4,288 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tday — 프라이버시 퍼스트 AI 라이프로그</title>
-  <style>
-    :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --text: #0f172a;
-      --muted: #475569;
-      --border: #e2e8f0;
-      --brand: #0B7FC0;
-      --brand-soft: rgba(11, 127, 192, 0.10);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0b1220;
-        --surface: #111a2e;
-        --text: #f1f5f9;
-        --muted: #94a3b8;
-        --border: #1e293b;
-        --brand: #38bdf8;
-        --brand-soft: rgba(56, 189, 248, 0.12);
-      }
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.65;
-    }
-    .wrap {
-      max-width: 780px;
-      margin: 0 auto;
-      padding: 40px 20px 64px;
-    }
-    header {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      margin-bottom: 28px;
-    }
-    header img {
-      width: 64px;
-      height: 64px;
-      border-radius: 16px;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-    }
-    h1 {
-      margin: 0;
-      font-size: 1.9rem;
-      letter-spacing: -0.02em;
-    }
-    .badge {
-      display: inline-block;
-      margin-top: 6px;
-      padding: 3px 10px;
-      border-radius: 999px;
-      background: var(--brand-soft);
-      color: var(--brand);
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
-    .lead {
-      font-size: 1.08rem;
-      color: var(--muted);
-      margin: 0 0 28px;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 24px;
-      margin-bottom: 20px;
-    }
-    h2 {
-      margin: 0 0 12px;
-      font-size: 1.15rem;
-      color: var(--brand);
-    }
-    ul {
-      margin: 0;
-      padding-left: 20px;
-    }
-    li { margin-bottom: 8px; }
-    .links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 24px;
-    }
-    .btn {
-      display: inline-block;
-      padding: 10px 16px;
-      border-radius: 10px;
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 0.95rem;
-      border: 1px solid var(--border);
-      color: var(--text);
-      background: var(--surface);
-    }
-    .btn.primary {
-      background: var(--brand);
-      color: #ffffff;
-      border-color: var(--brand);
-    }
-    footer {
-      margin-top: 40px;
-      font-size: 0.88rem;
-      color: var(--muted);
-      border-top: 1px solid var(--border);
-      padding-top: 16px;
-    }
-  </style>
+  <meta name="description" content="일과·지출·일정을 내 기기 안에서 정리하는 프라이버시 퍼스트 AI 라이프로그 비서 Tday. Android 및 Windows 데스크톱 앱 다운로드.">
+  <meta property="og:title" content="Tday — 프라이버시 퍼스트 AI 라이프로그">
+  <meta property="og:description" content="하루를 기록하면, AI가 정리합니다. 외부 서버 없이 내 기기에서 동작하는 일과·가계부·캘린더 비서.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://byhadong.github.io/Tday/">
+  <meta property="og:image" content="https://byhadong.github.io/Tday/icon.png">
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <img src="icon.png" alt="Tday 아이콘">
-      <div>
-        <h1>Tday</h1>
-        <span class="badge">개인 프로젝트 · Privacy-First AI Lifelog</span>
+  <nav class="nav" aria-label="주 메뉴">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <img src="icon.png" alt="Tday 로고">
+        <span>Tday</span>
+      </a>
+      <div class="nav-links">
+        <a href="#how">동작 방식</a>
+        <a href="#features">기능</a>
+        <a href="#screens">화면</a>
+        <a href="#download">다운로드</a>
+        <a href="#faq">FAQ</a>
+        <a href="privacy.html">개인정보처리방침</a>
       </div>
-    </header>
-
-    <p class="lead">
-      프라이버시 퍼스트 AI 라이프로그 — 일과·지출·일정을 기기 안에서 정리하는 개인 비서입니다.
-    </p>
-
-    <section class="card">
-      <h2>주요 기능</h2>
-      <ul>
-        <li><strong>타임라인 · 가계부 · 캘린더</strong>: 하루의 활동, 지출, 할 일과 습관을 한 곳에서 기록하고 관리합니다.</li>
-        <li><strong>로컬 AI 자동 일기</strong>: 기기 내 로컬 모델(Ollama)을 기본으로 사용해 외부 전송 없이 오늘의 일기를 정리합니다.</li>
-        <li><strong>선택형 BYOK</strong>: 원할 경우 사용자가 직접 발급한 OpenAI, Google Gemini, Anthropic API 키를 연결해 일기·검색 품질을 높일 수 있습니다.</li>
-        <li><strong>암호화 백업</strong>: AES-256-GCM으로 암호화한 백업 파일을 로컬이나 Google Drive · OneDrive에 보관할 수 있습니다.</li>
-        <li><strong>Google 연동 (선택)</strong>: Google 캘린더 · Google Tasks 양방향 연동 및 Gmail 최근 메일 기반 일정 후보 추천(읽기 전용)을 지원합니다.</li>
-      </ul>
-    </section>
-
-    <section class="card">
-      <h2>프라이버시 원칙</h2>
-      <p style="margin: 0; color: var(--muted);">
-        Tday에는 개발자가 운영하는 중앙 서버가 없습니다. 모든 데이터는 사용자 기기의 암호화된 저장소에 보관되며,
-        PC와 휴대폰 간 동기화도 같은 로컬 네트워크(LAN) 안에서 사용자 기기끼리만 이루어집니다.
-        클라우드 백업, Google 연동, BYOK 기능은 모두 사용자가 직접 켜고 동의한 경우에만 동작합니다.
-      </p>
-    </section>
-
-    <div class="links">
-      <a class="btn primary" href="privacy.html">개인정보처리방침</a>
-      <a class="btn" href="https://github.com/BYHadong/Tday" target="_blank" rel="noopener">GitHub 저장소</a>
-      <a class="btn" href="mailto:byou0070@gmail.com">문의: byou0070@gmail.com</a>
     </div>
+  </nav>
 
-    <footer>
-      © 2026 Tday (Personal Project). Contact: byou0070@gmail.com
-    </footer>
-  </div>
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="pill" id="version-badge">최신 릴리스 불러오는 중…</span>
+          <h1>하루를 기록하면,<br><span>AI가 정리합니다</span></h1>
+          <p class="hero-sub">
+            프라이버시 퍼스트 AI 라이프로그 — 일과·지출·일정을 외부 서버 없이 내 기기 안에서 정리하는 개인 비서입니다.
+          </p>
+          <div class="cta-row">
+            <a class="btn primary" data-dl="android" data-platform="android" href="https://github.com/BYHadong/Tday/releases/latest">
+              Android 다운로드 <span class="rec-tag" hidden>내 기기용 추천</span>
+            </a>
+            <a class="btn primary" data-dl="windows" data-platform="windows" href="https://github.com/BYHadong/Tday/releases/latest">
+              Windows 다운로드 <span class="rec-tag" hidden>내 기기용 추천</span>
+            </a>
+            <a class="btn" href="https://github.com/BYHadong/Tday" target="_blank" rel="noopener">GitHub에서 보기</a>
+          </div>
+        </div>
+
+        <div class="mockup-stage" aria-label="Tday 앱 미리보기">
+          <div class="frame-desktop">
+            <div class="frame-bar" aria-hidden="true">
+              <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            </div>
+            <img src="assets/screens/desktop_home.png" alt="Tday 데스크톱 홈 대시보드">
+          </div>
+          <div class="frame-phone">
+            <img src="assets/screens/mobile_home.png" alt="Tday 모바일 홈 화면">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" class="reveal">
+      <div class="container">
+        <div class="section-head">
+          <h2>어떻게 동작하나요</h2>
+          <p>모바일의 가벼운 수집과 PC의 로컬 AI 정리가 하나의 흐름으로 이어집니다.</p>
+        </div>
+        <div class="steps-grid">
+          <article class="card">
+            <span class="step-num">1</span>
+            <h3>모바일에서 가볍게 수집</h3>
+            <p>스마트폰이 일과, 결제·예약 알림, 동선을 저전력으로 기록해 둡니다.</p>
+          </article>
+          <article class="card">
+            <span class="step-num">2</span>
+            <h3>같은 Wi-Fi로 PC와 동기화</h3>
+            <p>외부 서버를 거치지 않고 동일 LAN 안에서 QR 페어링으로 직접 동기화합니다.</p>
+          </article>
+          <article class="card">
+            <span class="step-num">3</span>
+            <h3>PC 로컬 AI가 자동 정리</h3>
+            <p>PC의 로컬 LLM(Ollama)이 가계부·일정·자동 일기와 회고 검색을 정리해 줍니다.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="reveal">
+      <div class="container">
+        <div class="section-head">
+          <h2>주요 기능</h2>
+          <p>일상 기록부터 지출 분석, 일정 관리, 암호화 백업까지 한 번에.</p>
+        </div>
+        <div class="bento">
+          <article class="card span-2">
+            <h3>24시간 타임라인</h3>
+            <p>분 단위 활동 블록을 기록하고 자정을 넘기는 일과도 끊김 없이 연결합니다. 루틴 템플릿으로 반복 일과를 빠르게 채울 수 있습니다.</p>
+          </article>
+          <article class="card span-2">
+            <h3>가계부 · 예산 · 구독</h3>
+            <p>결제 내역을 카테고리별로 관리하고, 월간 예산 진행률과 정기 구독, 더치페이·검토 큐를 한눈에 확인합니다.</p>
+          </article>
+          <article class="card">
+            <h3>캘린더 · 할 일 · 습관</h3>
+            <p>월간/주간 캘린더에서 일정과 할 일을 관리하고, 반복 습관의 연속 달성일(Streak)을 추적합니다.</p>
+          </article>
+          <article class="card">
+            <h3>로컬 AI 자동 일기 &amp; 검색</h3>
+            <p>PC의 로컬 Ollama 모델로 하루를 요약하고, 자연어 하이브리드 검색으로 과거 기록을 찾아줍니다.</p>
+          </article>
+          <article class="card">
+            <h3>선택형 BYOK <span class="badge-soon">곧 출시</span></h3>
+            <p>더 높은 품질이 필요할 때 본인의 OpenAI · Gemini · Claude API 키를 연결해 사용할 수 있습니다.</p>
+          </article>
+          <article class="card">
+            <h3>암호화 클라우드 백업 <span class="badge-soon">곧 출시</span></h3>
+            <p>AES-256-GCM 암호화 스냅샷을 로컬뿐 아니라 Google Drive와 OneDrive에 자동 백업·복원합니다.</p>
+          </article>
+          <article class="card span-2">
+            <h3>Google 캘린더 · Tasks · Gmail 연동 <span class="badge-soon">곧 출시</span></h3>
+            <p>Google 캘린더와 Tasks를 양방향으로 CRUD 동기화하고, Gmail 최근 메일에서 일정 후보를 읽어 승인 후 바로 등록합니다.</p>
+          </article>
+          <article class="card span-2">
+            <h3>3축 통계 &amp; 리포트 내보내기</h3>
+            <p>시간 × 장소 × 지출 3축 교차 통계를 확인하고, PDF 요약·Excel/CSV·Obsidian 호환 Markdown으로 내보낼 수 있습니다.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="reveal">
+      <div class="container">
+        <div class="privacy-banner">
+          <div>
+            <h2 style="margin: 0 0 6px;">프라이버시 원칙</h2>
+            <p style="margin: 0; color: var(--muted);">
+              개발자 서버 없음 · 기기 내 AES-256-GCM 암호화 · 외부 전송은 사용자가 직접 켜고 동의했을 때만 동작합니다.
+            </p>
+          </div>
+          <a class="btn" href="privacy.html">개인정보처리방침 보기</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="screens" class="reveal">
+      <div class="container">
+        <div class="section-head">
+          <h2>앱 화면 미리보기</h2>
+          <p>데스크톱과 모바일 모두 반응형으로 설계되었습니다. 이미지를 누르면 크게 볼 수 있습니다.</p>
+        </div>
+        <div class="seg" role="tablist" aria-label="화면 플랫폼 선택">
+          <button type="button" role="tab" aria-selected="true" data-tab="desktop">데스크톱</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="mobile">모바일</button>
+        </div>
+
+        <div class="carousel" data-panel="desktop">
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_home.png" alt="데스크톱 홈" loading="lazy"><span>홈 대시보드</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_timeline.png" alt="데스크톱 타임라인" loading="lazy"><span>24시간 타임라인</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_ledger.png" alt="데스크톱 가계부" loading="lazy"><span>가계부 · 예산</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_calendar.png" alt="데스크톱 캘린더" loading="lazy"><span>캘린더 · 할 일</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_stats.png" alt="데스크톱 통계" loading="lazy"><span>3축 통계</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_search.png" alt="데스크톱 AI 검색" loading="lazy"><span>AI 회고 검색</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_llm.png" alt="데스크톱 로컬 LLM" loading="lazy"><span>로컬 LLM &amp; BYOK</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_pairing.png" alt="데스크톱 LAN 연동" loading="lazy"><span>PC ↔ 폰 LAN 연동</span></button>
+          <button type="button" class="shot-card"><img src="assets/screens/desktop_dark.png" alt="데스크톱 다크 모드" loading="lazy"><span>다크 모드</span></button>
+        </div>
+
+        <div class="carousel hidden" data-panel="mobile">
+          <button type="button" class="shot-card mobile-shot"><img src="assets/screens/mobile_home.png" alt="모바일 홈" loading="lazy"><span>모바일 홈</span></button>
+          <button type="button" class="shot-card mobile-shot"><img src="assets/screens/mobile_quick_capture.png" alt="모바일 빠른 기록" loading="lazy"><span>3초 빠른 기록</span></button>
+          <button type="button" class="shot-card mobile-shot"><img src="assets/screens/mobile_calendar.png" alt="모바일 캘린더" loading="lazy"><span>캘린더</span></button>
+          <button type="button" class="shot-card mobile-shot"><img src="assets/screens/mobile_ledger.png" alt="모바일 가계부" loading="lazy"><span>가계부</span></button>
+          <button type="button" class="shot-card mobile-shot"><img src="assets/screens/mobile_settings.png" alt="모바일 설정" loading="lazy"><span>설정 · 데이터 주권</span></button>
+          <button type="button" class="shot-card mobile-shot"><img src="assets/screens/mobile_dark.png" alt="모바일 다크 모드" loading="lazy"><span>모바일 다크 모드</span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="reveal">
+      <div class="container">
+        <div class="section-head">
+          <h2>다운로드</h2>
+          <p>GitHub Releases에서 최신 버전을 자동으로 불러옵니다.</p>
+        </div>
+        <div class="dl-grid">
+          <article class="card">
+            <h3>Android</h3>
+            <div class="dl-meta" id="meta-android">Android 8.0+ · APK</div>
+            <a class="btn primary" data-dl="android" data-platform="android" href="https://github.com/BYHadong/Tday/releases/latest">
+              Android APK 다운로드 <span class="rec-tag" hidden>내 기기용 추천</span>
+            </a>
+            <div class="sha-row" id="sha-android" hidden>
+              <span>SHA-256:</span>
+              <code id="sha-code-android"></code>
+              <button type="button" class="btn-mini" id="sha-copy-android">복사</button>
+            </div>
+            <details>
+              <summary>Android 설치 방법</summary>
+              <ol>
+                <li>다운로드한 <code>Tday-android-*.apk</code> 파일을 엽니다.</li>
+                <li>"출처를 알 수 없는 앱 설치" 안내가 나오면 허용합니다.</li>
+                <li>설치를 완료한 뒤 앱을 실행합니다.</li>
+              </ol>
+            </details>
+          </article>
+
+          <article class="card">
+            <h3>Windows</h3>
+            <div class="dl-meta" id="meta-windows">Windows 10/11 · 64-bit · ZIP</div>
+            <a class="btn primary" data-dl="windows" data-platform="windows" href="https://github.com/BYHadong/Tday/releases/latest">
+              Windows ZIP 다운로드 <span class="rec-tag" hidden>내 기기용 추천</span>
+            </a>
+            <div class="sha-row" id="sha-windows" hidden>
+              <span>SHA-256:</span>
+              <code id="sha-code-windows"></code>
+              <button type="button" class="btn-mini" id="sha-copy-windows">복사</button>
+            </div>
+            <details>
+              <summary>Windows 설치 방법</summary>
+              <ol>
+                <li><code>Tday-windows-*.zip</code> 파일의 압축을 원하는 폴더에 풉니다.</li>
+                <li>폴더 안의 <code>tday.exe</code>를 실행합니다.</li>
+                <li>SmartScreen 경고가 뜨면 <strong>추가 정보 → 실행</strong>을 누릅니다.</li>
+              </ol>
+            </details>
+          </article>
+        </div>
+        <p style="margin-top: 16px; color: var(--muted); font-size: 0.92rem;">
+          모든 버전은 <a href="https://github.com/BYHadong/Tday/releases" target="_blank" rel="noopener">GitHub Releases</a>에서 확인할 수 있습니다.
+          PC에서 로컬 AI 기능을 쓰려면 <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a>를 함께 설치하세요.
+        </p>
+      </div>
+    </section>
+
+    <section id="faq" class="reveal">
+      <div class="container">
+        <div class="section-head">
+          <h2>자주 묻는 질문</h2>
+        </div>
+        <details>
+          <summary>무료인가요?</summary>
+          <p>네, Tday 앱과 로컬 AI 기능은 무료입니다. 외부 LLM(BYOK)을 켜서 본인의 OpenAI/Gemini/Claude 키를 쓰는 경우에만 해당 서비스의 API 요금 정책이 적용됩니다.</p>
+        </details>
+        <details>
+          <summary>데이터는 어디에 저장되나요?</summary>
+          <p>모든 기록은 사용자 기기의 AES-256-GCM 암호화 저장소에 보관됩니다. 개발자가 운영하는 서버는 없습니다.</p>
+        </details>
+        <details>
+          <summary>인터넷 없이도 동작하나요?</summary>
+          <p>네. 타임라인, 가계부, 캘린더, 로컬 백업, PC 로컬 AI(Ollama)와 LAN 동기화는 인터넷 없이도 동작합니다.</p>
+        </details>
+        <details>
+          <summary>iOS나 macOS 버전도 있나요?</summary>
+          <p>현재는 Android와 Windows 데스크톱 버전만 배포하고 있습니다.</p>
+        </details>
+        <details>
+          <summary>Google 로그인 시 '확인되지 않은 앱' 경고가 뜹니다.</summary>
+          <p>개인 프로젝트로 운영 중이라 Google 앱 심사를 거치지 않았습니다. 본인 사용 시 <strong>고급 → Tday(으)로 이동</strong>을 눌러 진행하시면 정상 연동됩니다.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="lightbox" aria-label="스크린샷 확대 보기">
+    <div class="lb-head">
+      <strong id="lb-cap"></strong>
+      <button type="button" class="btn-mini" id="lb-close">닫기</button>
+    </div>
+    <img id="lb-img" src="" alt="">
+  </dialog>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>© 2026 Tday (Personal Project)</span>
+      <div class="footer-links">
+        <a href="privacy.html">개인정보처리방침</a>
+        <a href="https://github.com/BYHadong/Tday" target="_blank" rel="noopener">GitHub</a>
+        <a href="mailto:byou0070@gmail.com">byou0070@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
 </body>
 </html>
