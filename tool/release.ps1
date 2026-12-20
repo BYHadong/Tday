@@ -33,6 +33,10 @@ param(
   [string]$Tag,
   # Platforms to build and publish.
   [ValidateSet('android', 'windows')][string[]]$Platform = @('android', 'windows'),
+  # Optional dart-define JSON file (e.g. dart_defines.local.json).
+  [string]$DefinesFile = 'dart_defines.local.json',
+  # Optional markdown file inserted under "## 새로운 기능".
+  [string]$ChangelogFile,
   # Build and check everything, but do not create the GitHub release.
   [switch]$DryRun
 )
@@ -77,9 +81,9 @@ function Get-ApkSignerDn([string]$Apk) {
   return $null
 }
 
-function Build-Android([string]$OutDir) {
+function Build-Android([string]$OutDir, [string[]]$ExtraArgs) {
   # Out-Host keeps build logs on screen and out of the function's return value.
-  flutter build apk --release | Out-Host
+  flutter build apk --release @ExtraArgs | Out-Host
   if ($LASTEXITCODE -ne 0) { Stop-Release 'flutter build apk --release failed.' }
   $builtApk = 'build/app/outputs/flutter-apk/app-release.apk'
   if (-not (Test-Path $builtApk)) { Stop-Release "Build output $builtApk not found." }
@@ -98,8 +102,8 @@ function Build-Android([string]$OutDir) {
   return $apkPath
 }
 
-function Build-Windows([string]$OutDir) {
-  flutter build windows --release | Out-Host
+function Build-Windows([string]$OutDir, [string[]]$ExtraArgs) {
+  flutter build windows --release @ExtraArgs | Out-Host
   if ($LASTEXITCODE -ne 0) { Stop-Release 'flutter build windows --release failed.' }
   $releaseDir = 'build/windows/x64/runner/Release'
   if (-not (Test-Path (Join-Path $releaseDir 'tday.exe'))) {
@@ -141,11 +145,25 @@ if ($LASTEXITCODE -eq 0) { Stop-Release "Release $Tag already exists. Pass anoth
 Write-Host "Release tag: $Tag  (commit $($commit.Substring(0, 7)), platforms: $($Platform -join ', '))" -ForegroundColor Cyan
 
 # 2. Build -------------------------------------------------------------------
+$buildName = $Tag.TrimStart('v')
+$verParts = $buildName.Split('.')
+while ($verParts.Count -lt 3) { $verParts += '0' }
+$buildName = ($verParts[0..2]) -join '.'
+$buildNumber = (git rev-list --count HEAD).Trim()
+
+$flutterArgs = @("--build-name=$buildName", "--build-number=$buildNumber")
+if ($DefinesFile -and (Test-Path $DefinesFile)) {
+  Write-Host "Using dart defines from $DefinesFile" -ForegroundColor Cyan
+  $flutterArgs += "--dart-define-from-file=$DefinesFile"
+} else {
+  Write-Host "WARNING: $DefinesFile not found; Google/OneDrive OAuth will be unconfigured in this build." -ForegroundColor Yellow
+}
+
 $outDir = 'build/release'
 New-Item -ItemType Directory -Force $outDir -ErrorAction Stop | Out-Null
 $assets = @()
-if ($buildAndroid) { $assets += Build-Android $outDir }
-if ($buildWindows) { $assets += Build-Windows $outDir }
+if ($buildAndroid) { $assets += Build-Android $outDir $flutterArgs }
+if ($buildWindows) { $assets += Build-Windows $outDir $flutterArgs }
 
 # 3. Notes -------------------------------------------------------------------
 $fileLines = @()
@@ -165,9 +183,17 @@ foreach ($asset in $assets) {
   }
 }
 
+$changelogSection = ''
+if ($ChangelogFile -and (Test-Path $ChangelogFile)) {
+  $changelogBody = ([IO.File]::ReadAllText((Resolve-Path $ChangelogFile))).Trim()
+  if ($changelogBody) {
+    $changelogSection = "`n## 새로운 기능`n$changelogBody`n"
+  }
+}
+
 $notes = @"
 # Tday $Tag
-
+$changelogSection
 ## 포함 파일
 $($fileLines -join "`n")
 
