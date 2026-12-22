@@ -62,11 +62,15 @@ abstract final class TdayTheme {
 
       // Mobile 하단 5탭 (Figma: Nav/Bar Item)
       navigationBarTheme: NavigationBarThemeData(
-        height: 80,
+        height: 74,
         backgroundColor: cs.surfaceContainer,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         indicatorColor: cs.primaryContainer,
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TdayRadius.md),
+          side: BorderSide(color: cs.primary.withValues(alpha: 0.35)),
+        ),
         labelTextStyle: selected(
           text.labelMedium!.copyWith(color: cs.onSurface),
           text.labelMedium!.copyWith(color: cs.onSurfaceVariant),
@@ -82,9 +86,12 @@ abstract final class TdayTheme {
         backgroundColor: cs.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        tileHeight: 56,
+        tileHeight: 48,
         indicatorColor: cs.primaryContainer,
-        indicatorShape: const StadiumBorder(),
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TdayRadius.md),
+          side: BorderSide(color: cs.primary.withValues(alpha: 0.35)),
+        ),
         labelTextStyle: selected(
           text.labelLarge!.copyWith(color: cs.onPrimaryContainer),
           text.labelLarge!.copyWith(color: cs.onSurfaceVariant),
@@ -99,6 +106,10 @@ abstract final class TdayTheme {
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: cs.surfaceContainerLow,
         indicatorColor: cs.primaryContainer,
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TdayRadius.md),
+          side: BorderSide(color: cs.primary.withValues(alpha: 0.35)),
+        ),
         selectedIconTheme: IconThemeData(color: cs.onPrimaryContainer),
         unselectedIconTheme: IconThemeData(color: cs.onSurfaceVariant),
         selectedLabelTextStyle: text.labelMedium!.copyWith(color: cs.onSurface),
@@ -109,11 +120,18 @@ abstract final class TdayTheme {
 
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          backgroundColor: selected(cs.primaryContainer, Colors.transparent),
+          backgroundColor: selected(
+            cs.primaryContainer,
+            cs.surfaceContainerLow,
+          ),
           foregroundColor: selected(cs.onPrimaryContainer, cs.onSurface),
           iconColor: selected(cs.onPrimaryContainer, cs.onSurface),
-          side: WidgetStatePropertyAll(BorderSide(color: cs.outline)),
-          textStyle: WidgetStatePropertyAll(text.labelLarge),
+          side: WidgetStatePropertyAll(BorderSide(color: cs.outlineVariant)),
+          shape: const WidgetStatePropertyAll(StadiumBorder()),
+          textStyle: selected(
+            text.labelLarge!.copyWith(fontWeight: FontWeight.w700),
+            text.labelLarge!,
+          ),
         ),
       ),
 
@@ -128,7 +146,7 @@ abstract final class TdayTheme {
         ),
         side: BorderSide(color: cs.outlineVariant),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(TdayRadius.sm),
+          borderRadius: BorderRadius.circular(TdayRadius.md),
         ),
         iconTheme: IconThemeData(color: cs.primary, size: 18),
       ),
@@ -137,14 +155,18 @@ abstract final class TdayTheme {
         style: FilledButton.styleFrom(
           minimumSize: const Size(64, 40),
           textStyle: text.labelLarge,
-          shape: const StadiumBorder(),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TdayRadius.md),
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(64, 40),
           textStyle: text.labelLarge,
-          shape: const StadiumBorder(),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TdayRadius.md),
+          ),
           side: BorderSide(color: cs.outline),
         ),
       ),
@@ -152,6 +174,15 @@ abstract final class TdayTheme {
         style: TextButton.styleFrom(
           minimumSize: const Size(48, 40),
           textStyle: text.labelLarge,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(TdayRadius.md),
+          ),
+        ),
+      ),
+
+      checkboxTheme: CheckboxThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TdayRadius.xs),
         ),
       ),
 
@@ -189,14 +220,14 @@ abstract final class TdayTheme {
 
       inputDecorationTheme: InputDecorationThemeData(
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(TdayRadius.xs),
+          borderRadius: BorderRadius.circular(TdayRadius.md),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(TdayRadius.xs),
+          borderRadius: BorderRadius.circular(TdayRadius.md),
           borderSide: BorderSide(color: cs.outline),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(TdayRadius.xs),
+          borderRadius: BorderRadius.circular(TdayRadius.md),
           borderSide: BorderSide(color: cs.primary, width: 2),
         ),
       ),

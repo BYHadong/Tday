@@ -8,6 +8,7 @@ import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import '../domain/stats_calculator.dart';
+import 'three_axis_correlation_card.dart';
 
 /// SCR-007: 통계 & 3축 교차 분석 화면.
 class StatsScreen extends ConsumerStatefulWidget {
@@ -74,20 +75,26 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
         );
         final insights = _store.leakInsights();
 
+        final hideAppBar =
+            TdayDesktopShellScope.isActive(context) &&
+            MediaQuery.sizeOf(context).width >= 1024;
+
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('통계 & 3축 교차 분석'),
-            actions: [
-              Padding(
-                padding: const EdgeInsets.only(right: TdaySpace.s12),
-                child: FilledButton.tonalIcon(
-                  onPressed: () => context.push(TdayRoute.exportImport),
-                  icon: const Icon(Icons.ios_share, size: 18),
-                  label: const Text('리포트 내보내기'),
+          appBar: hideAppBar
+              ? null
+              : AppBar(
+                  title: const Text('통계 & 3축 교차 분석'),
+                  actions: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: TdaySpace.s12),
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => context.push(TdayRoute.exportImport),
+                        icon: const Icon(Icons.ios_share, size: 18),
+                        label: const Text('리포트 내보내기'),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
           body: TdayStateView(
             mode: ref.watch(uiStateModeProvider),
             emptyTitle: '분석할 기록이 아직 없습니다',
@@ -109,38 +116,30 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (width < 600) ...[
-                        SegmentedButton<bool>(
-                          showSelectedIcon: false,
-                          style: SegmentedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: TdaySpace.s8,
-                            ),
-                          ),
-                          segments: const [
-                            ButtonSegment(
-                              value: false,
-                              label: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  '가계부',
-                                  maxLines: 1,
-                                  softWrap: false,
-                                ),
-                              ),
-                            ),
-                            ButtonSegment(
-                              value: true,
-                              label: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text('통계', maxLines: 1, softWrap: false),
-                              ),
+                        TdayPillTabBar<bool>(
+                          compact: true,
+                          items: const [
+                            TdayPillTabItem(value: false, label: '가계부'),
+                            TdayPillTabItem(value: true, label: '통계'),
+                          ],
+                          selected: true,
+                          onChanged: (v) {
+                            if (!v) context.go(TdayRoute.ledger);
+                          },
+                        ),
+                        const SizedBox(height: TdaySpace.s12),
+                      ],
+                      if (hideAppBar) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: () =>
+                                  context.push(TdayRoute.exportImport),
+                              icon: const Icon(Icons.ios_share, size: 18),
+                              label: const Text('리포트 내보내기'),
                             ),
                           ],
-                          selected: const {true},
-                          onSelectionChanged: (s) {
-                            if (!s.first) context.go(TdayRoute.ledger);
-                          },
                         ),
                         const SizedBox(height: TdaySpace.s12),
                       ],
@@ -156,6 +155,11 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                         _LeakInsightSection(insights: insights),
                         const SizedBox(height: TdaySpace.s16),
                       ],
+                      WeeklyThreeAxisCorrelationCard(
+                        store: _store,
+                        nowLocal: nowLocal,
+                      ),
+                      const SizedBox(height: TdaySpace.s16),
                       if (isWide)
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -208,43 +212,29 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compactStyle = SegmentedButton.styleFrom(
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s8),
+    final periodBtn = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: TdayPillTabBar<StatsPeriod>(
+        compact: true,
+        items: [
+          for (final p in StatsPeriod.values)
+            TdayPillTabItem(value: p, label: p.label),
+        ],
+        selected: period,
+        onChanged: onPeriodChanged,
+      ),
     );
-    final periodBtn = SegmentedButton<StatsPeriod>(
-      showSelectedIcon: false,
-      style: compactStyle,
-      segments: StatsPeriod.values
-          .map(
-            (p) => ButtonSegment(
-              value: p,
-              label: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(p.label, maxLines: 1, softWrap: false),
-              ),
-            ),
-          )
-          .toList(),
-      selected: {period},
-      onSelectionChanged: (s) => onPeriodChanged(s.first),
-    );
-    final axisBtn = SegmentedButton<StatsAxis>(
-      showSelectedIcon: false,
-      style: compactStyle,
-      segments: StatsAxis.values
-          .map(
-            (a) => ButtonSegment(
-              value: a,
-              label: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(a.label, maxLines: 1, softWrap: false),
-              ),
-            ),
-          )
-          .toList(),
-      selected: {axis},
-      onSelectionChanged: (s) => onAxisChanged(s.first),
+    final axisBtn = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 280),
+      child: TdayPillTabBar<StatsAxis>(
+        compact: true,
+        items: [
+          for (final a in StatsAxis.values)
+            TdayPillTabItem(value: a, label: a.label),
+        ],
+        selected: axis,
+        onChanged: onAxisChanged,
+      ),
     );
 
     if (isWide) {
@@ -322,6 +312,7 @@ class _CategoryComparisonCard extends StatelessWidget {
       1,
       (m, s) => s.amountKrw > m ? s.amountKrw : m,
     );
+    final totalAmt = stats.fold<int>(0, (sum, s) => sum + s.amountKrw);
 
     return Card(
       child: Padding(
@@ -354,13 +345,36 @@ class _CategoryComparisonCard extends StatelessWidget {
                             ),
                           if (axis == StatsAxis.cross)
                             const SizedBox(width: TdaySpace.s12),
-                          if (axis != StatsAxis.time)
+                          if (axis != StatsAxis.time) ...[
                             Text(
                               formatKrw(s.amountKrw),
                               style: text.labelLarge?.tabular.copyWith(
                                 color: cs.primary,
                               ),
                             ),
+                            if (totalAmt > 0) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tday.sky.withValues(alpha: 0.45),
+                                  borderRadius: BorderRadius.circular(
+                                    TdayRadius.full,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${((s.amountKrw / totalAmt) * 100).round()}%',
+                                  style: text.labelSmall?.tabular.copyWith(
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ],
                       ),
                       const SizedBox(height: TdaySpace.s8),
@@ -393,18 +407,34 @@ class _CategoryComparisonCard extends StatelessWidget {
   }
 }
 
-class _DayHourHeatmapCard extends StatelessWidget {
+class _DayHourHeatmapCard extends StatefulWidget {
   const _DayHourHeatmapCard({required this.cells});
 
   final List<HeatmapCell> cells;
 
+  @override
+  State<_DayHourHeatmapCard> createState() => _DayHourHeatmapCardState();
+}
+
+class _DayHourHeatmapCardState extends State<_DayHourHeatmapCard> {
   static const _weekdays = ['월', '화', '수', '목', '금', '토', '일'];
   static const _slots = ['00', '04', '08', '12', '16', '20'];
+
+  int? _selectedIndex;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
+    final tday = context.tdayColors;
+    final selectedIdx = _selectedIndex;
+    final selectedCell =
+        selectedIdx != null && selectedIdx < widget.cells.length
+        ? widget.cells[selectedIdx]
+        : null;
+    final selectedLabel = selectedIdx != null && selectedCell != null
+        ? '${_weekdays[selectedIdx ~/ 6]} ${_slots[selectedIdx % 6]}시 · ${formatDurationMinutes(selectedCell.minutes)} · ${formatKrw(selectedCell.amountKrw)}'
+        : null;
 
     return Card(
       child: Padding(
@@ -412,7 +442,32 @@ class _DayHourHeatmapCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('요일 × 시간대 소비·활동 히트맵', style: text.titleMedium),
+            Wrap(
+              spacing: TdaySpace.s8,
+              runSpacing: TdaySpace.s4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('요일 × 시간대 소비·활동 히트맵', style: text.titleMedium),
+                if (selectedLabel != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TdaySpace.s8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tday.authoringAccentBg,
+                      borderRadius: BorderRadius.circular(TdayRadius.full),
+                    ),
+                    child: Text(
+                      selectedLabel,
+                      style: text.labelSmall?.tabular.copyWith(
+                        color: tday.authoringAccentFg,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: TdaySpace.s12),
             Row(
               children: [
@@ -439,24 +494,42 @@ class _DayHourHeatmapCard extends StatelessWidget {
                       Expanded(
                         child: Builder(
                           builder: (context) {
-                            final cell = cells[wd * 6 + slot];
+                            final idx = wd * 6 + slot;
+                            final cell = widget.cells[idx];
                             final alpha = 0.1 + cell.intensity * 0.85;
+                            final isSelected = _selectedIndex == idx;
                             return Tooltip(
                               message:
                                   '${_weekdays[wd]} ${_slots[slot]}시: '
                                   '${formatDurationMinutes(cell.minutes)} · '
                                   '${formatKrw(cell.amountKrw)}',
-                              child: Container(
-                                height: 22,
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 2,
+                              child: InkWell(
+                                onTap: () => setState(() {
+                                  _selectedIndex = _selectedIndex == idx
+                                      ? null
+                                      : idx;
+                                }),
+                                borderRadius: BorderRadius.circular(
+                                  TdayRadius.xs,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: cell.intensity == 0
-                                      ? cs.surfaceContainerHighest
-                                      : cs.primary.withValues(alpha: alpha),
-                                  borderRadius: BorderRadius.circular(
-                                    TdayRadius.xs,
+                                child: Container(
+                                  height: 22,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: cell.intensity == 0
+                                        ? cs.surfaceContainerHighest
+                                        : cs.primary.withValues(alpha: alpha),
+                                    borderRadius: BorderRadius.circular(
+                                      TdayRadius.xs,
+                                    ),
+                                    border: isSelected
+                                        ? Border.all(
+                                            color: cs.onSurface,
+                                            width: 1.5,
+                                          )
+                                        : null,
                                   ),
                                 ),
                               ),

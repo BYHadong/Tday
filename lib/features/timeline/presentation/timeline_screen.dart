@@ -7,6 +7,13 @@ import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import '../../calendar/presentation/calendar_widgets.dart';
+import '../../calendar/presentation/todo_authoring_modal.dart';
+import '../../ledger/presentation/ledger_dialogs.dart';
+import 'block_editor_modal.dart';
+import 'timeline_authoring_hub.dart';
+import 'timeline_inline_authoring_card.dart';
+import 'timeline_reactbits_views.dart';
 import 'timeline_widgets.dart';
 
 /// `SCR-004` Timeline editor with minute-granular blocks, 1:N payments, and notification tray.
@@ -50,12 +57,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
         final unlinked = _store.payments
             .where((p) => p.activityBlockId == null)
             .toList();
-        final isEmpty =
-            ref.watch(uiStateModeProvider) == UiStateMode.content &&
-            dayBlocks.isEmpty;
-        final mode = isEmpty
-            ? UiStateMode.empty
-            : ref.watch(uiStateModeProvider);
+        final mode = ref.watch(uiStateModeProvider);
 
         return Scaffold(
           appBar: AppBar(
@@ -103,14 +105,39 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 1024;
-                final list = _TimelineBlockList(
-                  store: _store,
-                  blocks: dayBlocks,
-                  selectedDayStart: _selectedDayStart,
-                  onTapBlock: _openBlockEditor,
-                  onLinkPayment: _linkPaymentToBlock,
+                final notes = _store.quickNotes
+                    .where((n) => !n.isProcessed)
+                    .toList();
+                final hub = TimelineQuickAuthoringHubCard(
+                  quickNotes: notes,
+                  unlinkedCount: unlinked.length,
+                  onAuthorTodo: () => _openTodoModal(CalendarDetailTab.todo),
+                  onAuthorSchedule: () =>
+                      _openTodoModal(CalendarDetailTab.schedule),
+                  onAuthorHabit: () => _openTodoModal(CalendarDetailTab.habit),
+                  onAuthorExpense: () => _addManualPayment(dayBlocks),
+                  onAuthorBlock: () => _openBlockEditor(null),
+                  onOpenQuickCapture: _openQuickCaptureModal,
+                  onConvertQuickNote: _store.convertQuickNoteToActivity,
+                  onSubmitQuickNote: (text) {
+                    _store.addQuickNote(text);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('"$text" 빠른 기록을 저장했습니다.')),
+                    );
+                  },
                 );
                 if (!isWide) {
+                  final list = _TimelineBlockList(
+                    store: _store,
+                    blocks: dayBlocks,
+                    selectedDayStart: _selectedDayStart,
+                    nowLocal: widget.clock().toLocal(),
+                    headerHub: hub,
+                    onTapBlock: _openBlockEditor,
+                    onLinkPayment: _linkPaymentToBlock,
+                    onEditPayment: _editPayment,
+                    onDeletePayment: _deletePaymentWithUndo,
+                  );
                   return Column(
                     children: [
                       Expanded(child: list),
@@ -121,25 +148,114 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                     ],
                   );
                 }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 6, child: list),
-                    const VerticalDivider(width: 1),
-                    Expanded(
-                      flex: 4,
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(TdaySpace.s16),
-                        child: NotificationLinkTray(
-                          unlinkedPayments: unlinked,
-                          onTapLink: (p) =>
-                              _linkToBlockWithPicker(p, dayBlocks),
-                          onAddManualPayment: () =>
-                              _addManualPayment(dayBlocks),
-                        ),
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    TdaySpace.s24,
+                    TdaySpace.s24,
+                    TdaySpace.s24,
+                    TdaySpace.listBottom,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DesktopTimeline2Card(
+                        blocks: dayBlocks,
+                        payments: _store.payments,
+                        categoriesById: _store.categoriesById,
+                        selectedDayStart: _selectedDayStart,
+                        nowLocal: widget.clock().toLocal(),
+                        hasOverlap: (block) => _store
+                            .findOverlappingActivities(
+                              block.startUtc,
+                              block.endUtc,
+                            )
+                            .any((a) => a.id != block.id),
+                        onTapBlock: _openBlockEditor,
+                        onLinkPayment: _linkPaymentToBlock,
+                        onAdjustEndMinutes: (block, delta) {
+                          final nextEnd = block.endUtc.add(
+                            Duration(minutes: delta),
+                          );
+                          if (!nextEnd.isAfter(block.startUtc)) return;
+                          _store.upsertActivity(
+                            block.copyWith(
+                              endUtc: nextEnd,
+                              sourceVersion: SourceVersion.userEdited,
+                              updatedAtUtc: DateTime.now().toUtc(),
+                            ),
+                          );
+                        },
+                        onAddBlock: () => _openBlockEditor(null),
+                        onEditPayment: _editPayment,
+                        onDeletePayment: _deletePaymentWithUndo,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: TdaySpace.s16),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 6,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                DesktopInlineBlockAuthoringCard(
+                                  store: _store,
+                                  selectedDayStart: _selectedDayStart,
+                                  onAuthorTodo: () =>
+                                      _openTodoModal(CalendarDetailTab.todo),
+                                  onAuthorSchedule: () => _openTodoModal(
+                                    CalendarDetailTab.schedule,
+                                  ),
+                                  onAuthorHabit: () =>
+                                      _openTodoModal(CalendarDetailTab.habit),
+                                  onAuthorExpense: () =>
+                                      _addManualPayment(dayBlocks),
+                                  onOpenQuickCapture: _openQuickCaptureModal,
+                                ),
+                                const SizedBox(height: TdaySpace.s12),
+                                OutlinedButton.icon(
+                                  onPressed: () => _openBlockEditor(
+                                    ActivityBlock(
+                                      id: '',
+                                      title: '',
+                                      startUtc: _selectedDayStart
+                                          .add(const Duration(hours: 15))
+                                          .toUtc(),
+                                      endUtc: _selectedDayStart
+                                          .add(const Duration(hours: 16))
+                                          .toUtc(),
+                                      categoryId: _store.categories.first.id,
+                                      updatedAtUtc: DateTime.now().toUtc(),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.add),
+                                  label: const Text('빈 시간 — 탭하여 일과 추가'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: TdaySpace.s16),
+                          Expanded(
+                            flex: 4,
+                            child: Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(TdaySpace.s16),
+                                child: NotificationLinkTray(
+                                  unlinkedPayments: unlinked,
+                                  onTapLink: (p) =>
+                                      _linkToBlockWithPicker(p, dayBlocks),
+                                  onAddManualPayment: () =>
+                                      _addManualPayment(dayBlocks),
+                                  onEditPayment: _editPayment,
+                                  onDeletePayment: _deletePaymentWithUndo,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 );
               },
             ),
@@ -216,6 +332,30 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     );
   }
 
+  void _editPayment(PaymentLog payment) {
+    showTdayAuthoringModal<void>(
+      context: context,
+      builder: (_) => PaymentEditDialog(store: _store, payment: payment),
+    );
+  }
+
+  void _deletePaymentWithUndo(PaymentLog payment) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    _store.deletePayment(payment.id);
+    final latest = _store.changeLogs.isNotEmpty ? _store.changeLogs.last : null;
+    if (latest != null) {
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text('${payment.merchant} 지출을 삭제했습니다.'),
+          action: SnackBarAction(
+            label: '되돌리기',
+            onPressed: () => _store.revertChangeLog(latest.id),
+          ),
+        ),
+      );
+    }
+  }
+
   void _openMobileTray(
     List<PaymentLog> unlinked,
     List<ActivityBlock> dayBlocks,
@@ -234,6 +374,14 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
           onAddManualPayment: () {
             Navigator.of(context).pop();
             _addManualPayment(dayBlocks);
+          },
+          onEditPayment: (p) {
+            Navigator.of(context).pop();
+            _editPayment(p);
+          },
+          onDeletePayment: (p) {
+            Navigator.of(context).pop();
+            _deletePaymentWithUndo(p);
           },
         ),
       ),
@@ -297,10 +445,31 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     );
   }
 
+  void _openTodoModal(CalendarDetailTab tab) {
+    showTdayAuthoringModal<({String action, TodoSchedule item})>(
+      context: context,
+      builder: (_) => TodoAuthoringModal(
+        store: _store,
+        initialDate: _selectedDayStart,
+        initialTab: tab,
+      ),
+    );
+  }
+
+  void _openQuickCaptureModal() {
+    showTdayAuthoringModal<void>(
+      context: context,
+      builder: (_) => QuickCaptureSheet(
+        onSaveNote: _store.addQuickNote,
+        onSaveRichNote: _store.addQuickNote,
+      ),
+    );
+  }
+
   void _openBlockEditor(ActivityBlock? existing) {
     showTdayAuthoringModal<void>(
       context: context,
-      builder: (context) => _BlockEditorSheet(
+      builder: (context) => BlockEditorModal(
         store: _store,
         clock: widget.clock,
         selectedDayStart: _selectedDayStart,
@@ -320,20 +489,27 @@ class _TimelineBlockList extends StatelessWidget {
     required this.store,
     required this.blocks,
     required this.selectedDayStart,
+    required this.nowLocal,
+    required this.headerHub,
     required this.onTapBlock,
     required this.onLinkPayment,
+    required this.onEditPayment,
+    required this.onDeletePayment,
   });
 
   final TdayStore store;
   final List<ActivityBlock> blocks;
   final DateTime selectedDayStart;
+  final DateTime nowLocal;
+  final Widget headerHub;
   final ValueChanged<ActivityBlock> onTapBlock;
   final void Function(PaymentLog payment, ActivityBlock block) onLinkPayment;
+  final ValueChanged<PaymentLog> onEditPayment;
+  final ValueChanged<PaymentLog> onDeletePayment;
 
   @override
   Widget build(BuildContext context) {
     final categories = store.categoriesById;
-    final notes = store.quickNotes.where((n) => !n.isProcessed).toList();
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         TdaySpace.s16,
@@ -342,21 +518,31 @@ class _TimelineBlockList extends StatelessWidget {
         TdaySpace.listBottom,
       ),
       children: [
-        if (notes.isNotEmpty) ...[
-          Wrap(
-            spacing: TdaySpace.s8,
-            runSpacing: TdaySpace.s8,
-            children: [
-              for (final note in notes.take(4))
-                ActionChip(
-                  avatar: const Icon(Icons.bolt, size: 16),
-                  label: Text(note.content),
-                  onPressed: () => store.convertQuickNoteToActivity(note.id),
+        headerHub,
+        const SizedBox(height: TdaySpace.s12),
+        MobileTimeline3Card(
+          blocks: blocks,
+          payments: store.payments,
+          nowLocal: nowLocal,
+          onEditPayment: onEditPayment,
+          onDeletePayment: onDeletePayment,
+        ),
+        const SizedBox(height: TdaySpace.s12),
+        if (blocks.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: TdaySpace.s12),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(TdaySpace.s16),
+                child: Text(
+                  '이 날의 일과가 없습니다',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
-            ],
+              ),
+            ),
           ),
-          const SizedBox(height: TdaySpace.s12),
-        ],
         for (final block in blocks) ...[
           TimelineBlockCard(
             block: block,
@@ -370,6 +556,8 @@ class _TimelineBlockList extends StatelessWidget {
                 .any((a) => a.id != block.id),
             onTap: () => onTapBlock(block),
             onAcceptPayment: (p) => onLinkPayment(p, block),
+            onEditPayment: onEditPayment,
+            onDeletePayment: onDeletePayment,
             onAdjustEndMinutes: (delta) {
               final nextEnd = block.endUtc.add(Duration(minutes: delta));
               if (!nextEnd.isAfter(block.startUtc)) return;
@@ -414,11 +602,9 @@ class _MobileTrayBar extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(
-        TdaySpace.s16,
-        TdaySpace.s12,
-        88,
-        TdaySpace.s12,
+      padding: const EdgeInsets.symmetric(
+        horizontal: TdaySpace.s16,
+        vertical: TdaySpace.s12,
       ),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
@@ -435,406 +621,6 @@ class _MobileTrayBar extends StatelessWidget {
           FilledButton.tonal(onPressed: onOpen, child: const Text('연결하기')),
         ],
       ),
-    );
-  }
-}
-
-class _BlockEditorSheet extends StatefulWidget {
-  const _BlockEditorSheet({
-    required this.store,
-    required this.clock,
-    required this.selectedDayStart,
-    required this.existing,
-  });
-
-  final TdayStore store;
-  final Clock clock;
-  final DateTime selectedDayStart;
-  final ActivityBlock? existing;
-
-  @override
-  State<_BlockEditorSheet> createState() => _BlockEditorSheetState();
-}
-
-class _BlockEditorSheetState extends State<_BlockEditorSheet> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _noteController;
-  late final TextEditingController _startController;
-  late final TextEditingController _endController;
-  late String _categoryId;
-  bool _hasReceipt = false;
-  bool _endsNextDay = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final existing = widget.existing;
-    _titleController = TextEditingController(text: existing?.title ?? '');
-    _noteController = TextEditingController(text: existing?.note ?? '');
-    final startLocal =
-        (existing?.startUtc ??
-                widget.selectedDayStart.add(const Duration(hours: 14)))
-            .toLocal();
-    final endLocal =
-        (existing?.endUtc ??
-                widget.selectedDayStart.add(const Duration(hours: 15)))
-            .toLocal();
-    _startController = TextEditingController(text: _hhmm(startLocal));
-    _endController = TextEditingController(text: _hhmm(endLocal));
-    _endsNextDay = existing?.crossesLocalMidnight ?? false;
-    final timeCats = widget.store.categories
-        .where((c) => c.type != CategoryType.expense)
-        .toList();
-    _categoryId =
-        existing?.categoryId ??
-        (timeCats.isNotEmpty
-            ? timeCats.first.id
-            : widget.store.categories.first.id);
-  }
-
-  String _hhmm(DateTime dt) =>
-      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-
-  @override
-  void dispose() {
-    _titleController.dispose();
-    _noteController.dispose();
-    _startController.dispose();
-    _endController.dispose();
-    super.dispose();
-  }
-
-  DateTime _parseHhmm(String text, DateTime dayBase, {bool nextDay = false}) {
-    final parts = text.split(':');
-    final h = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 14) : 14;
-    final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
-    final base = nextDay ? dayBase.add(const Duration(days: 1)) : dayBase;
-    return DateTime(
-      base.year,
-      base.month,
-      base.day,
-      h.clamp(0, 23),
-      m.clamp(0, 59),
-    );
-  }
-
-  Future<void> _save() async {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) return;
-    final now = widget.clock().toUtc();
-    final existing = widget.existing;
-    final isNew = existing == null || existing.id.isEmpty;
-    final start = _parseHhmm(
-      _startController.text,
-      widget.selectedDayStart,
-    ).toUtc();
-    var end = _parseHhmm(
-      _endController.text,
-      widget.selectedDayStart,
-      nextDay: _endsNextDay,
-    ).toUtc();
-    if (!end.isAfter(start)) {
-      end = start.add(const Duration(hours: 1));
-    }
-    final overlaps = widget.store
-        .findOverlappingActivities(start, end)
-        .where((a) => a.id != existing?.id)
-        .toList();
-    if (overlaps.isNotEmpty) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('시간 중복 경고'),
-          content: Text('기존 일과(${overlaps.first.title})와 시간이 겹칩니다. 그래도 저장할까요?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('저장'),
-            ),
-          ],
-        ),
-      );
-      if (proceed != true || !mounted) return;
-    }
-    final note = _hasReceipt
-        ? '${_noteController.text.trim()} [영수증 첨부]'.trim()
-        : _noteController.text.trim();
-
-    widget.store.upsertActivity(
-      ActivityBlock(
-        id: isNew ? 'act_${now.millisecondsSinceEpoch}' : existing.id,
-        title: title,
-        startUtc: start,
-        endUtc: end,
-        categoryId: _categoryId,
-        note: note,
-        sourceVersion: isNew ? SourceVersion.manual : SourceVersion.userEdited,
-        updatedAtUtc: now,
-      ),
-    );
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  Future<void> _confirmDelete() async {
-    final existing = widget.existing;
-    if (existing == null || existing.id.isEmpty) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('일과 삭제'),
-        content: const Text('이 일과를 삭제할까요?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('삭제'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    widget.store.deleteActivity(existing.id);
-    final latest = widget.store.changeLogs.isNotEmpty
-        ? widget.store.changeLogs.last
-        : null;
-    Navigator.of(context).pop();
-    if (latest != null) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('${existing.title} 일과를 삭제했습니다.'),
-          action: SnackBarAction(
-            label: '되돌리기',
-            onPressed: () => widget.store.revertChangeLog(latest.id),
-          ),
-        ),
-      );
-    }
-  }
-
-  void _openHistory() {
-    final existing = widget.existing;
-    if (existing == null) return;
-    final logs = widget.store.changeLogs
-        .where((c) => c.entityId == existing.id)
-        .toList();
-    showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: true,
-      builder: (context) => ChangeLogSheet(
-        logs: logs,
-        onRevert: (logId) {
-          widget.store.revertChangeLog(logId);
-        },
-      ),
-    );
-  }
-
-  Future<void> _pickTime(TextEditingController controller) async {
-    final parsed = _parseHhmm(controller.text, widget.selectedDayStart);
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: parsed.hour, minute: parsed.minute),
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      controller.text =
-          '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-    });
-  }
-
-  void _applyDurationChip(String label) {
-    final minutes = switch (label) {
-      '+30분' => 30,
-      '1시간' => 60,
-      '1시간 30분' => 90,
-      '2시간' => 120,
-      _ => 60,
-    };
-    final startLocal = _parseHhmm(
-      _startController.text,
-      widget.selectedDayStart,
-    );
-    final endLocal = startLocal.add(Duration(minutes: minutes));
-    final crossesMidnight =
-        endLocal.day != startLocal.day ||
-        endLocal.month != startLocal.month ||
-        endLocal.year != startLocal.year;
-    setState(() {
-      _endController.text = _hhmm(endLocal);
-      _endsNextDay = crossesMidnight;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tday = context.tdayColors;
-    final tt = Theme.of(context).textTheme;
-    final timeCats = widget.store.categories
-        .where((c) => c.type != CategoryType.expense || c.id == _categoryId)
-        .toList();
-    final isEditing = widget.existing != null && widget.existing!.id.isNotEmpty;
-
-    return TdayAuthoringShell(
-      heroIcon: Icons.view_timeline_rounded,
-      title: isEditing ? '일과 편집' : '새 일과 추가',
-      headerTrailing: isEditing
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: '일과 삭제',
-                  onPressed: _confirmDelete,
-                  icon: Icon(
-                    Icons.delete_outline,
-                    color: tday.authoringHeaderFg,
-                  ),
-                ),
-                TextButton(
-                  onPressed: _openHistory,
-                  child: Text(
-                    '변경 이력',
-                    style: tt.labelLarge?.copyWith(
-                      color: tday.authoringHeaderFg,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : null,
-      onSubmit: _save,
-      children: [
-        TdayAuthoringSectionCard(
-          icon: Icons.category_outlined,
-          title: '카테고리',
-          child: TdayAuthoringCategoryPicker(
-            categories: timeCats,
-            selectedId: _categoryId,
-            onSelected: (cat) => setState(() => _categoryId = cat.id),
-          ),
-        ),
-        TdayAuthoringSectionCard(
-          icon: Icons.edit_outlined,
-          title: '일과 제목',
-          child: TextField(
-            controller: _titleController,
-            decoration: TdayAuthoringInputDecoration.of(
-              context,
-              hintText: '예: 오전 집중 업무',
-            ).copyWith(labelText: '일과 제목'),
-          ),
-        ),
-        TdayAuthoringSectionCard(
-          icon: Icons.schedule_outlined,
-          title: '시간',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _startController,
-                      decoration: TdayAuthoringInputDecoration.of(context)
-                          .copyWith(
-                            labelText: '시작 (HH:mm)',
-                            suffixIcon: IconButton(
-                              tooltip: '시작 시간 선택',
-                              icon: const Icon(Icons.access_time, size: 18),
-                              onPressed: () => _pickTime(_startController),
-                            ),
-                          ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TdaySpace.s8,
-                    ),
-                    child: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 18,
-                      color: tday.authoringCardMutedFg,
-                    ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _endController,
-                      decoration: TdayAuthoringInputDecoration.of(context)
-                          .copyWith(
-                            labelText: '종료 (HH:mm)',
-                            suffixIcon: IconButton(
-                              tooltip: '종료 시간 선택',
-                              icon: const Icon(Icons.access_time, size: 18),
-                              onPressed: () => _pickTime(_endController),
-                            ),
-                          ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: TdaySpace.s12),
-              TdayAuthoringQuickChips(
-                labels: const ['+30분', '1시간', '1시간 30분', '2시간'],
-                onTap: _applyDurationChip,
-              ),
-              const SizedBox(height: TdaySpace.s8),
-              Material(
-                color: tday.authoringFieldBg,
-                borderRadius: BorderRadius.circular(TdayRadius.md),
-                child: SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: TdaySpace.s12,
-                  ),
-                  title: const Text('익일 종료 (자정 연결)'),
-                  value: _endsNextDay,
-                  onChanged: (v) => setState(() => _endsNextDay = v),
-                ),
-              ),
-            ],
-          ),
-        ),
-        TdayAuthoringSectionCard(
-          icon: Icons.notes_outlined,
-          title: '메모',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _noteController,
-                maxLines: 2,
-                decoration: TdayAuthoringInputDecoration.of(
-                  context,
-                  hintText: '일과 메모를 입력하세요',
-                ).copyWith(labelText: '메모'),
-              ),
-              const SizedBox(height: TdaySpace.s8),
-              Material(
-                color: tday.authoringFieldBg,
-                borderRadius: BorderRadius.circular(TdayRadius.md),
-                child: SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: TdaySpace.s12,
-                  ),
-                  secondary: Icon(
-                    Icons.receipt_long_outlined,
-                    color: tday.authoringCardFg,
-                  ),
-                  title: const Text('영수증 사진 첨부'),
-                  value: _hasReceipt,
-                  onChanged: (v) => setState(() => _hasReceipt = v),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }
@@ -859,6 +645,8 @@ class _ManualPaymentDialog extends StatefulWidget {
 class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
   late final TextEditingController _merchantCtrl;
   late final TextEditingController _amountCtrl;
+  late final TextEditingController _monthCtrl;
+  late final TextEditingController _dayCtrl;
   late final TextEditingController _timeCtrl;
   late String _selectedCat;
   String? _selectedBlockId;
@@ -868,6 +656,12 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
     super.initState();
     _merchantCtrl = TextEditingController();
     _amountCtrl = TextEditingController(text: '5000');
+    _monthCtrl = TextEditingController(
+      text: widget.selectedDayStart.month.toString(),
+    );
+    _dayCtrl = TextEditingController(
+      text: widget.selectedDayStart.day.toString(),
+    );
     final nowLocal = widget.clock().toLocal();
     _timeCtrl = TextEditingController(
       text:
@@ -888,26 +682,30 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
   void dispose() {
     _merchantCtrl.dispose();
     _amountCtrl.dispose();
+    _monthCtrl.dispose();
+    _dayCtrl.dispose();
     _timeCtrl.dispose();
     super.dispose();
   }
 
+  String? get _dateError => validateMonthDayInput(
+    monthText: _monthCtrl.text,
+    dayText: _dayCtrl.text,
+    year: widget.selectedDayStart.year,
+  );
+
   DateTime _parseTimestamp() {
     final parts = _timeCtrl.text.trim().split(':');
     final nowLocal = widget.clock().toLocal();
+    final month = int.parse(_monthCtrl.text.trim());
+    final day = int.parse(_dayCtrl.text.trim());
     final h = parts.length == 2
         ? (int.tryParse(parts[0]) ?? nowLocal.hour).clamp(0, 23)
         : nowLocal.hour;
     final m = parts.length == 2
         ? (int.tryParse(parts[1]) ?? nowLocal.minute).clamp(0, 59)
         : nowLocal.minute;
-    return DateTime(
-      widget.selectedDayStart.year,
-      widget.selectedDayStart.month,
-      widget.selectedDayStart.day,
-      h,
-      m,
-    ).toUtc();
+    return DateTime(widget.selectedDayStart.year, month, day, h, m).toUtc();
   }
 
   void _addAmountChip(String label) {
@@ -925,6 +723,7 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
   }
 
   void _saveManualPayment() {
+    if (_dateError != null) return;
     final merchant = _merchantCtrl.text.trim();
     final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
     if (merchant.isEmpty || amount <= 0) return;
@@ -951,7 +750,7 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
     return TdayAuthoringShell(
       heroIcon: Icons.receipt_long_rounded,
       title: '수동 지출 추가',
-      onSubmit: _saveManualPayment,
+      onSubmit: _dateError != null ? null : _saveManualPayment,
       children: [
         TdayAuthoringSectionCard(
           icon: Icons.storefront_outlined,
@@ -970,6 +769,7 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
               Row(
                 children: [
                   Expanded(
+                    flex: 2,
                     child: TextField(
                       controller: _amountCtrl,
                       keyboardType: TextInputType.number,
@@ -982,13 +782,73 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
                   const SizedBox(width: TdaySpace.s8),
                   Expanded(
                     child: TextField(
+                      controller: _monthCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: TdayAuthoringInputDecoration.of(
+                        context,
+                        suffixText: '월',
+                      ).copyWith(labelText: '월 (1~12)'),
+                    ),
+                  ),
+                  const SizedBox(width: TdaySpace.s8),
+                  Expanded(
+                    child: TextField(
+                      controller: _dayCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: TdayAuthoringInputDecoration.of(
+                        context,
+                        suffixText: '일',
+                      ).copyWith(labelText: '일 (1~31)'),
+                    ),
+                  ),
+                  const SizedBox(width: TdaySpace.s8),
+                  SizedBox(
+                    width: 90,
+                    child: TextField(
                       controller: _timeCtrl,
                       decoration: TdayAuthoringInputDecoration.of(context)
-                          .copyWith(labelText: '결제 시각 (HH:mm)'),
+                          .copyWith(labelText: '시각 (HH:mm)'),
                     ),
                   ),
                 ],
               ),
+              if (_dateError != null) ...[
+                const SizedBox(height: TdaySpace.s8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                    vertical: TdaySpace.s8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(TdayRadius.md),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      const SizedBox(width: TdaySpace.s8),
+                      Expanded(
+                        child: Text(
+                          _dateError!,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onErrorContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: TdaySpace.s8),
               TdayAuthoringQuickChips(
                 labels: const ['+1천', '+5천', '+1만', '+5만'],

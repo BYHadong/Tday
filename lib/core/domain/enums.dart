@@ -12,3 +12,6 @@ enum TodoType { todo, schedule, habit }
 
 /// Query-driven UI state simulation mode (`?state=empty|loading|error`).
 enum UiStateMode { content, empty, loading, error }
+
+/// Billing cycle for recurring subscriptions in the ledger.
+enum SubscriptionBillingCycle { monthly, yearly }

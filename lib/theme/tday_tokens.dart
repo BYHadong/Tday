@@ -3,10 +3,10 @@ import 'package:material_ui/material_ui.dart';
 /// Figma `M3 Shape & Space` 변수 — radius.
 abstract final class TdayRadius {
   static const double xs = 4;
-  static const double sm = 8;
-  static const double md = 12;
-  static const double lg = 16;
-  static const double xl = 28;
+  static const double sm = 6;
+  static const double md = 8;
+  static const double lg = 12;
+  static const double xl = 16;
   static const double full = 999;
 }
 
@@ -51,26 +51,26 @@ abstract final class TdayTypography {
   static final TextTheme textTheme = TextTheme(
     displayLarge: _s(57, 64, _regular),
     displayMedium: _s(45, 52, _regular),
-    displaySmall: _s(36, 44, _regular),
-    headlineLarge: _s(32, 40, _medium),
-    headlineMedium: _s(28, 36, _medium),
-    headlineSmall: _s(24, 32, _medium),
-    titleLarge: _s(22, 28, _medium),
-    titleMedium: _s(16, 24, _medium),
-    titleSmall: _s(14, 20, _medium, 0.1),
-    bodyLarge: _s(16, 24, _regular),
-    bodyMedium: _s(14, 20, _regular, 0.1),
+    displaySmall: _s(36, 54, _bold),
+    headlineLarge: _s(32, 48, _bold),
+    headlineMedium: _s(28, 42, _bold),
+    headlineSmall: _s(24, 36, _bold),
+    titleLarge: _s(22, 30, _medium),
+    titleMedium: _s(16, 22, _medium),
+    titleSmall: _s(14, 19, _medium, 0.1),
+    bodyLarge: _s(16, 22, _regular),
+    bodyMedium: _s(14, 19, _regular, 0.1),
     bodySmall: _s(12, 16, _regular, 0.1),
-    labelLarge: _s(14, 20, _medium, 0.1),
+    labelLarge: _s(14, 19, _medium, 0.1),
     labelMedium: _s(12, 16, _medium, 0.1),
-    labelSmall: _s(11, 16, _medium, 0.1),
+    labelSmall: _s(11, 15, _medium, 0.1),
   );
 
   /// Figma: Number/Large — 금액·시간 강조 (고정폭 숫자).
-  static final TextStyle numberLarge = _s(28, 36, _bold).tabular;
+  static final TextStyle numberLarge = _s(28, 38, _bold).tabular;
 
   /// Figma: Number/Medium — 리스트 금액 등 (고정폭 숫자).
-  static final TextStyle numberMedium = _s(16, 24, _bold).tabular;
+  static final TextStyle numberMedium = _s(16, 22, _bold).tabular;
 }
 
 extension TdayTextStyleX on TextStyle {

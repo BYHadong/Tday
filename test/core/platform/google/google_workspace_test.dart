@@ -239,7 +239,206 @@ void main() {
       expect(store.todos.any((t) => t.externalId == 'e1'), isTrue);
       expect(container.read(googleSyncControllerProvider).lastError, isNull);
     });
+
+    test('syncAll preserves Calendar events when Tasks sync fails', () async {
+      final store = TdayStore(seed: false);
+      final container = ProviderContainer(
+        overrides: [
+          tdayStoreProvider.overrideWith((ref) => store),
+          googleCalendarServiceProvider.overrideWithValue(
+            _FakeCalendarService(
+              events: [
+                TodoSchedule(
+                  id: 'gcal_e2',
+                  title: '보존되는 캘린더 일정',
+                  type: TodoType.schedule,
+                  externalSource: 'googleCalendar',
+                  externalId: 'e2',
+                  updatedAtUtc: DateTime.utc(2026, 12, 20, 8),
+                ),
+              ],
+            ),
+          ),
+          googleTasksServiceProvider.overrideWithValue(_FailingTasksService()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(googleSyncControllerProvider.notifier)
+          .syncAll(calendarEnabled: true, tasksEnabled: true);
+
+      expect(store.todos.any((t) => t.externalId == 'e2'), isTrue);
+      final syncState = container.read(googleSyncControllerProvider);
+      expect(syncState.calendars, isNotEmpty);
+      expect(syncState.lastError, contains('권한'));
+      expect(syncState.needsReauth, isTrue);
+    });
+
+    test('GoogleApiException.fromResponse distinguishes scope insufficient vs API disabled', () {
+      final scopeResp = http.Response(
+        jsonEncode({
+          'error': {
+            'code': 403,
+            'message': 'Request had insufficient authentication scopes.',
+            'details': [
+              {'reason': 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'},
+            ],
+          },
+        }),
+        403,
+      );
+      final scopeEx = GoogleApiException.fromResponse(
+        scopeResp,
+        '캘린더 일정 조회 실패',
+      );
+      expect(scopeEx.isScopeInsufficient, isTrue);
+      expect(scopeEx.isApiDisabled, isFalse);
+      expect(scopeEx.isAuthError, isTrue);
+      expect(scopeEx.message, contains('권한 허용'));
+
+      final disabledResp = http.Response(
+        jsonEncode({
+          'error': {
+            'code': 403,
+            'message': 'Google Tasks API has not been used in project 123.',
+            'details': [
+              {'reason': 'SERVICE_DISABLED'},
+            ],
+          },
+        }),
+        403,
+      );
+      final disabledEx = GoogleApiException.fromResponse(
+        disabledResp,
+        '할 일 목록 조회 실패',
+      );
+      expect(disabledEx.isApiDisabled, isTrue);
+      expect(disabledEx.isScopeInsufficient, isFalse);
+      expect(disabledEx.isAuthError, isFalse);
+      expect(disabledEx.message, contains('Google Cloud Console'));
+    });
+
+    test('syncAll syncs multiple selected calendar profiles and prunes deselected profile events', () async {
+      final store = TdayStore(seed: false);
+      final container = ProviderContainer(
+        overrides: [
+          tdayStoreProvider.overrideWith((ref) => store),
+          googleCalendarServiceProvider.overrideWithValue(
+            _MultiProfileCalendarService(),
+          ),
+          googleTasksServiceProvider.overrideWithValue(_FakeTasksService()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(googleSyncControllerProvider.notifier)
+          .syncAll(calendarEnabled: true, tasksEnabled: false);
+
+      expect(store.todos.any((t) => t.externalId == 'evt_primary'), isTrue);
+      expect(store.todos.any((t) => t.externalId == 'evt_family'), isTrue);
+      expect(store.todos.any((t) => t.externalId == 'evt_holiday'), isTrue);
+      expect(
+        store.googleCalendarSyncTokenFor('byou0070@gmail.com'),
+        'tok_primary',
+      );
+      expect(store.googleCalendarSyncTokenFor('family_cal'), 'tok_family');
+
+      // Deselect holidays profile -> holiday event is pruned immediately.
+      store.setSelectedGoogleCalendarIds({
+        'byou0070@gmail.com',
+        'family_cal',
+      }, primaryCalendarId: 'byou0070@gmail.com');
+      expect(store.todos.any((t) => t.externalId == 'evt_primary'), isTrue);
+      expect(store.todos.any((t) => t.externalId == 'evt_family'), isTrue);
+      expect(store.todos.any((t) => t.externalId == 'evt_holiday'), isFalse);
+    });
   });
+}
+
+class _MultiProfileCalendarService implements GoogleCalendarService {
+  @override
+  Future<void> deleteEvent(String calendarId, String eventId) async {}
+
+  @override
+  Future<TodoSchedule> insertEvent(
+    String calendarId,
+    TodoSchedule schedule,
+  ) async => schedule.copyWith(externalId: 'new-$calendarId');
+
+  @override
+  Future<List<GoogleCalendarInfo>> listCalendars() async => const [
+    GoogleCalendarInfo(
+      id: 'byou0070@gmail.com',
+      summary: 'byou0070@gmail.com',
+      primary: true,
+      accessRole: 'owner',
+    ),
+    GoogleCalendarInfo(id: 'family_cal', summary: '가족', accessRole: 'writer'),
+    GoogleCalendarInfo(
+      id: 'holiday_cal',
+      summary: '대한민국의 휴일',
+      accessRole: 'reader',
+    ),
+  ];
+
+  @override
+  Future<GoogleEventsPage> listEvents({
+    String calendarId = 'primary',
+    DateTime? timeMin,
+    DateTime? timeMax,
+    String? syncToken,
+  }) async {
+    return switch (calendarId) {
+      'byou0070@gmail.com' => GoogleEventsPage(
+        events: [
+          TodoSchedule(
+            id: 'gcal_evt_primary',
+            title: '내 일정',
+            type: TodoType.schedule,
+            externalSource: 'googleCalendar',
+            externalId: 'evt_primary',
+            externalCalendarId: 'byou0070@gmail.com',
+          ),
+        ],
+        nextSyncToken: 'tok_primary',
+      ),
+      'family_cal' => GoogleEventsPage(
+        events: [
+          TodoSchedule(
+            id: 'gcal_evt_family',
+            title: '가족 식사',
+            type: TodoType.schedule,
+            externalSource: 'googleCalendar',
+            externalId: 'evt_family',
+            externalCalendarId: 'family_cal',
+          ),
+        ],
+        nextSyncToken: 'tok_family',
+      ),
+      'holiday_cal' => GoogleEventsPage(
+        events: [
+          TodoSchedule(
+            id: 'gcal_evt_holiday',
+            title: '성탄절',
+            type: TodoType.schedule,
+            externalSource: 'googleCalendar',
+            externalId: 'evt_holiday',
+            externalCalendarId: 'holiday_cal',
+          ),
+        ],
+        nextSyncToken: 'tok_holiday',
+      ),
+      _ => const GoogleEventsPage(events: []),
+    };
+  }
+
+  @override
+  Future<TodoSchedule> patchEvent(
+    String calendarId,
+    TodoSchedule schedule,
+  ) async => schedule;
 }
 
 class _FakeCalendarService implements GoogleCalendarService {
@@ -273,6 +472,17 @@ class _FakeCalendarService implements GoogleCalendarService {
     String calendarId,
     TodoSchedule schedule,
   ) async => schedule;
+}
+
+class _FailingTasksService extends _FakeTasksService {
+  @override
+  Future<List<GoogleTaskListInfo>> listTaskLists() async {
+    throw const GoogleApiException(
+      403,
+      '할 일 목록 조회 실패: Google 권한 승인이 필요합니다.',
+      isScopeInsufficient: true,
+    );
+  }
 }
 
 class _FakeTasksService implements GoogleTasksService {

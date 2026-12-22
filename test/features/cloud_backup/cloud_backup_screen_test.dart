@@ -103,4 +103,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TdayStateView), findsOneWidget);
   });
+
+  testWidgets(
+    'tapping Google Drive card expands 4 Google services underneath and applies multi-selection',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = TdayStore();
+      final secrets = InMemorySecretStore();
+      final google = FakeOAuthSession(provider: OAuthProviderId.google);
+      await google.signIn(scopes: OAuthScopes.googleBase);
+      final ms = FakeOAuthSession(provider: OAuthProviderId.microsoft);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tdayStoreSourceProvider.overrideWithValue(store),
+            secretStoreProvider.overrideWithValue(secrets),
+            googleOAuthSessionProvider.overrideWithValue(google),
+            microsoftOAuthSessionProvider.overrideWithValue(ms),
+          ],
+          child: MaterialApp(
+            theme: TdayTheme.light,
+            home: const CloudBackupScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('연결됨: tester@example.com'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cloud_backup_google_item_calendar')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('cloud_backup_google_expand_trigger')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('cloud_backup_google_item_driveBackup')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('cloud_backup_google_item_calendar')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('cloud_backup_google_item_tasks')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('cloud_backup_google_item_gmailSuggestions')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('전체 선택'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('cloud_backup_google_item_gmailSuggestions')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('cloud_backup_google_apply_button')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('cloud_backup_google_apply_button')),
+      );
+      await tester.pumpAndSettle();
+
+      final acc = await google.currentAccount();
+      expect(
+        OAuthScopes.hasAllScopes(acc!.grantedScopes, OAuthScopes.googleDrive),
+        isTrue,
+      );
+      expect(
+        OAuthScopes.hasAllScopes(
+          acc.grantedScopes,
+          OAuthScopes.googleCalendarEvents,
+        ),
+        isTrue,
+      );
+      expect(
+        OAuthScopes.hasAllScopes(acc.grantedScopes, OAuthScopes.googleTasks),
+        isTrue,
+      );
+      expect(
+        OAuthScopes.hasAllScopes(acc.grantedScopes, OAuthScopes.gmailReadonly),
+        isFalse,
+      );
+    },
+  );
 }

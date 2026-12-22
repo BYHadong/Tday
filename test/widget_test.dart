@@ -36,7 +36,8 @@ void main() {
   testWidgets('TdayApp supports ?state=empty query simulation', (tester) async {
     await tester.pumpWidget(tdayRoutedApp(deepLink: '#/ledger?state=empty'));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.inbox_outlined), findsOneWidget);
+    expect(find.text('✦ 첫 기록 준비 완료'), findsOneWidget);
+    expect(find.byIcon(Icons.auto_awesome), findsWidgets);
   });
 
   testWidgets('TdayApp on #/search at 390x844 has no selected bottom tab', (

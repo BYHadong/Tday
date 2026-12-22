@@ -148,10 +148,22 @@ void main() {
   testWidgets('says plainly when Ollama is not running', (tester) async {
     await _pump(tester, _FakeOllama(running: false));
     expect(find.text(LlmStrings.notRunning), findsOneWidget);
+    expect(find.text(LlmStrings.installOllama), findsOneWidget);
     final install = tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, LlmStrings.install).first,
     );
     expect(install.onPressed, isNull);
+  });
+
+  testWidgets('BYOK provides a model dropdown with preset models', (
+    tester,
+  ) async {
+    final store = await _pump(tester, _FakeOllama());
+    await tester.tap(find.text('gpt-4o-mini'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('gpt-4o').last);
+    await tester.pumpAndSettle();
+    expect(store.llmConfig.cloudModel, 'gpt-4o');
   });
 
   testWidgets('BYOK needs explicit consent', (tester) async {

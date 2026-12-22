@@ -29,6 +29,7 @@ class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
   ];
 
   final _controller = TextEditingController();
+  final List<String> _history = [];
   List<SearchHit> _hits = const [];
   String _answer = '';
   String _lastQuery = '';
@@ -55,6 +56,8 @@ class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
       _hits = hits;
       _answer = res.answer;
       _latencyMs = sw.elapsedMilliseconds == 0 ? 12 : sw.elapsedMilliseconds;
+      _history.remove(trimmed);
+      _history.insert(0, trimmed);
     });
   }
 
@@ -63,8 +66,13 @@ class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
     return Consumer(
       builder: (context, ref, _) {
         ref.watch(tdayStoreProvider);
+        final hideAppBar =
+            TdayDesktopShellScope.isActive(context) &&
+            MediaQuery.sizeOf(context).width >= 1024;
         return Scaffold(
-          appBar: AppBar(title: const Text('로컬 AI 검색 / 회고')),
+          appBar: hideAppBar
+              ? null
+              : AppBar(title: const Text('로컬 AI 검색 / 회고')),
           body: TdayStateView(
             mode: ref.watch(uiStateModeProvider),
             emptyTitle: '검색할 기록이 아직 없습니다',
@@ -72,56 +80,151 @@ class _AiSearchScreenState extends ConsumerState<AiSearchScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 1024;
-                final maxWidth = isWide ? 880.0 : double.infinity;
+                final mainWorkspace = isWide
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _SearchInputBar(
+                            controller: _controller,
+                            onSubmitted: _runSearch,
+                          ),
+                          const SizedBox(height: TdaySpace.s12),
+                          Wrap(
+                            spacing: TdaySpace.s8,
+                            runSpacing: TdaySpace.s8,
+                            children: [
+                              for (final prompt in _suggestedPrompts)
+                                ActionChip(
+                                  label: Text(prompt),
+                                  onPressed: () => _runSearch(prompt),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: TdaySpace.s16),
+                          Expanded(
+                            child: Scrollbar(
+                              child: ListView(
+                                padding: const EdgeInsets.only(
+                                  bottom: TdaySpace.s16,
+                                ),
+                                children: [
+                                  if (_lastQuery.isNotEmpty) ...[
+                                    _QueryGlassBubble(query: _lastQuery),
+                                    const SizedBox(height: TdaySpace.s12),
+                                    _AnswerCard(
+                                      query: _lastQuery,
+                                      answer: _answer,
+                                      hits: _hits,
+                                      latencyMs: _latencyMs,
+                                      onCitationTap: (chunk) => context.push(
+                                        chunk.sourceType == 'payment'
+                                            ? TdayRoute.ledger
+                                            : TdayRoute.timeline,
+                                      ),
+                                      onOpenLedger: () =>
+                                          context.push(TdayRoute.ledger),
+                                    ),
+                                  ] else
+                                    _EmptyPromptGuide(
+                                      chunkCount: _store
+                                          .buildLiveSearchCorpus()
+                                          .length,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(
+                          TdaySpace.s16,
+                          TdaySpace.s16,
+                          TdaySpace.s16,
+                          TdaySpace.listBottom,
+                        ),
+                        children: [
+                          _SearchInputBar(
+                            controller: _controller,
+                            onSubmitted: _runSearch,
+                          ),
+                          const SizedBox(height: TdaySpace.s12),
+                          Wrap(
+                            spacing: TdaySpace.s8,
+                            runSpacing: TdaySpace.s8,
+                            children: [
+                              for (final prompt in _suggestedPrompts)
+                                ActionChip(
+                                  label: Text(prompt),
+                                  onPressed: () => _runSearch(prompt),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: TdaySpace.s24),
+                          if (_lastQuery.isNotEmpty) ...[
+                            _QueryGlassBubble(query: _lastQuery),
+                            const SizedBox(height: TdaySpace.s12),
+                            _AnswerCard(
+                              query: _lastQuery,
+                              answer: _answer,
+                              hits: _hits,
+                              latencyMs: _latencyMs,
+                              onCitationTap: (chunk) => context.push(
+                                chunk.sourceType == 'payment'
+                                    ? TdayRoute.ledger
+                                    : TdayRoute.timeline,
+                              ),
+                              onOpenLedger: () =>
+                                  context.push(TdayRoute.ledger),
+                            ),
+                          ] else
+                            _EmptyPromptGuide(
+                              chunkCount: _store.buildLiveSearchCorpus().length,
+                            ),
+                        ],
+                      );
+
+                if (isWide) {
+                  return Padding(
+                    padding: const EdgeInsets.all(TdaySpace.s24),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 240,
+                          child: _SearchHistorySidebar(
+                            history: _history,
+                            activeQuery: _lastQuery,
+                            onNewQuestion: () => setState(() {
+                              _controller.clear();
+                              _lastQuery = '';
+                              _answer = '';
+                              _hits = const [];
+                            }),
+                            onClearHistory: () => setState(() {
+                              _history.clear();
+                              _controller.clear();
+                              _lastQuery = '';
+                              _answer = '';
+                              _hits = const [];
+                            }),
+                            onSelectQuery: _runSearch,
+                          ),
+                        ),
+                        const SizedBox(width: TdaySpace.s16),
+                        Expanded(child: mainWorkspace),
+                      ],
+                    ),
+                  );
+                }
 
                 return Align(
                   alignment: Alignment.topCenter,
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxWidth),
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(
-                        TdaySpace.s16,
-                        TdaySpace.s16,
-                        TdaySpace.s16,
-                        TdaySpace.listBottom,
-                      ),
-                      children: [
-                        _SearchInputBar(
-                          controller: _controller,
-                          onSubmitted: _runSearch,
-                        ),
-                        const SizedBox(height: TdaySpace.s12),
-                        Wrap(
-                          spacing: TdaySpace.s8,
-                          runSpacing: TdaySpace.s8,
-                          children: [
-                            for (final prompt in _suggestedPrompts)
-                              ActionChip(
-                                label: Text(prompt),
-                                onPressed: () => _runSearch(prompt),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: TdaySpace.s24),
-                        if (_lastQuery.isNotEmpty)
-                          _AnswerCard(
-                            query: _lastQuery,
-                            answer: _answer,
-                            hits: _hits,
-                            latencyMs: _latencyMs,
-                            onCitationTap: (chunk) => context.push(
-                              chunk.sourceType == 'payment'
-                                  ? TdayRoute.ledger
-                                  : TdayRoute.timeline,
-                            ),
-                            onOpenLedger: () => context.push(TdayRoute.ledger),
-                          )
-                        else
-                          _EmptyPromptGuide(
-                            chunkCount: _store.buildLiveSearchCorpus().length,
-                          ),
-                      ],
+                    constraints: const BoxConstraints(
+                      maxWidth: double.infinity,
                     ),
+                    child: mainWorkspace,
                   ),
                 );
               },
@@ -141,6 +244,8 @@ class _SearchInputBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tday = context.tdayColors;
+    final cs = Theme.of(context).colorScheme;
     return Row(
       children: [
         Expanded(
@@ -148,10 +253,18 @@ class _SearchInputBar extends StatelessWidget {
             controller: controller,
             textInputAction: TextInputAction.search,
             onSubmitted: onSubmitted,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: '예: 지난달 성수동 카페에서 쓴 총금액 알려줘',
-              prefixIcon: Icon(Icons.search),
-              border: OutlineInputBorder(),
+              prefixIcon: const Icon(Icons.search),
+              filled: true,
+              fillColor: cs.surfaceContainerLow,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+                borderSide: BorderSide(color: tday.luminousBorder),
+              ),
             ),
           ),
         ),
@@ -162,6 +275,43 @@ class _SearchInputBar extends StatelessWidget {
           label: const Text('검색'),
         ),
       ],
+    );
+  }
+}
+
+class _QueryGlassBubble extends StatelessWidget {
+  const _QueryGlassBubble({required this.query});
+
+  final String query;
+
+  @override
+  Widget build(BuildContext context) {
+    final tday = context.tdayColors;
+    final tt = Theme.of(context).textTheme;
+
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 520),
+        padding: const EdgeInsets.symmetric(
+          horizontal: TdaySpace.s16,
+          vertical: TdaySpace.s12,
+        ),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              tday.sky.withValues(alpha: 0.55),
+              tday.lavender.withValues(alpha: 0.55),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: tday.luminousBorder, width: 1.5),
+        ),
+        child: Text(
+          query,
+          style: tt.bodyLarge?.copyWith(color: tday.authoringCardFg),
+        ),
+      ),
     );
   }
 }
@@ -211,6 +361,10 @@ class _AnswerCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: TdaySpace.s12),
+            if (hits.isNotEmpty) ...[
+              _AnswerKpiStrip(hits: hits),
+              const SizedBox(height: TdaySpace.s12),
+            ],
             if (answer.isNotEmpty) ...[
               Text(answer, style: text.bodyLarge),
               const SizedBox(height: TdaySpace.s12),
@@ -312,6 +466,172 @@ class _EmptyPromptGuide extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SearchHistorySidebar extends StatelessWidget {
+  const _SearchHistorySidebar({
+    required this.history,
+    this.activeQuery = '',
+    required this.onNewQuestion,
+    this.onClearHistory,
+    required this.onSelectQuery,
+  });
+
+  final List<String> history;
+  final String activeQuery;
+  final VoidCallback onNewQuestion;
+  final VoidCallback? onClearHistory;
+  final ValueChanged<String> onSelectQuery;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(TdaySpace.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '대화 기록',
+              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: TdaySpace.s12),
+            FilledButton.tonalIcon(
+              onPressed: onNewQuestion,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('새 질문'),
+            ),
+            const SizedBox(height: TdaySpace.s12),
+            if (history.isEmpty)
+              Text(
+                '질문을 입력하면 대화 기록이 여기에 표시됩니다.',
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              )
+            else ...[
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: Scrollbar(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        for (final q in history.take(12))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Material(
+                              color: q == activeQuery
+                                  ? cs.primaryContainer
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(
+                                TdayRadius.lg,
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: TdaySpace.s8,
+                                ),
+                                leading: Icon(
+                                  Icons.chat_bubble_outline,
+                                  size: 16,
+                                  color: q == activeQuery
+                                      ? cs.onPrimaryContainer
+                                      : null,
+                                ),
+                                title: Text(
+                                  q,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tt.bodySmall?.copyWith(
+                                    color: q == activeQuery
+                                        ? cs.onPrimaryContainer
+                                        : null,
+                                    fontWeight: q == activeQuery
+                                        ? FontWeight.w700
+                                        : null,
+                                  ),
+                                ),
+                                onTap: () => onSelectQuery(q),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (onClearHistory != null) ...[
+                const SizedBox(height: TdaySpace.s8),
+                TdayAuthoringDestructiveButton(
+                  label: '전체 기록 삭제',
+                  tooltip: '전체 기록 삭제',
+                  onPressed: onClearHistory,
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AnswerKpiStrip extends StatelessWidget {
+  const _AnswerKpiStrip({required this.hits});
+
+  final List<SearchHit> hits;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final paymentCount = hits
+        .where((h) => h.chunk.sourceType == 'payment')
+        .length;
+    final activityCount = hits
+        .where((h) => h.chunk.sourceType == 'activity')
+        .length;
+    final kpis = [
+      (label: '매칭 근거', value: '${hits.length}건'),
+      (label: '관련 지출', value: '$paymentCount건'),
+      (label: '연관 일과', value: '$activityCount건'),
+      (label: '검색 모드', value: '로컬 RAG'),
+    ];
+    return Row(
+      children: [
+        for (var i = 0; i < kpis.length; i++) ...[
+          if (i > 0) const SizedBox(width: TdaySpace.s8),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(TdaySpace.s8),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(TdayRadius.md),
+                border: Border.all(color: cs.outlineVariant),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    kpis[i].label,
+                    style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    kpis[i].value,
+                    style: tt.labelLarge?.tabular.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

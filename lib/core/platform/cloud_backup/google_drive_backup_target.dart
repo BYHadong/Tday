@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../cloud_endpoints.dart';
+import '../google/google_calendar_service.dart';
 import '../oauth/oauth_session.dart';
 import 'cloud_backup_target.dart';
 
@@ -286,6 +287,21 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
   void _throwIfError(http.Response res, String fallbackMessage) {
     if (res.statusCode >= 200 && res.statusCode < 300) return;
     if (res.statusCode == 401 || res.statusCode == 403) {
+      final parsed = GoogleApiException.fromResponse(res, 'Google Drive 백업 실패');
+      if (parsed.isApiDisabled) {
+        throw CloudBackupException(
+          parsed.message,
+          statusCode: res.statusCode,
+          needsReauth: false,
+        );
+      }
+      if (parsed.isScopeInsufficient) {
+        throw CloudBackupException(
+          parsed.message,
+          statusCode: res.statusCode,
+          needsReauth: true,
+        );
+      }
       throw CloudBackupException(
         'Google Drive 인증이 만료되었습니다. 다시 연결해 주세요.',
         statusCode: res.statusCode,

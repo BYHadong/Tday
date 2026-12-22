@@ -89,8 +89,10 @@ class NotConfiguredOAuthSession implements OAuthSession {
 final googleOAuthSessionProvider = Provider<OAuthSession>((ref) {
   final endpoints = ref.watch(cloudEndpointsProvider);
   final secretStore = ref.watch(secretStoreProvider);
-  Future<OAuthClientConfig> loadConfig() {
-    final settings = ref.read(integrationSettingsProvider);
+  Future<OAuthClientConfig> loadConfig() async {
+    final settings = await ref
+        .read(integrationSettingsProvider.notifier)
+        .ensureLoaded();
     return OAuthClientConfig.resolve(
       secretStore: secretStore,
       googleDesktopClientIdOverride: settings.googleDesktopClientIdOverride,
@@ -116,8 +118,10 @@ final googleOAuthSessionProvider = Provider<OAuthSession>((ref) {
 final microsoftOAuthSessionProvider = Provider<OAuthSession>((ref) {
   final endpoints = ref.watch(cloudEndpointsProvider);
   final secretStore = ref.watch(secretStoreProvider);
-  Future<OAuthClientConfig> loadConfig() {
-    final settings = ref.read(integrationSettingsProvider);
+  Future<OAuthClientConfig> loadConfig() async {
+    final settings = await ref
+        .read(integrationSettingsProvider.notifier)
+        .ensureLoaded();
     return OAuthClientConfig.resolve(
       secretStore: secretStore,
       googleDesktopClientIdOverride: settings.googleDesktopClientIdOverride,

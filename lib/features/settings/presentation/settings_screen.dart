@@ -177,9 +177,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 1024;
+    final hideAppBar = TdayDesktopShellScope.isActive(context) && isWide;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('설정 & 데이터 주권')),
+      appBar: hideAppBar ? null : AppBar(title: const Text('설정')),
       body: TdayStateView(
         mode: ref.watch(uiStateModeProvider),
         child: Consumer(
@@ -219,8 +220,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onOpenPairing: () => context.push(TdayRoute.pairing),
                       onOpenIntegrations: () =>
                           context.push(TdayRoute.integrations),
-                      onOpenCloudBackup: () =>
-                          context.push(TdayRoute.cloudBackup),
                       onOpenLlmSettings: () => context.push(TdayRoute.llm),
                       onOpenExportImport: () =>
                           context.push(TdayRoute.exportImport),
@@ -278,37 +277,15 @@ class _GeneralSection extends StatelessWidget {
             const SizedBox(height: TdaySpace.s12),
             SizedBox(
               width: double.infinity,
-              child: SegmentedButton<ThemeMode>(
-                showSelectedIcon: false,
-                style: SegmentedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s8),
-                ),
-                segments: const [
-                  ButtonSegment(
-                    value: ThemeMode.light,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Light', maxLines: 1, softWrap: false),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: ThemeMode.dark,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Dark', maxLines: 1, softWrap: false),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: ThemeMode.system,
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('시스템', maxLines: 1, softWrap: false),
-                    ),
-                  ),
+              child: TdayPillTabBar<ThemeMode>(
+                compact: true,
+                items: const [
+                  TdayPillTabItem(value: ThemeMode.light, label: 'Light'),
+                  TdayPillTabItem(value: ThemeMode.dark, label: 'Dark'),
+                  TdayPillTabItem(value: ThemeMode.system, label: '시스템'),
                 ],
-                selected: {themeMode},
-                onSelectionChanged: (s) => onThemeChanged(s.first),
+                selected: themeMode,
+                onChanged: onThemeChanged,
               ),
             ),
             const SizedBox(height: TdaySpace.s12),
@@ -347,7 +324,6 @@ class _NavigationSection extends StatelessWidget {
     required this.onOpenCategories,
     required this.onOpenPairing,
     required this.onOpenIntegrations,
-    required this.onOpenCloudBackup,
     required this.onOpenLlmSettings,
     required this.onOpenExportImport,
     required this.onOpenOnboarding,
@@ -356,7 +332,6 @@ class _NavigationSection extends StatelessWidget {
   final VoidCallback onOpenCategories;
   final VoidCallback onOpenPairing;
   final VoidCallback onOpenIntegrations;
-  final VoidCallback onOpenCloudBackup;
   final VoidCallback onOpenLlmSettings;
   final VoidCallback onOpenExportImport;
   final VoidCallback onOpenOnboarding;
@@ -383,12 +358,6 @@ class _NavigationSection extends StatelessWidget {
             title: const Text('계정 연동'),
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenIntegrations,
-          ),
-          ListTile(
-            leading: const Icon(Icons.cloud_upload_outlined),
-            title: const Text('클라우드 백업'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onOpenCloudBackup,
           ),
           ListTile(
             leading: const Icon(Icons.memory),

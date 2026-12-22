@@ -5,25 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../domain/domain.dart';
 import '../cloud_endpoints.dart';
 
-class GoogleCalendarInfo {
-  const GoogleCalendarInfo({
-    required this.id,
-    required this.summary,
-    this.primary = false,
-  });
-
-  final String id;
-  final String summary;
-  final bool primary;
-
-  factory GoogleCalendarInfo.fromJson(Map<String, dynamic> json) {
-    return GoogleCalendarInfo(
-      id: json['id'] as String,
-      summary: json['summary'] as String? ?? json['id'] as String,
-      primary: json['primary'] as bool? ?? false,
-    );
-  }
-}
+export '../../domain/planning_models.dart' show GoogleCalendarInfo;
 
 class GoogleEventsPage {
   const GoogleEventsPage({required this.events, this.nextSyncToken});
@@ -183,6 +165,7 @@ class HttpGoogleCalendarService implements GoogleCalendarService {
       endAtUtc: parseTime(end),
       notes: json['description'] as String?,
       location: json['location'] as String?,
+      externalRecurringId: json['recurringEventId'] as String?,
       isAllDay: isAllDay,
       isDeleted: json['status'] == 'cancelled',
       externalSource: 'googleCalendar',
@@ -224,19 +207,106 @@ class HttpGoogleCalendarService implements GoogleCalendarService {
 
   void _throwIfError(http.Response resp, String message) {
     if (resp.statusCode >= 200 && resp.statusCode < 300) return;
-    throw GoogleApiException(
-      resp.statusCode,
-      '$message (HTTP ${resp.statusCode})',
-    );
+    throw GoogleApiException.fromResponse(resp, message);
   }
 }
 
 class GoogleApiException implements Exception {
-  const GoogleApiException(this.statusCode, this.message);
+  const GoogleApiException(
+    this.statusCode,
+    this.message, {
+    this.reason,
+    this.isScopeInsufficient = false,
+    this.isApiDisabled = false,
+  });
+
   final int statusCode;
   final String message;
+  final String? reason;
+  final bool isScopeInsufficient;
+  final bool isApiDisabled;
 
-  bool get isAuthError => statusCode == 401 || statusCode == 403;
+  bool get isAuthError =>
+      statusCode == 401 ||
+      isScopeInsufficient ||
+      (statusCode == 403 && !isApiDisabled);
+
+  factory GoogleApiException.fromResponse(
+    http.Response resp,
+    String contextMessage,
+  ) {
+    String? apiMessage;
+    String? primaryReason;
+    final reasons = <String>[];
+
+    try {
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, Object?>) {
+        final error = decoded['error'];
+        if (error is Map<String, Object?>) {
+          final msg = error['message'];
+          if (msg is String && msg.trim().isNotEmpty) {
+            apiMessage = msg.trim();
+          }
+          final errors = error['errors'];
+          if (errors is List) {
+            for (final item in errors) {
+              if (item is Map<String, Object?> && item['reason'] is String) {
+                reasons.add(item['reason']! as String);
+              }
+            }
+          }
+          final details = error['details'];
+          if (details is List) {
+            for (final item in details) {
+              if (item is Map<String, Object?> && item['reason'] is String) {
+                reasons.add(item['reason']! as String);
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Non-JSON error body; fall back to status code.
+    }
+
+    if (reasons.isNotEmpty) {
+      primaryReason = reasons.first;
+    }
+
+    final lowerMsg = (apiMessage ?? '').toLowerCase();
+    final isScopeInsufficient =
+        reasons.contains('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+        reasons.contains('insufficientPermissions') ||
+        lowerMsg.contains('insufficient authentication scopes');
+    final isApiDisabled =
+        reasons.contains('SERVICE_DISABLED') ||
+        reasons.contains('accessNotConfigured') ||
+        lowerMsg.contains('has not been used in project') ||
+        lowerMsg.contains('it is disabled');
+
+    final String message;
+    if (isScopeInsufficient) {
+      message = '$contextMessage: Google 권한 승인이 필요합니다. "권한 허용"을 눌러 승인해 주세요.';
+    } else if (isApiDisabled) {
+      message =
+          '$contextMessage: Google Cloud Console에서 해당 API가 비활성화되어 있습니다. API 라이브러리에서 사용 설정해 주세요.';
+    } else if (resp.statusCode == 401) {
+      message = '$contextMessage: Google 인증이 만료되었습니다. 다시 연결해 주세요.';
+    } else if (apiMessage != null && apiMessage.isNotEmpty) {
+      message = '$contextMessage (HTTP ${resp.statusCode}: $apiMessage)';
+    } else {
+      message = '$contextMessage (HTTP ${resp.statusCode})';
+    }
+
+    return GoogleApiException(
+      resp.statusCode,
+      message,
+      reason: primaryReason,
+      isScopeInsufficient: isScopeInsufficient,
+      isApiDisabled: isApiDisabled,
+    );
+  }
 
   @override
   String toString() => message;

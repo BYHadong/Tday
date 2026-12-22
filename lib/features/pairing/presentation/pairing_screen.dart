@@ -26,10 +26,13 @@ class PairingScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isWide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
+    final hideAppBar = TdayDesktopShellScope.isActive(context) && isWide;
     final role =
         ref.watch(lanRoleProvider) ?? (isWide ? LanRole.hub : LanRole.client);
     return Scaffold(
-      appBar: AppBar(title: const Text(PairingStrings.title)),
+      appBar: hideAppBar
+          ? null
+          : AppBar(title: const Text(PairingStrings.title)),
       body: TdayStateView(
         mode: ref.watch(uiStateModeProvider),
         emptyTitle: PairingStrings.notPaired,

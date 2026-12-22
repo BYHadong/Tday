@@ -12,6 +12,7 @@ import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart' hide TdayTone;
 import '../domain/import_mapper.dart';
+import 'export_preview_viewer.dart';
 
 enum ExportPeriod {
   weekly('이번 주'),
@@ -52,6 +53,7 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
 
   ExportPeriod _period = ExportPeriod.weekly;
   ExportFormat _format = ExportFormat.pdf;
+  int _activeTabIndex = 0;
   bool _includeActivities = true;
   bool _includePayments = true;
   bool _includeSubscriptions = false;
@@ -317,14 +319,15 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
         final toImport = _skipDuplicates
             ? _previewSubscriptions.where((r) => !r.isDuplicate).toList()
             : _previewSubscriptions;
-        final nowLocal = widget.clock().toLocal();
+        final nowUtc = widget.clock().toUtc();
         for (var i = 0; i < toImport.length; i++) {
           final row = toImport[i];
-          final nextDate = DateTime(
-            nowLocal.year,
-            nowLocal.month,
-            row.billingDay,
-          ).toUtc();
+          final nextDate = Subscription.computeNextBillingDateUtc(
+            nowUtc: nowUtc,
+            billingCycle: row.billingCycle,
+            billingDay: row.billingDay,
+            billingMonth: row.billingMonth,
+          );
           _store.upsertSubscription(
             Subscription(
               id: 'imp_sub_${stamp}_$i',
@@ -336,6 +339,8 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
                 CategoryType.expense,
               ),
               nextBillingDateUtc: nextDate,
+              billingCycle: row.billingCycle,
+              billingMonth: row.billingMonth,
             ),
           );
         }
@@ -387,84 +392,132 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
     return Consumer(
       builder: (context, ref, _) {
         ref.watch(tdayStoreProvider);
-        return DefaultTabController(
-          length: 2,
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('리포트 내보내기 & 데이터 가져오기'),
-              bottom: const TabBar(
-                tabs: [
-                  Tab(text: '내보내기 (Export)'),
-                  Tab(text: '가져오기 (Import)'),
-                ],
-              ),
-            ),
-            body: TdayStateView(
-              mode: ref.watch(uiStateModeProvider),
-              child: TabBarView(
-                children: [
-                  _ExportTab(
-                    period: _period,
-                    format: _format,
-                    includeActivities: _includeActivities,
-                    includePayments: _includePayments,
-                    includeSubscriptions: _includeSubscriptions,
-                    includeStats: _includeStats,
-                    previewText: _buildPreview(),
-                    onPeriodChanged: (p) => setState(() => _period = p),
-                    onFormatChanged: (f) => setState(() => _format = f),
-                    onToggleActivities: (v) =>
-                        setState(() => _includeActivities = v),
-                    onTogglePayments: (v) =>
-                        setState(() => _includePayments = v),
-                    onToggleSubscriptions: (v) =>
-                        setState(() => _includeSubscriptions = v),
-                    onToggleStats: (v) => setState(() => _includeStats = v),
-                    onExport: _exportReport,
+        return Scaffold(
+          appBar: AppBar(title: const Text('리포트 내보내기 & 데이터 가져오기')),
+          body: TdayStateView(
+            mode: ref.watch(uiStateModeProvider),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    TdaySpace.s16,
+                    TdaySpace.s12,
+                    TdaySpace.s16,
+                    TdaySpace.s4,
                   ),
-                  _ImportTab(
-                    datasetKind: _datasetKind,
-                    rows: _previewRows,
-                    activities: _previewActivities,
-                    dailyPlans: _previewDailyPlans,
-                    subscriptions: _previewSubscriptions,
-                    headers: _importTable.headers,
-                    skipDuplicates: _skipDuplicates,
-                    dateCol: _dateCol,
-                    titleCol: _titleCol,
-                    amountCol: _amountCol,
-                    categoryCol: _categoryCol,
-                    pasteController: _pasteController,
-                    onDatasetKindChanged: (kind) => setState(() {
-                      _datasetKind = kind;
-                      _recomputePreview();
-                    }),
-                    onToggleSkipDuplicates: (v) =>
-                        setState(() => _skipDuplicates = v),
-                    onDateColChanged: (v) => setState(() {
-                      _dateCol = v;
-                      _recomputePreview();
-                    }),
-                    onTitleColChanged: (v) => setState(() {
-                      _titleCol = v;
-                      _recomputePreview();
-                    }),
-                    onAmountColChanged: (v) => setState(() {
-                      _amountCol = v;
-                      _recomputePreview();
-                    }),
-                    onCategoryColChanged: (v) => setState(() {
-                      _categoryCol = v;
-                      _recomputePreview();
-                    }),
-                    onParsePasted: () =>
-                        _loadFromCsvText(_pasteController.text),
-                    onLoadSample: _loadSampleCsv,
-                    onPickFile: _pickFile,
-                    onCommit: _commitImport,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      child: TdayPillTabBar<int>(
+                        items: const [
+                          TdayPillTabItem(value: 0, label: '내보내기 (Export)'),
+                          TdayPillTabItem(value: 1, label: '가져오기 (Import)'),
+                        ],
+                        selected: _activeTabIndex,
+                        onChanged: (idx) =>
+                            setState(() => _activeTabIndex = idx),
+                      ),
+                    ),
                   ),
-                ],
-              ),
+                ),
+                Expanded(
+                  child: _activeTabIndex == 0
+                      ? Builder(
+                          builder: (context) {
+                            final dateKey = formatDateKey(
+                              widget.clock().toLocal(),
+                            );
+                            final activities = _includeActivities
+                                ? _store.activities
+                                      .where((a) => _inPeriod(a.startUtc))
+                                      .toList()
+                                : const <ActivityBlock>[];
+                            final payments = _includePayments
+                                ? _store.payments
+                                      .where((p) => _inPeriod(p.timestampUtc))
+                                      .toList()
+                                : const <PaymentLog>[];
+                            final subscriptions = _includeSubscriptions
+                                ? _store.subscriptions
+                                : const <Subscription>[];
+                            final statsSummary = _includeStats
+                                ? '활동 ${activities.length}건 · 지출 ${payments.length}건'
+                                : null;
+                            return _ExportTab(
+                              period: _period,
+                              format: _format,
+                              includeActivities: _includeActivities,
+                              includePayments: _includePayments,
+                              includeSubscriptions: _includeSubscriptions,
+                              includeStats: _includeStats,
+                              dateKey: dateKey,
+                              activities: activities,
+                              payments: payments,
+                              subscriptions: subscriptions,
+                              categoriesById: _store.categoriesById,
+                              statsSummary: statsSummary,
+                              previewText: _buildPreview(),
+                              onPeriodChanged: (p) =>
+                                  setState(() => _period = p),
+                              onFormatChanged: (f) =>
+                                  setState(() => _format = f),
+                              onToggleActivities: (v) =>
+                                  setState(() => _includeActivities = v),
+                              onTogglePayments: (v) =>
+                                  setState(() => _includePayments = v),
+                              onToggleSubscriptions: (v) =>
+                                  setState(() => _includeSubscriptions = v),
+                              onToggleStats: (v) =>
+                                  setState(() => _includeStats = v),
+                              onExport: _exportReport,
+                            );
+                          },
+                        )
+                      : _ImportTab(
+                          datasetKind: _datasetKind,
+                          rows: _previewRows,
+                          activities: _previewActivities,
+                          dailyPlans: _previewDailyPlans,
+                          subscriptions: _previewSubscriptions,
+                          headers: _importTable.headers,
+                          skipDuplicates: _skipDuplicates,
+                          dateCol: _dateCol,
+                          titleCol: _titleCol,
+                          amountCol: _amountCol,
+                          categoryCol: _categoryCol,
+                          pasteController: _pasteController,
+                          onDatasetKindChanged: (kind) => setState(() {
+                            _datasetKind = kind;
+                            _recomputePreview();
+                          }),
+                          onToggleSkipDuplicates: (v) =>
+                              setState(() => _skipDuplicates = v),
+                          onDateColChanged: (v) => setState(() {
+                            _dateCol = v;
+                            _recomputePreview();
+                          }),
+                          onTitleColChanged: (v) => setState(() {
+                            _titleCol = v;
+                            _recomputePreview();
+                          }),
+                          onAmountColChanged: (v) => setState(() {
+                            _amountCol = v;
+                            _recomputePreview();
+                          }),
+                          onCategoryColChanged: (v) => setState(() {
+                            _categoryCol = v;
+                            _recomputePreview();
+                          }),
+                          onParsePasted: () =>
+                              _loadFromCsvText(_pasteController.text),
+                          onLoadSample: _loadSampleCsv,
+                          onPickFile: _pickFile,
+                          onCommit: _commitImport,
+                        ),
+                ),
+              ],
             ),
           ),
         );
@@ -481,6 +534,12 @@ class _ExportTab extends StatelessWidget {
     required this.includePayments,
     required this.includeSubscriptions,
     required this.includeStats,
+    required this.dateKey,
+    required this.activities,
+    required this.payments,
+    required this.subscriptions,
+    required this.categoriesById,
+    required this.statsSummary,
     required this.previewText,
     required this.onPeriodChanged,
     required this.onFormatChanged,
@@ -497,6 +556,12 @@ class _ExportTab extends StatelessWidget {
   final bool includePayments;
   final bool includeSubscriptions;
   final bool includeStats;
+  final String dateKey;
+  final List<ActivityBlock> activities;
+  final List<PaymentLog> payments;
+  final List<Subscription> subscriptions;
+  final Map<String, Category> categoriesById;
+  final String? statsSummary;
   final String previewText;
   final ValueChanged<ExportPeriod> onPeriodChanged;
   final ValueChanged<ExportFormat> onFormatChanged;
@@ -516,22 +581,26 @@ class _ExportTab extends StatelessWidget {
           children: [
             Text('기간 선택', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: TdaySpace.s8),
-            SegmentedButton<ExportPeriod>(
-              segments: ExportPeriod.values
-                  .map((p) => ButtonSegment(value: p, label: Text(p.label)))
-                  .toList(),
-              selected: {period},
-              onSelectionChanged: (s) => onPeriodChanged(s.first),
+            TdayPillTabBar<ExportPeriod>(
+              compact: true,
+              items: [
+                for (final p in ExportPeriod.values)
+                  TdayPillTabItem(value: p, label: p.label),
+              ],
+              selected: period,
+              onChanged: onPeriodChanged,
             ),
             const SizedBox(height: TdaySpace.s16),
             Text('포맷 선택', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: TdaySpace.s8),
-            SegmentedButton<ExportFormat>(
-              segments: ExportFormat.values
-                  .map((f) => ButtonSegment(value: f, label: Text(f.label)))
-                  .toList(),
-              selected: {format},
-              onSelectionChanged: (s) => onFormatChanged(s.first),
+            TdayPillTabBar<ExportFormat>(
+              compact: true,
+              items: [
+                for (final f in ExportFormat.values)
+                  TdayPillTabItem(value: f, label: f.label),
+              ],
+              selected: format,
+              onChanged: onFormatChanged,
             ),
             const SizedBox(height: TdaySpace.s16),
             Text('포함 항목', style: Theme.of(context).textTheme.titleSmall),
@@ -574,53 +643,32 @@ class _ExportTab extends StatelessWidget {
       ),
     );
 
-    final preview = Card(
-      child: Padding(
-        padding: const EdgeInsets.all(TdaySpace.s16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'A4 리포트 실시간 미리보기',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: TdaySpace.s12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(TdaySpace.s16),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerLowest,
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-                borderRadius: BorderRadius.circular(TdayRadius.md),
-              ),
-              child: SelectableText(
-                previewText,
-                style: Theme.of(context).textTheme.bodySmall?.tabular,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth >= 1024) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              TdaySpace.s16,
-              TdaySpace.s16,
-              TdaySpace.s16,
-              TdaySpace.listBottom,
-            ),
+        final isWide = constraints.maxWidth >= 1024;
+        final canFillHeight =
+            constraints.maxHeight.isFinite && constraints.maxHeight >= 500;
+        final viewer = ExportPreviewViewer(
+          format: format,
+          dateKey: dateKey,
+          periodLabel: period.label,
+          activities: activities,
+          payments: payments,
+          subscriptions: subscriptions,
+          categoriesById: categoriesById,
+          statsSummary: statsSummary,
+          rawText: previewText,
+          expandHeight: isWide && canFillHeight,
+        );
+        if (isWide && canFillHeight) {
+          return Padding(
+            padding: const EdgeInsets.all(TdaySpace.s16),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(flex: 2, child: options),
+                Expanded(flex: 2, child: SingleChildScrollView(child: options)),
                 const SizedBox(width: TdaySpace.s16),
-                Expanded(flex: 3, child: preview),
+                Expanded(flex: 3, child: viewer),
               ],
             ),
           );
@@ -635,7 +683,7 @@ class _ExportTab extends StatelessWidget {
           children: [
             options,
             const SizedBox(height: TdaySpace.s16),
-            preview,
+            viewer,
           ],
         );
       },
@@ -745,17 +793,14 @@ class _ImportTab extends StatelessWidget {
                   style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: TdaySpace.s12),
-                SegmentedButton<ImportDatasetKind>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  segments: [
+                TdayPillTabBar<ImportDatasetKind>(
+                  compact: true,
+                  items: [
                     for (final kind in ImportDatasetKind.values)
-                      ButtonSegment(value: kind, label: Text(kind.label)),
+                      TdayPillTabItem(value: kind, label: kind.label),
                   ],
-                  selected: {datasetKind},
-                  onSelectionChanged: (s) => onDatasetKindChanged(s.first),
+                  selected: datasetKind,
+                  onChanged: onDatasetKindChanged,
                 ),
                 const SizedBox(height: TdaySpace.s12),
                 Wrap(

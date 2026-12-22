@@ -102,6 +102,8 @@ class ImportedSubscriptionRow {
     required this.categoryName,
     required this.billingDay,
     required this.isDuplicate,
+    this.billingCycle = SubscriptionBillingCycle.monthly,
+    this.billingMonth,
   });
 
   final String name;
@@ -109,6 +111,8 @@ class ImportedSubscriptionRow {
   final String categoryName;
   final int billingDay;
   final bool isDuplicate;
+  final SubscriptionBillingCycle billingCycle;
+  final int? billingMonth;
 }
 
 /// Pure-Dart mapper for `.csv` and `.xlsx` rows into [ImportedRow] previews.
@@ -446,6 +450,7 @@ abstract final class ImportMapper {
       '청구일',
       'day',
     ], 3);
+    final cycleCol = _findHeaderIndex(table.headers, ['주기', '구분', 'cycle'], -1);
 
     final existingKeys = existingSubscriptions
         .map((s) => '${s.name}|${s.amount}|${s.billingDay}')
@@ -475,6 +480,14 @@ abstract final class ImportMapper {
       final categoryName = _cell(row, categoryCol).isNotEmpty
           ? _cell(row, categoryCol)
           : '구독';
+      final cycleText = cycleCol >= 0 ? _cell(row, cycleCol).toLowerCase() : '';
+      final billingCycle =
+          (cycleText.contains('연간') ||
+              cycleText.contains('년') ||
+              cycleText.contains('yearly') ||
+              cycleText.contains('annual'))
+          ? SubscriptionBillingCycle.yearly
+          : SubscriptionBillingCycle.monthly;
       final key = '$name|$amount|$billingDay';
       result.add(
         ImportedSubscriptionRow(
@@ -483,6 +496,7 @@ abstract final class ImportMapper {
           categoryName: categoryName,
           billingDay: billingDay.clamp(1, 31),
           isDuplicate: existingKeys.contains(key),
+          billingCycle: billingCycle,
         ),
       );
     }

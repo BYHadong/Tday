@@ -173,7 +173,9 @@ Future<void> _mountApp(
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Round 5 Desktop & Tablet Exhaustive QA (v0.2.2)', (tester) async {
+  testWidgets('Round 5 Desktop & Tablet Exhaustive QA (v0.2.2)', (
+    tester,
+  ) async {
     final recordedErrors = <String>[];
     final originalOnError = FlutterError.onError;
     FlutterError.onError = (details) {
@@ -361,7 +363,11 @@ void main() {
       if (routineTab.evaluate().isNotEmpty) {
         await tester.tap(routineTab.first);
         await _pumpFrames(tester, 6);
-        await _capture(tester, boundaryKey, '23_desktop_light_calendar_routine.png');
+        await _capture(
+          tester,
+          boundaryKey,
+          '23_desktop_light_calendar_routine.png',
+        );
       }
 
       // 4c. QuickCaptureSheet (Home + button) in Desktop Light & Dark
@@ -381,7 +387,11 @@ void main() {
       if (addIcon.evaluate().isNotEmpty) {
         await tester.tap(addIcon.first);
         await _pumpFrames(tester, 6);
-        await _capture(tester, boundaryKey, '24_desktop_light_quick_capture.png');
+        await _capture(
+          tester,
+          boundaryKey,
+          '24_desktop_light_quick_capture.png',
+        );
       }
 
       // 5. Cold-restart persistence check

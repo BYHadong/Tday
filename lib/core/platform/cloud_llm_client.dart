@@ -18,6 +18,29 @@ enum CloudLlmProvider {
   final String displayName;
   final String defaultModel;
 
+  List<String> get presetModels => switch (this) {
+    CloudLlmProvider.openai => const [
+      'gpt-4o-mini',
+      'gpt-4o',
+      'gpt-4.1',
+      'gpt-4.1-mini',
+      'gpt-4.1-nano',
+      'o4-mini',
+    ],
+    CloudLlmProvider.gemini => const [
+      'gemini-2.5-flash',
+      'gemini-2.5-pro',
+      'gemini-2.0-flash',
+      'gemini-2.0-flash-lite',
+    ],
+    CloudLlmProvider.anthropic => const [
+      'claude-sonnet-4-20250514',
+      'claude-3-7-sonnet-latest',
+      'claude-3-5-sonnet-latest',
+      'claude-3-5-haiku-latest',
+    ],
+  };
+
   static CloudLlmProvider? fromId(String? id) {
     if (id == null || id.isEmpty) return null;
     for (final p in values) {

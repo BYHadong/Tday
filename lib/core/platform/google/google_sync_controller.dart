@@ -49,12 +49,19 @@ class GoogleSyncState {
 
 class GoogleSyncController extends Notifier<GoogleSyncState> {
   @override
-  GoogleSyncState build() => const GoogleSyncState();
+  GoogleSyncState build() {
+    final known = ref.read(tdayStoreProvider).knownGoogleCalendars;
+    return GoogleSyncState(calendars: known);
+  }
 
   TdayStore get _store => ref.read(tdayStoreProvider);
   GoogleCalendarService get _calendar =>
       ref.read(googleCalendarServiceProvider);
   GoogleTasksService get _tasks => ref.read(googleTasksServiceProvider);
+
+  void clearError() {
+    state = state.copyWith(clearError: true, needsReauth: false);
+  }
 
   Future<void> syncAll({bool? calendarEnabled, bool? tasksEnabled}) async {
     if (state.isSyncing) return;
@@ -64,39 +71,84 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
       needsReauth: false,
     );
 
-    try {
-      final settings = (calendarEnabled == null || tasksEnabled == null)
-          ? await ref.read(integrationSettingsProvider.notifier).ensureLoaded()
-          : null;
-      final calOn = calendarEnabled ?? settings!.googleCalendarEnabled;
-      final tasksOn = tasksEnabled ?? settings!.googleTasksEnabled;
+    final settings = (calendarEnabled == null || tasksEnabled == null)
+        ? await ref.read(integrationSettingsProvider.notifier).ensureLoaded()
+        : null;
+    final calOn = calendarEnabled ?? settings!.googleCalendarEnabled;
+    final tasksOn = tasksEnabled ?? settings!.googleTasksEnabled;
 
-      await _flushPendingOps(calendarEnabled: calOn, tasksEnabled: tasksOn);
+    if (!calOn && !tasksOn) {
+      state = state.copyWith(isSyncing: false);
+      return;
+    }
 
-      List<GoogleCalendarInfo> calendars = state.calendars;
-      List<GoogleTaskListInfo> taskLists = state.taskLists;
+    await _flushPendingOps(calendarEnabled: calOn, tasksEnabled: tasksOn);
 
-      if (calOn) {
+    var calendars = state.calendars;
+    var taskLists = state.taskLists;
+    final errors = <String>[];
+    var needsReauth = false;
+    var anySuccess = false;
+
+    if (calOn) {
+      try {
         try {
           calendars = await _calendar.listCalendars();
         } on GoogleApiException catch (e) {
-          if (e.statusCode != 403) rethrow;
+          if (e.statusCode != 403 || e.isApiDisabled) rethrow;
           calendars = const [
             GoogleCalendarInfo(id: 'primary', summary: '기본 캘린더', primary: true),
           ];
         }
-        final now = DateTime.now().toUtc();
-        final page = await _listEventsWithSyncTokenRetry(now);
-        for (final remote in page.events) {
-          _applyRemoteSchedule(remote);
-        }
-        _store.setGoogleSyncState(
-          syncToken: page.nextSyncToken,
-          lastSyncAtUtc: now,
+        final availableIds = calendars.map((c) => c.id).toSet();
+        _store.setKnownGoogleCalendars(calendars);
+        final primaryCal = calendars.cast<GoogleCalendarInfo?>().firstWhere(
+          (c) => c?.primary == true,
+          orElse: () => null,
         );
-      }
+        _store.reconcileGoogleCalendars(
+          availableIds: availableIds,
+          primaryCalendarId: primaryCal?.id,
+        );
+        final targetCalIds = _store.selectedGoogleCalendarIds
+            .where((id) => availableIds.contains(id) || id == 'primary')
+            .toList();
+        if (targetCalIds.isEmpty &&
+            !_store.hasExplicitGoogleCalendarSelection) {
+          targetCalIds.add(primaryCal?.id ?? 'primary');
+        }
 
-      if (tasksOn) {
+        final now = DateTime.now().toUtc();
+        for (final calId in targetCalIds) {
+          try {
+            final page = await _listEventsForCalendarWithRetry(calId, now);
+            for (final remote in page.events) {
+              _applyRemoteSchedule(remote);
+            }
+            _store.setGoogleCalendarSyncTokenFor(calId, page.nextSyncToken);
+            anySuccess = true;
+          } on GoogleApiException catch (e) {
+            if (e.isAuthError || e.isApiDisabled) rethrow;
+            errors.add('${_calendarTitle(calendars, calId)}: ${e.message}');
+          }
+        }
+        if (targetCalIds.isEmpty) {
+          anySuccess = true;
+        }
+        _store.setGoogleSyncState(lastSyncAtUtc: now);
+      } on OAuthException catch (e) {
+        errors.add(e.message);
+        needsReauth = needsReauth || e.needsReauth;
+      } on GoogleApiException catch (e) {
+        errors.add(e.message);
+        needsReauth = needsReauth || e.isAuthError;
+      } catch (e) {
+        errors.add('Google 캘린더 동기화 실패: $e');
+      }
+    }
+
+    if (tasksOn) {
+      try {
         taskLists = await _tasks.listTaskLists();
         final tasks = await _tasks.listTasks(
           taskListId: _store.selectedGoogleTaskListId,
@@ -106,29 +158,29 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
           _applyRemoteSchedule(remote);
         }
         _store.setGoogleSyncState(lastSyncAtUtc: DateTime.now().toUtc());
+        anySuccess = true;
+      } on OAuthException catch (e) {
+        errors.add(e.message);
+        needsReauth = needsReauth || e.needsReauth;
+      } on GoogleApiException catch (e) {
+        errors.add(e.message);
+        needsReauth = needsReauth || e.isAuthError;
+      } catch (e) {
+        errors.add('Google Tasks 동기화 실패: $e');
       }
-
-      state = state.copyWith(
-        isSyncing: false,
-        calendars: calendars,
-        taskLists: taskLists,
-        lastSyncedAtUtc: DateTime.now().toUtc(),
-      );
-    } on OAuthException catch (e) {
-      state = state.copyWith(
-        isSyncing: false,
-        lastError: e.message,
-        needsReauth: e.needsReauth,
-      );
-    } on GoogleApiException catch (e) {
-      state = state.copyWith(
-        isSyncing: false,
-        lastError: e.message,
-        needsReauth: e.isAuthError,
-      );
-    } catch (e) {
-      state = state.copyWith(isSyncing: false, lastError: 'Google 동기화 실패: $e');
     }
+
+    state = state.copyWith(
+      isSyncing: false,
+      calendars: calendars,
+      taskLists: taskLists,
+      lastSyncedAtUtc: anySuccess
+          ? DateTime.now().toUtc()
+          : state.lastSyncedAtUtc,
+      lastError: errors.isEmpty ? null : errors.join('\n'),
+      clearError: errors.isEmpty,
+      needsReauth: needsReauth,
+    );
   }
 
   void _applyRemoteSchedule(TodoSchedule remote) {
@@ -167,8 +219,7 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
     try {
       final TodoSchedule synced;
       if (item.type == TodoType.schedule) {
-        final calId =
-            item.externalCalendarId ?? _store.selectedGoogleCalendarId;
+        final calId = item.externalCalendarId ?? _resolveWritableCalendarId();
         synced = item.externalId == null
             ? await _calendar.insertEvent(calId, item)
             : await _calendar.patchEvent(calId, item);
@@ -209,21 +260,53 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
     }
   }
 
-  Future<GoogleEventsPage> _listEventsWithSyncTokenRetry(DateTime now) async {
+  String _resolveWritableCalendarId() {
+    final calendars = state.calendars;
+    final selected = _store.selectedGoogleCalendarIds;
+    for (final c in calendars) {
+      if (c.primary && c.isWritable && selected.contains(c.id)) {
+        return c.id;
+      }
+    }
+    for (final c in calendars) {
+      if (c.isWritable && selected.contains(c.id)) {
+        return c.id;
+      }
+    }
+    for (final c in calendars) {
+      if (c.primary && c.isWritable) {
+        return c.id;
+      }
+    }
+    return 'primary';
+  }
+
+  String _calendarTitle(List<GoogleCalendarInfo> calendars, String calId) {
+    for (final c in calendars) {
+      if (c.id == calId) return c.summary;
+    }
+    return calId;
+  }
+
+  Future<GoogleEventsPage> _listEventsForCalendarWithRetry(
+    String calendarId,
+    DateTime now,
+  ) async {
+    final syncToken = _store.googleCalendarSyncTokenFor(calendarId);
     try {
       return await _calendar.listEvents(
-        calendarId: _store.selectedGoogleCalendarId,
+        calendarId: calendarId,
         timeMin: now.subtract(const Duration(days: 30)),
         timeMax: now.add(const Duration(days: 180)),
-        syncToken: _store.googleCalendarSyncToken,
+        syncToken: syncToken,
       );
     } on GoogleApiException catch (e) {
-      if (e.statusCode != 410 || _store.googleCalendarSyncToken == null) {
+      if (e.statusCode != 410 || syncToken == null) {
         rethrow;
       }
-      _store.clearGoogleCalendarSyncToken();
+      _store.clearGoogleCalendarSyncToken(calendarId);
       return _calendar.listEvents(
-        calendarId: _store.selectedGoogleCalendarId,
+        calendarId: calendarId,
         timeMin: now.subtract(const Duration(days: 30)),
         timeMax: now.add(const Duration(days: 180)),
         syncToken: null,
@@ -263,16 +346,24 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
           final type = TodoType.values.byName(typeName);
           if (type == TodoType.schedule) {
             if (!calendarEnabled) continue;
-            await _calendar.deleteEvent(
-              calId ?? _store.selectedGoogleCalendarId,
-              extId,
-            );
+            try {
+              await _calendar.deleteEvent(
+                calId ?? _store.selectedGoogleCalendarId,
+                extId,
+              );
+            } catch (_) {
+              continue;
+            }
           } else if (type == TodoType.todo) {
             if (!tasksEnabled) continue;
-            await _tasks.deleteTask(
-              calId ?? _store.selectedGoogleTaskListId,
-              extId,
-            );
+            try {
+              await _tasks.deleteTask(
+                calId ?? _store.selectedGoogleTaskListId,
+                extId,
+              );
+            } catch (_) {
+              continue;
+            }
           }
         }
         _store.removeGoogleOpAt(i);

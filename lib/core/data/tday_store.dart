@@ -78,8 +78,10 @@ class TdayStore extends ChangeNotifier {
   final Set<String> _processedGmailIds = {};
   final Set<String> _dirtyScheduleIds = {};
   final List<Map<String, Object?>> _pendingGoogleOps = [];
-  String? _googleCalendarSyncToken;
-  String _selectedGoogleCalendarId = 'primary';
+  final Set<String> _selectedGoogleCalendarIds = {'primary'};
+  bool _hasExplicitGoogleCalendarSelection = false;
+  final List<GoogleCalendarInfo> _knownGoogleCalendars = [];
+  final Map<String, String> _googleCalendarSyncTokens = {};
   String _selectedGoogleTaskListId = '@default';
   DateTime? _lastGoogleSyncAtUtc;
 
@@ -87,8 +89,19 @@ class TdayStore extends ChangeNotifier {
   Set<String> get dirtyScheduleIds => Set.unmodifiable(_dirtyScheduleIds);
   List<Map<String, Object?>> get pendingGoogleOps =>
       List.unmodifiable(_pendingGoogleOps);
-  String? get googleCalendarSyncToken => _googleCalendarSyncToken;
-  String get selectedGoogleCalendarId => _selectedGoogleCalendarId;
+  Set<String> get selectedGoogleCalendarIds =>
+      Set.unmodifiable(_selectedGoogleCalendarIds);
+  bool get hasExplicitGoogleCalendarSelection =>
+      _hasExplicitGoogleCalendarSelection;
+  List<GoogleCalendarInfo> get knownGoogleCalendars =>
+      List.unmodifiable(_knownGoogleCalendars);
+  String get selectedGoogleCalendarId => _selectedGoogleCalendarIds.isEmpty
+      ? 'primary'
+      : _selectedGoogleCalendarIds.first;
+  String? get googleCalendarSyncToken =>
+      googleCalendarSyncTokenFor(selectedGoogleCalendarId);
+  String? googleCalendarSyncTokenFor(String calendarId) =>
+      _googleCalendarSyncTokens[calendarId];
   String get selectedGoogleTaskListId => _selectedGoogleTaskListId;
   DateTime? get lastGoogleSyncAtUtc => _lastGoogleSyncAtUtc;
 
@@ -126,10 +139,75 @@ class TdayStore extends ChangeNotifier {
   }
 
   void setSelectedGoogleCalendarId(String id) {
-    if (_selectedGoogleCalendarId == id) return;
-    _selectedGoogleCalendarId = id;
-    _googleCalendarSyncToken = null;
+    setSelectedGoogleCalendarIds({id});
+  }
+
+  void setSelectedGoogleCalendarIds(
+    Set<String> ids, {
+    String? primaryCalendarId,
+  }) {
+    _hasExplicitGoogleCalendarSelection = true;
+    _selectedGoogleCalendarIds
+      ..clear()
+      ..addAll(ids);
+    final effectiveIds = <String>{
+      ...ids,
+      if (primaryCalendarId != null && ids.contains(primaryCalendarId))
+        'primary',
+    };
+    _todos.removeWhere(
+      (t) =>
+          t.externalSource == 'googleCalendar' &&
+          !_dirtyScheduleIds.contains(t.id) &&
+          t.externalCalendarId != null &&
+          !effectiveIds.contains(t.externalCalendarId),
+    );
+    _googleCalendarSyncTokens.removeWhere((calId, _) => !ids.contains(calId));
     _commit();
+  }
+
+  void setKnownGoogleCalendars(List<GoogleCalendarInfo> calendars) {
+    _knownGoogleCalendars
+      ..clear()
+      ..addAll(calendars);
+    _commit();
+  }
+
+  void reconcileGoogleCalendars({
+    required Set<String> availableIds,
+    String? primaryCalendarId,
+  }) {
+    if (availableIds.isEmpty) return;
+    var changed = false;
+    if (primaryCalendarId != null &&
+        availableIds.contains(primaryCalendarId) &&
+        _selectedGoogleCalendarIds.contains('primary')) {
+      _selectedGoogleCalendarIds
+        ..remove('primary')
+        ..add(primaryCalendarId);
+      final legacyToken = _googleCalendarSyncTokens.remove('primary');
+      if (legacyToken != null &&
+          !_googleCalendarSyncTokens.containsKey(primaryCalendarId)) {
+        _googleCalendarSyncTokens[primaryCalendarId] = legacyToken;
+      }
+      for (var i = 0; i < _todos.length; i++) {
+        final t = _todos[i];
+        if (t.externalSource == 'googleCalendar' &&
+            t.externalCalendarId == 'primary') {
+          _todos[i] = t.copyWith(externalCalendarId: primaryCalendarId);
+        }
+      }
+      changed = true;
+    }
+    if (!_hasExplicitGoogleCalendarSelection &&
+        (_selectedGoogleCalendarIds.length != availableIds.length ||
+            !_selectedGoogleCalendarIds.containsAll(availableIds))) {
+      _selectedGoogleCalendarIds
+        ..clear()
+        ..addAll(availableIds);
+      changed = true;
+    }
+    if (changed) _commit();
   }
 
   void setSelectedGoogleTaskListId(String id) {
@@ -138,17 +216,37 @@ class TdayStore extends ChangeNotifier {
     _commit();
   }
 
+  void setGoogleCalendarSyncTokenFor(String calendarId, String? syncToken) {
+    if (syncToken == null || syncToken.isEmpty) {
+      if (_googleCalendarSyncTokens.remove(calendarId) != null) {
+        _commit();
+      }
+      return;
+    }
+    if (_googleCalendarSyncTokens[calendarId] == syncToken) return;
+    _googleCalendarSyncTokens[calendarId] = syncToken;
+    _commit();
+  }
+
   void setGoogleSyncState({String? syncToken, DateTime? lastSyncAtUtc}) {
-    if (syncToken != null) _googleCalendarSyncToken = syncToken;
+    if (syncToken != null) {
+      _googleCalendarSyncTokens[selectedGoogleCalendarId] = syncToken;
+    }
     if (lastSyncAtUtc != null) _lastGoogleSyncAtUtc = lastSyncAtUtc;
     _commit();
   }
 
   /// Clears the stored Google Calendar incremental syncToken so the next sync
   /// performs a full list (e.g. after a 410 GONE response).
-  void clearGoogleCalendarSyncToken() {
-    if (_googleCalendarSyncToken == null) return;
-    _googleCalendarSyncToken = null;
+  void clearGoogleCalendarSyncToken([String? calendarId]) {
+    if (calendarId != null) {
+      if (_googleCalendarSyncTokens.remove(calendarId) != null) {
+        _commit();
+      }
+      return;
+    }
+    if (_googleCalendarSyncTokens.isEmpty) return;
+    _googleCalendarSyncTokens.clear();
     _commit();
   }
 
@@ -791,7 +889,7 @@ class TdayStore extends ChangeNotifier {
         .fold<int>(0, (sum, p) => sum + p.effectiveAmount);
     final subSpend = _subscriptions
         .where((s) => s.isActive && s.categoryId == categoryId)
-        .fold<int>(0, (sum, s) => sum + s.amount);
+        .fold<int>(0, (sum, s) => sum + s.monthlyEquivalentAmount);
     return BudgetProgress(
       spent: paymentSpend + subSpend,
       limit: budget?.limitAmount ?? 0,
@@ -809,7 +907,7 @@ class TdayStore extends ChangeNotifier {
         .fold<int>(0, (s, p) => s + p.effectiveAmount);
     final subSpend = _subscriptions
         .where((s) => s.isActive)
-        .fold<int>(0, (s, sub) => s + sub.amount);
+        .fold<int>(0, (s, sub) => s + sub.monthlyEquivalentAmount);
     return BudgetProgress(spent: paymentSpend + subSpend, limit: limit);
   }
 
@@ -835,7 +933,10 @@ class TdayStore extends ChangeNotifier {
       );
     }
     final activeSubs = _subscriptions.where((s) => s.isActive).toList();
-    final subTotal = activeSubs.fold<int>(0, (s, sub) => s + sub.amount);
+    final subTotal = activeSubs.fold<int>(
+      0,
+      (s, sub) => s + sub.monthlyEquivalentAmount,
+    );
     if (subTotal > 0) {
       final subNames = activeSubs.take(2).map((s) => s.name).join(', ');
       insights.add(
@@ -910,7 +1011,8 @@ class TdayStore extends ChangeNotifier {
           sourceType: 'subscription',
           sourceId: s.id,
           dateKey: formatDateKey(s.nextBillingDateUtc.toLocal()),
-          text: '${s.name} ${formatKrw(s.amount)} 매월 ${s.billingDay}일',
+          text:
+              '${s.name} ${formatKrw(s.amount)} [${s.isYearly ? '연간' : '월간'}] ${s.billingScheduleLabel}',
         ),
       );
     }
@@ -1148,6 +1250,25 @@ class TdayStore extends ChangeNotifier {
       _categories.add(category);
     } else {
       _categories[idx] = category;
+    }
+    _commit();
+  }
+
+  /// Reorders the categories matching [orderedIds] while keeping other categories in place.
+  void reorderCategories(List<String> orderedIds) {
+    if (orderedIds.length < 2) return;
+    final idSet = orderedIds.toSet();
+    final byId = {for (final c in _categories) c.id: c};
+    final orderedItems = [
+      for (final id in orderedIds)
+        if (byId.containsKey(id)) byId[id]!,
+    ];
+    if (orderedItems.length < 2) return;
+    var cursor = 0;
+    for (var i = 0; i < _categories.length; i++) {
+      if (idSet.contains(_categories[i].id) && cursor < orderedItems.length) {
+        _categories[i] = orderedItems[cursor++];
+      }
     }
     _commit();
   }
@@ -1443,8 +1564,14 @@ class TdayStore extends ChangeNotifier {
     'processedGmailIds': _processedGmailIds.toList(),
     'dirtyScheduleIds': _dirtyScheduleIds.toList(),
     'pendingGoogleOps': _pendingGoogleOps,
-    'googleCalendarSyncToken': _googleCalendarSyncToken,
-    'selectedGoogleCalendarId': _selectedGoogleCalendarId,
+    'googleCalendarSyncToken': googleCalendarSyncToken,
+    'googleCalendarSyncTokens': _googleCalendarSyncTokens,
+    'selectedGoogleCalendarId': selectedGoogleCalendarId,
+    'selectedGoogleCalendarIds': _selectedGoogleCalendarIds.toList(),
+    'hasExplicitGoogleCalendarSelection': _hasExplicitGoogleCalendarSelection,
+    'knownGoogleCalendars': _knownGoogleCalendars
+        .map((c) => c.toJson())
+        .toList(),
     'selectedGoogleTaskListId': _selectedGoogleTaskListId,
     'lastGoogleSyncAtUtc': _lastGoogleSyncAtUtc?.toIso8601String(),
   };
@@ -1633,11 +1760,49 @@ class TdayStore extends ChangeNotifier {
         ..clear()
         ..addAll(pendingRaw.whereType<Map<String, Object?>>());
     }
-    _googleCalendarSyncToken = json['googleCalendarSyncToken'] as String?;
-    _selectedGoogleCalendarId =
-        json['selectedGoogleCalendarId'] as String? ?? 'primary';
+    final selectedIdsRaw = json['selectedGoogleCalendarIds'];
+    if (selectedIdsRaw is List) {
+      _selectedGoogleCalendarIds
+        ..clear()
+        ..addAll(selectedIdsRaw.whereType<String>());
+      _hasExplicitGoogleCalendarSelection =
+          json['hasExplicitGoogleCalendarSelection'] as bool? ?? true;
+    } else {
+      final legacyId = json['selectedGoogleCalendarId'] as String? ?? 'primary';
+      _selectedGoogleCalendarIds
+        ..clear()
+        ..add(legacyId);
+      _hasExplicitGoogleCalendarSelection =
+          json['hasExplicitGoogleCalendarSelection'] as bool? ?? false;
+    }
+    _googleCalendarSyncTokens.clear();
+    final tokensRaw = json['googleCalendarSyncTokens'];
+    if (tokensRaw is Map) {
+      for (final entry in tokensRaw.entries) {
+        if (entry.key is String && entry.value is String) {
+          _googleCalendarSyncTokens[entry.key as String] =
+              entry.value as String;
+        }
+      }
+    } else {
+      final legacyToken = json['googleCalendarSyncToken'] as String?;
+      if (legacyToken != null && _selectedGoogleCalendarIds.isNotEmpty) {
+        _googleCalendarSyncTokens[_selectedGoogleCalendarIds.first] =
+            legacyToken;
+      }
+    }
     _selectedGoogleTaskListId =
         json['selectedGoogleTaskListId'] as String? ?? '@default';
+    final knownCalsRaw = json['knownGoogleCalendars'];
+    if (knownCalsRaw is List) {
+      _knownGoogleCalendars
+        ..clear()
+        ..addAll(
+          knownCalsRaw.whereType<Map<String, Object?>>().map(
+            GoogleCalendarInfo.fromJson,
+          ),
+        );
+    }
     final lastSyncRaw = json['lastGoogleSyncAtUtc'] as String?;
     _lastGoogleSyncAtUtc = lastSyncRaw == null
         ? null

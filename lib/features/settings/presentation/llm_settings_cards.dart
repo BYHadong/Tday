@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -98,6 +100,12 @@ class RuntimeCard extends ConsumerWidget {
                   onPressed: runtime.refresh,
                   child: const Text(LlmStrings.recheck),
                 ),
+                if (state.connection == OllamaConnection.notRunning)
+                  FilledButton.tonalIcon(
+                    onPressed: _openOllamaDownloadPage,
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text(LlmStrings.installOllama),
+                  ),
                 FilledButton.tonal(
                   onPressed: isConnected && hasActive
                       ? runtime.runTestExtraction
@@ -114,6 +122,21 @@ class RuntimeCard extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _openOllamaDownloadPage() async {
+    const url = 'https://ollama.com/download';
+    try {
+      if (Platform.isWindows) {
+        await Process.start('cmd', ['/c', 'start', '', url]);
+      } else if (Platform.isMacOS) {
+        await Process.start('open', [url]);
+      } else if (Platform.isLinux) {
+        await Process.start('xdg-open', [url]);
+      }
+    } catch (_) {
+      // Ignore launch failures in headless test environments.
+    }
   }
 }
 

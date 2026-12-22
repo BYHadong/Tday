@@ -105,11 +105,12 @@ abstract final class StatsCalculator {
     if (axis != StatsAxis.time) {
       for (final sub in subscriptions) {
         if (!sub.isActive) continue;
+        final monthlyBase = sub.monthlyEquivalentAmount;
         final scaled = switch (period) {
-          StatsPeriod.weekly => (sub.amount / 4.33).round(),
-          StatsPeriod.monthly => sub.amount,
-          StatsPeriod.yearly => sub.amount * 12,
-          StatsPeriod.custom => sub.amount,
+          StatsPeriod.weekly => (monthlyBase / 4.33).round(),
+          StatsPeriod.monthly => monthlyBase,
+          StatsPeriod.yearly => sub.yearlyEquivalentAmount,
+          StatsPeriod.custom => monthlyBase,
         };
         amountByCat[sub.categoryId] =
             (amountByCat[sub.categoryId] ?? 0) + scaled;

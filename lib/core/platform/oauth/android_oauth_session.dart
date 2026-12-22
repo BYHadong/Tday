@@ -55,8 +55,19 @@ class AndroidGoogleOAuthSession implements OAuthSession {
   Future<OAuthAccount> signIn({required Set<String> scopes}) async {
     await _ensureInitialized();
     try {
+      final existing = OAuthTokenSet.tryParse(
+        await _secretStore.read(
+          SecretKeys.oauthTokens(OAuthProviderId.google.name),
+        ),
+      );
       final user = await GoogleSignIn.instance.authenticate();
-      final allScopes = {'openid', 'email', 'profile', ...scopes};
+      final allScopes = {
+        'openid',
+        'email',
+        'profile',
+        ...?existing?.grantedScopes,
+        ...scopes,
+      };
       final authz = await user.authorizationClient.authorizeScopes(
         allScopes.toList(),
       );
@@ -102,29 +113,46 @@ class AndroidGoogleOAuthSession implements OAuthSession {
         OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
       return existing.accessToken;
     }
-    final user = await GoogleSignIn.instance.attemptLightweightAuthentication();
-    if (user == null) {
-      throw const OAuthException('인증이 만료되었습니다. 다시 연결해 주세요.', needsReauth: true);
-    }
-    final authz = await user.authorizationClient.authorizationForScopes(
-      scopes.toList(),
-    );
-    if (authz == null) {
-      throw const OAuthException(
-        '추가 권한이 필요합니다. 계정을 다시 연결해 주세요.',
-        needsReauth: true,
+    try {
+      final user = await GoogleSignIn.instance
+          .attemptLightweightAuthentication();
+      if (user == null) {
+        throw const OAuthException(
+          '인증이 만료되었습니다. 다시 연결해 주세요.',
+          needsReauth: true,
+        );
+      }
+      var authz = await user.authorizationClient.authorizationForScopes(
+        scopes.toList(),
+      );
+      if (authz == null &&
+          OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
+        authz = await user.authorizationClient.authorizeScopes(scopes.toList());
+      }
+      if (authz == null) {
+        throw const OAuthException(
+          '추가 권한이 필요합니다. "권한 허용"을 눌러 승인해 주세요.',
+          needsReauth: true,
+        );
+      }
+      final updated = existing.copyWith(
+        accessToken: authz.accessToken,
+        expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 55)),
+        grantedScopes: {...existing.grantedScopes, ...scopes},
+      );
+      await _secretStore.write(
+        SecretKeys.oauthTokens(OAuthProviderId.google.name),
+        jsonEncode(updated.toJson()),
+      );
+      return updated.accessToken;
+    } on GoogleSignInException catch (e) {
+      final cancelled = e.code == GoogleSignInExceptionCode.canceled;
+      throw OAuthException(
+        cancelled ? '로그인이 취소되었습니다.' : (e.description ?? 'Google 인증 갱신 실패'),
+        cancelled: cancelled,
+        needsReauth: !cancelled,
       );
     }
-    final updated = existing.copyWith(
-      accessToken: authz.accessToken,
-      expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 55)),
-      grantedScopes: {...existing.grantedScopes, ...scopes},
-    );
-    await _secretStore.write(
-      SecretKeys.oauthTokens(OAuthProviderId.google.name),
-      jsonEncode(updated.toJson()),
-    );
-    return updated.accessToken;
   }
 
   @override

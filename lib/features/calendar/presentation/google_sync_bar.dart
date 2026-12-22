@@ -12,10 +12,23 @@ import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../theme/tday_theme.dart';
 import '../../integrations/data/integration_settings.dart';
+import 'calendar_profile_palette.dart';
 
-/// Compact Google Calendar/Tasks sync status bar + Gmail candidate trigger.
+/// Expandable Google Calendar multi-profile selector & sync status card.
+///
+/// Renders nothing when all Google Calendar/Tasks/Gmail integrations are disabled
+/// in Settings (Google API account setup lives in Settings).
 class GoogleSyncBar extends ConsumerStatefulWidget {
-  const GoogleSyncBar({super.key});
+  const GoogleSyncBar({
+    super.key,
+    this.initiallyExpanded = false,
+    this.onAppliedOrClosed,
+    this.onHeaderTapOverride,
+  });
+
+  final bool initiallyExpanded;
+  final VoidCallback? onAppliedOrClosed;
+  final VoidCallback? onHeaderTapOverride;
 
   @override
   ConsumerState<GoogleSyncBar> createState() => _GoogleSyncBarState();
@@ -27,10 +40,14 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
   String? _gmailError;
   OAuthAccount? _googleAccount;
   StreamSubscription<OAuthAccount?>? _googleSub;
+  bool _expanded = false;
+  bool _draftInitialized = false;
+  Set<String> _draftCalendarIds = {};
 
   @override
   void initState() {
     super.initState();
+    _expanded = widget.initiallyExpanded;
     final session = ref.read(googleOAuthSessionProvider);
     _googleSub = session.accountChanges.listen((acc) {
       if (mounted) setState(() => _googleAccount = acc);
@@ -46,94 +63,16 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
     super.dispose();
   }
 
-  Future<bool> _ensureGoogleScopes(
-    Set<String> scopes, {
-    String? consentTitle,
-    String? consentBody,
-  }) async {
-    final session = ref.read(googleOAuthSessionProvider);
-    final acc = await session.currentAccount();
-    if (acc != null && OAuthScopes.hasAllScopes(acc.grantedScopes, scopes)) {
-      return true;
-    }
-    if (consentTitle != null && consentBody != null && mounted) {
-      final agreed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(consentTitle),
-          content: Text(consentBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('동의 및 연결'),
-            ),
-          ],
-        ),
-      );
-      if (agreed != true || !mounted) return false;
-    }
-    try {
-      await session.signIn(scopes: scopes);
-      return true;
-    } on OAuthException catch (e) {
-      if (!mounted) return false;
-      if (!e.cancelled) {
-        setState(() => _gmailError = e.message);
-      }
-      return false;
-    }
-  }
-
-  Future<void> _syncNow() async {
-    final notifier = ref.read(integrationSettingsProvider.notifier);
-    var settings = await notifier.ensureLoaded();
-    var calEnabled = settings.googleCalendarEnabled;
-    var tasksEnabled = settings.googleTasksEnabled;
-
-    if (!calEnabled && !tasksEnabled) {
-      final ok = await _ensureGoogleScopes(
-        OAuthScopes.googleCalendar,
-        consentTitle: 'Google 캘린더 연동 사용 동의',
-        consentBody: 'Tday의 일정을 Google 캘린더와 양방향 동기화합니다.',
-      );
-      if (!ok || !mounted) return;
-      await notifier.setGoogleCalendarEnabled(true);
-      calEnabled = true;
-    } else {
-      final required = <String>{
-        if (calEnabled) ...OAuthScopes.googleCalendar,
-        if (tasksEnabled) ...OAuthScopes.googleTasks,
-      };
-      final ok = await _ensureGoogleScopes(required);
-      if (!ok || !mounted) return;
-    }
-
+  Future<void> _syncNow(IntegrationSettings settings) async {
     await ref
         .read(googleSyncControllerProvider.notifier)
-        .syncAll(calendarEnabled: calEnabled, tasksEnabled: tasksEnabled);
+        .syncAll(
+          calendarEnabled: settings.googleCalendarEnabled,
+          tasksEnabled: settings.googleTasksEnabled,
+        );
   }
 
   Future<void> _fetchGmailCandidates() async {
-    final notifier = ref.read(integrationSettingsProvider.notifier);
-    final settings = await notifier.ensureLoaded();
-    final ok = await _ensureGoogleScopes(
-      OAuthScopes.gmailReadonly,
-      consentTitle: settings.gmailSuggestionsEnabled
-          ? null
-          : 'Gmail 일정 추천 사용 동의',
-      consentBody: settings.gmailSuggestionsEnabled
-          ? null
-          : '최근 14일 이내 메일의 메타데이터와 요약(snippet)을 읽기 전용으로 조회해 일정 후보를 추출합니다.',
-    );
-    if (!ok || !mounted) return;
-    if (!settings.gmailSuggestionsEnabled) {
-      await notifier.setGmailSuggestionsEnabled(true);
-    }
-
     setState(() {
       _loadingGmail = true;
       _gmailError = null;
@@ -173,9 +112,13 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
     );
     store.upsertSyncedTodoSchedule(created);
     store.markGmailProcessed(c.messageId);
+    final settings = ref.read(integrationSettingsProvider);
+    final syncEnabled = created.type == TodoType.schedule
+        ? settings.googleCalendarEnabled
+        : settings.googleTasksEnabled;
     await ref
         .read(googleSyncControllerProvider.notifier)
-        .pushCreateOrUpdate(created);
+        .pushCreateOrUpdate(created, enabled: syncEnabled);
     if (!mounted) return;
     setState(() {
       _gmailCandidates = _gmailCandidates
@@ -196,19 +139,97 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
     });
   }
 
+  Future<void> _applyProfileSelection(
+    TdayStore store,
+    IntegrationSettings settings,
+    List<GoogleCalendarInfo> calendars,
+  ) async {
+    final primaryCal = calendars.cast<GoogleCalendarInfo?>().firstWhere(
+      (c) => c?.primary == true,
+      orElse: () => null,
+    );
+    store.setSelectedGoogleCalendarIds(
+      _draftCalendarIds,
+      primaryCalendarId: primaryCal?.id,
+    );
+    setState(() => _expanded = false);
+    widget.onAppliedOrClosed?.call();
+    if (_draftCalendarIds.isNotEmpty) {
+      await _syncNow(settings);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final settings = ref.watch(integrationSettingsProvider);
+    if (!settings.googleCalendarEnabled &&
+        !settings.googleTasksEnabled &&
+        !settings.gmailSuggestionsEnabled) {
+      if (!widget.initiallyExpanded) {
+        return const SizedBox.shrink();
+      }
+      final cs = Theme.of(context).colorScheme;
+      final text = Theme.of(context).textTheme;
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: TdaySpace.s16,
+            vertical: TdaySpace.s12,
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.calendar_today_outlined, size: 18, color: cs.primary),
+              const SizedBox(width: TdaySpace.s12),
+              Expanded(
+                child: Text(
+                  'Google 캘린더를 연동하면 프로필별로 일정을 필터링할 수 있습니다.',
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              const SizedBox(width: TdaySpace.s8),
+              TextButton(
+                onPressed: () {
+                  widget.onAppliedOrClosed?.call();
+                  context.push(TdayRoute.integrations);
+                },
+                child: const Text('계정 연동'),
+              ),
+              IconButton(
+                tooltip: '닫기',
+                visualDensity: VisualDensity.compact,
+                onPressed: widget.onAppliedOrClosed,
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final syncState = ref.watch(googleSyncControllerProvider);
     final store = ref.watch(tdayStoreProvider);
-    final settings = ref.watch(integrationSettingsProvider);
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
     final lastSync = syncState.lastSyncedAtUtc ?? store.lastGoogleSyncAtUtc;
-    final missingCalScope =
-        settings.googleCalendarEnabled &&
-        _googleAccount != null &&
-        !OAuthScopes.hasAllScopes(
-          _googleAccount!.grantedScopes,
-          OAuthScopes.googleCalendarEvents,
-        );
+
+    final sortedCalendars =
+        List<GoogleCalendarInfo>.from(
+          syncState.calendars.isNotEmpty
+              ? syncState.calendars
+              : store.knownGoogleCalendars,
+        )..sort((a, b) {
+          if (a.primary != b.primary) return a.primary ? -1 : 1;
+          return a.summary.toLowerCase().compareTo(b.summary.toLowerCase());
+        });
+    final availableIds = sortedCalendars.map((c) => c.id).toSet();
+    final activeSelectedIds = availableIds.isEmpty
+        ? store.selectedGoogleCalendarIds
+        : store.selectedGoogleCalendarIds.intersection(availableIds);
+    if (_expanded && !_draftInitialized) {
+      _draftCalendarIds = Set<String>.from(activeSelectedIds);
+      _draftInitialized = true;
+    }
 
     return Card(
       margin: EdgeInsets.zero,
@@ -217,100 +238,46 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.cloud_sync_outlined,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: TdaySpace.s8),
-                Expanded(
-                  child: Text(
-                    syncState.isSyncing
-                        ? 'Google 동기화 중...'
-                        : lastSync != null
-                        ? 'Google 동기화: ${_formatTime(lastSync.toLocal())}'
-                        : 'Google 캘린더 · 할 일',
-                    style: Theme.of(context).textTheme.bodySmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (syncState.calendars.isNotEmpty)
-                  DropdownButton<String>(
-                    value:
-                        syncState.calendars.any(
-                          (c) => c.id == store.selectedGoogleCalendarId,
-                        )
-                        ? store.selectedGoogleCalendarId
-                        : syncState.calendars.first.id,
-                    isDense: true,
-                    underline: const SizedBox.shrink(),
-                    items: syncState.calendars
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c.id,
-                            child: Text(
-                              c.summary,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        store.setSelectedGoogleCalendarId(v);
-                        ref
-                            .read(googleSyncControllerProvider.notifier)
-                            .syncAll(
-                              calendarEnabled: settings.googleCalendarEnabled,
-                              tasksEnabled: settings.googleTasksEnabled,
-                            );
-                      }
-                    },
-                  ),
-                IconButton(
-                  tooltip: '메일에서 찾은 일정',
-                  icon: _loadingGmail
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.mark_email_read_outlined, size: 18),
-                  onPressed: _loadingGmail ? null : _fetchGmailCandidates,
-                ),
-                IconButton(
-                  tooltip: '지금 동기화',
-                  icon: syncState.isSyncing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh, size: 18),
-                  onPressed: syncState.isSyncing ? null : _syncNow,
-                ),
-              ],
-            ),
-            if (missingCalScope) ...[
-              const SizedBox(height: TdaySpace.s8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Google 캘린더 권한이 필요합니다.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        _ensureGoogleScopes(OAuthScopes.googleCalendar),
-                    child: const Text('권한 허용'),
-                  ),
-                ],
+            if (settings.googleCalendarEnabled)
+              _buildCalendarHeader(
+                context: context,
+                cs: cs,
+                text: text,
+                settings: settings,
+                syncState: syncState,
+                lastSync: lastSync,
+                sortedCalendars: sortedCalendars,
+                activeSelectedIds: activeSelectedIds,
+              )
+            else
+              _buildCompactHeader(
+                context: context,
+                cs: cs,
+                text: text,
+                settings: settings,
+                syncState: syncState,
+                lastSync: lastSync,
               ),
-            ],
+            if (settings.googleCalendarEnabled)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: _expanded
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: TdaySpace.s12),
+                        child: _buildProfileChecklist(
+                          context: context,
+                          cs: cs,
+                          text: text,
+                          store: store,
+                          settings: settings,
+                          syncState: syncState,
+                          sortedCalendars: sortedCalendars,
+                          activeSelectedIds: activeSelectedIds,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
             if (syncState.lastError != null) ...[
               const SizedBox(height: TdaySpace.s8),
               Row(
@@ -318,36 +285,13 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
                   Expanded(
                     child: Text(
                       syncState.lastError!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      style: text.bodySmall?.copyWith(color: cs.error),
                     ),
                   ),
                   if (syncState.needsReauth)
                     TextButton(
-                      onPressed: () async {
-                        final settings = ref.read(integrationSettingsProvider);
-                        final required = <String>{
-                          if (settings.googleCalendarEnabled)
-                            ...OAuthScopes.googleCalendar,
-                          if (settings.googleTasksEnabled)
-                            ...OAuthScopes.googleTasks,
-                        };
-                        if (required.isEmpty) {
-                          await context.push(TdayRoute.integrations);
-                          return;
-                        }
-                        final ok = await _ensureGoogleScopes(required);
-                        if (ok && mounted) {
-                          await ref
-                              .read(googleSyncControllerProvider.notifier)
-                              .syncAll(
-                                calendarEnabled: settings.googleCalendarEnabled,
-                                tasksEnabled: settings.googleTasksEnabled,
-                              );
-                        }
-                      },
-                      child: const Text('다시 연결'),
+                      onPressed: () => context.push(TdayRoute.integrations),
+                      child: const Text('설정에서 확인'),
                     ),
                 ],
               ),
@@ -356,15 +300,14 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
               const SizedBox(height: TdaySpace.s8),
               Text(
                 _gmailError!,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.error),
+                style: text.bodySmall?.copyWith(color: cs.error),
               ),
             ],
             if (_gmailCandidates.isNotEmpty) ...[
               const Divider(height: TdaySpace.s16),
               Text(
                 '메일에서 찾은 일정 (${_gmailCandidates.length})',
-                style: Theme.of(context).textTheme.labelMedium,
+                style: text.labelMedium,
               ),
               const SizedBox(height: TdaySpace.s8),
               for (final c in _gmailCandidates)
@@ -402,6 +345,428 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
         ),
       ),
     );
+  }
+
+  Widget _buildCalendarHeader({
+    required BuildContext context,
+    required ColorScheme cs,
+    required TextTheme text,
+    required IntegrationSettings settings,
+    required GoogleSyncState syncState,
+    required DateTime? lastSync,
+    required List<GoogleCalendarInfo> sortedCalendars,
+    required Set<String> activeSelectedIds,
+  }) {
+    final statusParts = <String>[
+      if (_googleAccount != null) '연결됨: ${_googleAccount!.email}',
+      if (syncState.isSyncing)
+        '동기화 중...'
+      else if (lastSync != null)
+        '마지막 동기화 ${_formatTime(lastSync.toLocal())}',
+    ];
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: InkWell(
+            key: const ValueKey('calendar_profile_expand_trigger'),
+            borderRadius: BorderRadius.circular(TdayRadius.sm),
+            onTap: () {
+              if (widget.onHeaderTapOverride != null) {
+                widget.onHeaderTapOverride!();
+                return;
+              }
+              final nextExpanded = !_expanded;
+              if (!nextExpanded && widget.initiallyExpanded) {
+                setState(() => _expanded = false);
+                widget.onAppliedOrClosed?.call();
+                return;
+              }
+              setState(() {
+                _expanded = nextExpanded;
+                if (_expanded) {
+                  _draftCalendarIds = Set<String>.from(activeSelectedIds);
+                  _draftInitialized = true;
+                }
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text('Google 캘린더', style: text.titleSmall),
+                      if (sortedCalendars.isNotEmpty) ...[
+                        const SizedBox(width: TdaySpace.s8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.primaryContainer,
+                            borderRadius: BorderRadius.circular(TdayRadius.sm),
+                          ),
+                          child: Text(
+                            '${activeSelectedIds.length}/${sortedCalendars.length} 프로필',
+                            style: text.labelSmall?.copyWith(
+                              color: cs.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: TdaySpace.s4),
+                      Icon(
+                        _expanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: cs.primary,
+                      ),
+                    ],
+                  ),
+                  if (statusParts.isNotEmpty)
+                    Text(
+                      statusParts.join(' · '),
+                      style: text.bodySmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      _expanded
+                          ? '표시할 캘린더 프로필을 아래에서 체크한 뒤 적용해 주세요.'
+                          : (sortedCalendars.isEmpty
+                                ? '새로고침을 눌러 캘린더 프로필을 불러오세요.'
+                                : '눌러서 표시할 캘린더 프로필 선택 (${_formatProfileSummary(sortedCalendars, activeSelectedIds)})'),
+                      style: text.labelSmall?.copyWith(color: cs.primary),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (settings.gmailSuggestionsEnabled)
+          IconButton(
+            tooltip: '메일에서 찾은 일정',
+            visualDensity: VisualDensity.compact,
+            icon: _loadingGmail
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.mark_email_read_outlined, size: 18),
+            onPressed: _loadingGmail ? null : _fetchGmailCandidates,
+          ),
+        IconButton(
+          tooltip: '지금 동기화',
+          visualDensity: VisualDensity.compact,
+          icon: syncState.isSyncing
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh, size: 18),
+          onPressed: syncState.isSyncing ? null : () => _syncNow(settings),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompactHeader({
+    required BuildContext context,
+    required ColorScheme cs,
+    required TextTheme text,
+    required IntegrationSettings settings,
+    required GoogleSyncState syncState,
+    required DateTime? lastSync,
+  }) {
+    final label = settings.googleTasksEnabled ? 'Google Tasks' : 'Gmail 일정 추천';
+    return Row(
+      children: [
+        Icon(Icons.cloud_sync_outlined, size: 18, color: cs.primary),
+        const SizedBox(width: TdaySpace.s8),
+        Expanded(
+          child: Text(
+            syncState.isSyncing
+                ? 'Google 동기화 중...'
+                : lastSync != null
+                ? '$label · ${_formatTime(lastSync.toLocal())}'
+                : label,
+            style: text.bodySmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (settings.gmailSuggestionsEnabled)
+          IconButton(
+            tooltip: '메일에서 찾은 일정',
+            visualDensity: VisualDensity.compact,
+            icon: _loadingGmail
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.mark_email_read_outlined, size: 18),
+            onPressed: _loadingGmail ? null : _fetchGmailCandidates,
+          ),
+        if (settings.googleTasksEnabled)
+          IconButton(
+            tooltip: '지금 동기화',
+            visualDensity: VisualDensity.compact,
+            icon: syncState.isSyncing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh, size: 18),
+            onPressed: syncState.isSyncing ? null : () => _syncNow(settings),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildProfileChecklist({
+    required BuildContext context,
+    required ColorScheme cs,
+    required TextTheme text,
+    required TdayStore store,
+    required IntegrationSettings settings,
+    required GoogleSyncState syncState,
+    required List<GoogleCalendarInfo> sortedCalendars,
+    required Set<String> activeSelectedIds,
+  }) {
+    final profileColors = CalendarProfilePalette.resolveAll(
+      calendars: sortedCalendars,
+      brightness: Theme.of(context).brightness,
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(TdayRadius.md),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TdaySpace.s12,
+              vertical: TdaySpace.s4,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '표시할 Google 캘린더 프로필 (${sortedCalendars.length}개)',
+                    style: text.labelMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: sortedCalendars.isEmpty
+                      ? null
+                      : () => setState(() {
+                          _draftCalendarIds = sortedCalendars
+                              .map((c) => c.id)
+                              .toSet();
+                        }),
+                  child: const Text('전체 선택'),
+                ),
+                TextButton(
+                  onPressed: sortedCalendars.isEmpty
+                      ? null
+                      : () => setState(() => _draftCalendarIds = {}),
+                  child: const Text('초기화'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          if (sortedCalendars.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(TdaySpace.s12),
+              child: Text(
+                '불러온 캘린더 프로필이 없습니다. 우측 새로고침 버튼을 눌러 주세요.',
+                style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            )
+          else
+            for (final cal in sortedCalendars)
+              InkWell(
+                key: ValueKey('calendar_profile_item_${cal.id}'),
+                onTap: () {
+                  setState(() {
+                    final next = Set<String>.from(_draftCalendarIds);
+                    if (next.contains(cal.id)) {
+                      next.remove(cal.id);
+                    } else {
+                      next.add(cal.id);
+                    }
+                    _draftCalendarIds = next;
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s8,
+                    vertical: 2,
+                  ),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        value: _draftCalendarIds.contains(cal.id),
+                        onChanged: (v) {
+                          setState(() {
+                            final next = Set<String>.from(_draftCalendarIds);
+                            if (v == true) {
+                              next.add(cal.id);
+                            } else {
+                              next.remove(cal.id);
+                            }
+                            _draftCalendarIds = next;
+                          });
+                        },
+                      ),
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: profileColors[cal.id]?.accent ?? cs.primary,
+                        ),
+                      ),
+                      const SizedBox(width: TdaySpace.s8),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                cal.summary,
+                                style: text.bodyMedium,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (cal.primary) ...[
+                              const SizedBox(width: TdaySpace.s4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: cs.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(
+                                    TdayRadius.sm,
+                                  ),
+                                ),
+                                child: Text(
+                                  '기본',
+                                  style: text.labelSmall?.copyWith(
+                                    color: cs.onSecondaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: TdaySpace.s8),
+                            Text(
+                              cal.primary
+                                  ? '기본 캘린더'
+                                  : (cal.isWritable ? '내 캘린더' : '구독 · 읽기 전용'),
+                              style: text.labelSmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (activeSelectedIds.contains(cal.id)) ...[
+                        const SizedBox(width: TdaySpace.s8),
+                        Text(
+                          '표시 중',
+                          style: text.labelSmall?.copyWith(color: cs.primary),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TdaySpace.s12,
+              vertical: TdaySpace.s8,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${_draftCalendarIds.length}개 프로필 선택됨',
+                    style: text.labelMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() => _expanded = false);
+                    if (widget.initiallyExpanded) {
+                      widget.onAppliedOrClosed?.call();
+                    }
+                  },
+                  child: const Text('접기'),
+                ),
+                const SizedBox(width: TdaySpace.s8),
+                FilledButton.tonal(
+                  key: const ValueKey('calendar_profile_apply_button'),
+                  onPressed: syncState.isSyncing
+                      ? null
+                      : () => _applyProfileSelection(
+                          store,
+                          settings,
+                          sortedCalendars,
+                        ),
+                  child: const Text('선택 프로필 적용'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatProfileSummary(
+    List<GoogleCalendarInfo> calendars,
+    Set<String> selectedIds,
+  ) {
+    if (selectedIds.isEmpty) return '선택된 프로필 없음';
+    if (selectedIds.length == calendars.length && calendars.length > 1) {
+      return '전체 ${calendars.length}개';
+    }
+    final names = [
+      for (final c in calendars)
+        if (selectedIds.contains(c.id)) c.summary,
+    ];
+    if (names.isEmpty) return '${selectedIds.length}개 선택';
+    if (names.length <= 2) return names.join(' · ');
+    return '${names.take(2).join(' · ')} 외 ${names.length - 2}개';
   }
 
   String _formatTime(DateTime d) =>

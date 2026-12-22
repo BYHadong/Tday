@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart';
@@ -19,7 +20,7 @@ Future<T?> showTdayAuthoringModal<T>({
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(TdaySpace.s24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 760),
           child: builder(ctx),
         ),
       ),
@@ -45,8 +46,8 @@ Future<T?> showTdayAuthoringModal<T>({
   );
 }
 
-/// Unified card-based authoring shell with header banner, scrollable backdrop,
-/// stacked section cards, and pinned footer.
+/// Unified Soft Glass + Aurora card-based authoring shell with luminous icon
+/// badge, single enlarged `ESC` button, scrollable section cards, and pinned footer.
 class TdayAuthoringShell extends StatelessWidget {
   const TdayAuthoringShell({
     super.key,
@@ -76,114 +77,546 @@ class TdayAuthoringShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tday = context.tdayColors;
+    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
+    final onHero = Theme.of(context).brightness == Brightness.dark
+        ? tday.authoringHeaderFg
+        : cs.onPrimary;
+    void closeAction() => (onCancel ?? () => Navigator.of(context).pop())();
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(TdayRadius.xl),
-      child: Material(
-        color: tday.authoringBackdrop,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              color: tday.authoringHeaderBg,
-              padding: const EdgeInsets.symmetric(
-                horizontal: TdaySpace.s16,
-                vertical: TdaySpace.s16,
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): closeAction},
+      child: Focus(
+        autofocus: true,
+        child: Container(
+          decoration: BoxDecoration(
+            color: tday.authoringBackdrop,
+            borderRadius: BorderRadius.circular(TdaySpace.s24),
+            border: Border.all(color: tday.authoringCardBorder),
+            boxShadow: [
+              BoxShadow(
+                color: cs.shadow.withValues(alpha: 0.14),
+                blurRadius: 36,
+                offset: const Offset(0, 14),
               ),
-              child: Row(
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(TdaySpace.s24),
+            child: Material(
+              color: tday.authoringBackdrop,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: tday.authoringHeaderFg.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(TdayRadius.md),
-                    ),
-                    child: Icon(heroIcon, color: tday.authoringHeaderFg),
+                  _SoftGlassAuroraHeader(
+                    heroIcon: heroIcon,
+                    title: title,
+                    subtitle: subtitle,
+                    headerTrailing: headerTrailing,
+                    showGrabber: isMobile,
+                    onHero: onHero,
+                    onClose: closeAction,
                   ),
-                  const SizedBox(width: TdaySpace.s12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(TdaySpace.s16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < children.length; i++) ...[
+                            if (i > 0) const SizedBox(height: TdaySpace.s12),
+                            children[i],
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: tday.authoringCardBg,
+                      border: Border(
+                        top: BorderSide(color: tday.authoringCardBorder),
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TdaySpace.s16,
+                      vertical: TdaySpace.s12,
+                    ),
+                    child: Row(
                       children: [
-                        Text(
-                          title,
-                          style: tt.titleMedium?.copyWith(
-                            color: tday.authoringHeaderFg,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: TdaySpace.s4),
-                          Text(
-                            subtitle!,
-                            style: tt.bodySmall?.copyWith(
-                              color: tday.authoringHeaderFg.withValues(
-                                alpha: 0.85,
+                        if (leadingFooterAction != null) ...[
+                          leadingFooterAction!,
+                          const SizedBox(width: TdaySpace.s8),
+                        ],
+                        const Spacer(),
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(80, 42),
+                            foregroundColor: cs.onSurface,
+                            side: BorderSide(color: cs.outlineVariant),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                TdayRadius.lg,
                               ),
                             ),
                           ),
-                        ],
+                          onPressed: closeAction,
+                          child: Text(
+                            cancelLabel,
+                            style: tt.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: TdaySpace.s8),
+                        _LuminousPrimaryCtaButton(
+                          label: submitLabel,
+                          onHero: onHero,
+                          onPressed: onSubmit,
+                        ),
                       ],
                     ),
                   ),
-                  ?headerTrailing,
                 ],
               ),
             ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(TdaySpace.s16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < children.length; i++) ...[
-                      if (i > 0) const SizedBox(height: TdaySpace.s12),
-                      children[i],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SoftGlassAuroraHeader extends StatelessWidget {
+  const _SoftGlassAuroraHeader({
+    required this.heroIcon,
+    required this.title,
+    this.subtitle,
+    this.headerTrailing,
+    required this.showGrabber,
+    required this.onHero,
+    required this.onClose,
+  });
+
+  final IconData heroIcon;
+  final String title;
+  final String? subtitle;
+  final Widget? headerTrailing;
+  final bool showGrabber;
+  final Color onHero;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final tday = context.tdayColors;
+    final tt = Theme.of(context).textTheme;
+
+    return ClipRect(
+      child: Container(
+        decoration: BoxDecoration(
+          color: tday.authoringHeaderBg,
+          border: Border(bottom: BorderSide(color: tday.authoringCardBorder)),
+        ),
+        child: Stack(
+          children: [
+            Positioned(
+              left: -36,
+              top: -36,
+              child: Container(
+                width: 180,
+                height: 120,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      tday.heroGradientStart.withValues(alpha: 0.14),
+                      tday.heroGradientStart.withValues(alpha: 0),
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
-            Container(
-              decoration: BoxDecoration(
-                color: tday.authoringCardBg,
-                border: Border(
-                  top: BorderSide(color: tday.authoringCardBorder),
+            Positioned(
+              right: -28,
+              top: -28,
+              child: Container(
+                width: 170,
+                height: 110,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      tday.heroGradientEnd.withValues(alpha: 0.13),
+                      tday.heroGradientEnd.withValues(alpha: 0),
+                    ],
+                  ),
                 ),
               ),
-              padding: const EdgeInsets.symmetric(
-                horizontal: TdaySpace.s16,
-                vertical: TdaySpace.s12,
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                TdaySpace.s16,
+                showGrabber ? TdaySpace.s8 : TdaySpace.s16,
+                TdaySpace.s16,
+                TdaySpace.s16,
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (leadingFooterAction != null) ...[
-                    leadingFooterAction!,
-                    const SizedBox(width: TdaySpace.s8),
-                  ],
-                  const Spacer(),
-                  TextButton(
-                    onPressed: onCancel ?? () => Navigator.of(context).pop(),
-                    child: Text(cancelLabel),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: tday.authoringAccentBg,
-                      foregroundColor: tday.authoringAccentFg,
+                  if (showGrabber) ...[
+                    Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: TdaySpace.s8),
+                      decoration: BoxDecoration(
+                        color: tday.authoringCardBorder,
+                        borderRadius: BorderRadius.circular(TdayRadius.full),
+                      ),
                     ),
-                    onPressed: onSubmit,
-                    child: Text(submitLabel),
+                  ],
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              tday.heroGradientStart,
+                              tday.heroGradientMid,
+                              tday.heroGradientEnd,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(TdayRadius.lg),
+                          boxShadow: [
+                            BoxShadow(
+                              color: tday.heroGradientStart.withValues(
+                                alpha: 0.22,
+                              ),
+                              blurRadius: 12,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Icon(heroIcon, color: onHero, size: 22),
+                      ),
+                      const SizedBox(width: TdaySpace.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              style: tt.titleMedium?.copyWith(
+                                color: tday.authoringHeaderFg,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (subtitle != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitle!,
+                                style: tt.bodySmall?.copyWith(
+                                  color: tday.authoringCardMutedFg,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (headerTrailing != null) ...[
+                        const SizedBox(width: TdaySpace.s8),
+                        headerTrailing!,
+                      ],
+                      const SizedBox(width: TdaySpace.s8),
+                      _EscCloseButton(onPressed: onClose),
+                    ],
                   ),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _EscCloseButton extends StatelessWidget {
+  const _EscCloseButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tday = context.tdayColors;
+    final tt = Theme.of(context).textTheme;
+
+    return Tooltip(
+      message: '닫기 (ESC)',
+      child: Semantics(
+        button: true,
+        label: '닫기',
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 68, minHeight: 48),
+            child: Center(
+              child: Container(
+                width: 68,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tday.escBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: tday.escBorder, width: 1.5),
+                ),
+                child: Text(
+                  'ESC',
+                  style: tt.titleSmall?.copyWith(
+                    fontSize: 15,
+                    color: tday.escFg,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LuminousPrimaryCtaButton extends StatelessWidget {
+  const _LuminousPrimaryCtaButton({
+    required this.label,
+    required this.onHero,
+    required this.onPressed,
+  });
+
+  final String label;
+  final Color onHero;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tday = context.tdayColors;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final enabled = onPressed != null;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(TdayRadius.lg),
+          child: Ink(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s16),
+            decoration: BoxDecoration(
+              gradient: enabled
+                  ? LinearGradient(
+                      colors: [tday.heroGradientStart, tday.ctaGradientEnd],
+                    )
+                  : null,
+              color: enabled ? null : cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(TdayRadius.lg),
+              border: Border.all(
+                color: enabled ? tday.luminousBorder : cs.outlineVariant,
+              ),
+              boxShadow: enabled
+                  ? [
+                      BoxShadow(
+                        color: tday.heroGradientStart.withValues(alpha: 0.2),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Center(
+              child: Text(
+                label,
+                style: tt.labelLarge?.copyWith(
+                  color: enabled ? onHero : cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Soft Coral destructive button placed at the left of the modal footer.
+class TdayAuthoringDestructiveButton extends StatelessWidget {
+  const TdayAuthoringDestructiveButton({
+    super.key,
+    required this.label,
+    this.tooltip,
+    required this.onPressed,
+  });
+
+  final String label;
+  final String? tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tday = context.tdayColors;
+    final tt = Theme.of(context).textTheme;
+
+    return Tooltip(
+      message: tooltip ?? label,
+      child: Semantics(
+        button: true,
+        label: tooltip ?? label,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(
+              horizontal: TdaySpace.s12,
+              vertical: TdaySpace.s8,
+            ),
+            decoration: BoxDecoration(
+              color: tday.destructiveBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: tday.destructiveBorder),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.delete_outline, size: 16, color: tday.destructiveFg),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: tt.labelMedium?.copyWith(
+                    color: tday.destructiveFg,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mint-to-Sky AI confidence progress bar paired with an on-device privacy shield pill.
+class TdayAiConfidenceShieldBar extends StatelessWidget {
+  const TdayAiConfidenceShieldBar({
+    super.key,
+    required this.label,
+    required this.percent,
+    this.shieldLabel = '🔒 온디바이스 LLM · 외부 전송 0건',
+  });
+
+  final String label;
+  final int percent;
+  final String shieldLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final tday = context.tdayColors;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final clamped = percent.clamp(0, 100);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: TdaySpace.s12,
+        vertical: TdaySpace.s8,
+      ),
+      decoration: BoxDecoration(
+        color: tday.authoringFieldBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tday.authoringCardBorder),
+      ),
+      child: Wrap(
+        spacing: TdaySpace.s12,
+        runSpacing: TdaySpace.s8,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Wrap(
+            spacing: TdaySpace.s8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                label,
+                style: tt.labelSmall?.copyWith(
+                  color: tday.authoringCardMutedFg,
+                ),
+              ),
+              Text(
+                '$clamped%',
+                style: tt.labelMedium?.tabular.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(
+                width: 96,
+                height: 8,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(TdayRadius.full),
+                  child: Stack(
+                    children: [
+                      Container(color: cs.surfaceContainerHighest),
+                      FractionallySizedBox(
+                        widthFactor: clamped / 100.0,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                tday.heroGradientMid,
+                                tday.heroGradientStart,
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(
+                              TdayRadius.full,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: tday.shieldBg,
+              borderRadius: BorderRadius.circular(TdayRadius.full),
+              border: Border.all(color: tday.shieldBorder),
+            ),
+            child: Text(
+              shieldLabel,
+              style: tt.labelSmall?.copyWith(
+                color: tday.shieldFg,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -209,63 +642,77 @@ class TdayAuthoringSectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tday = context.tdayColors;
+    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
-    return Container(
-      padding: const EdgeInsets.all(TdaySpace.s16),
-      decoration: BoxDecoration(
-        color: tday.authoringCardBg,
-        borderRadius: BorderRadius.circular(TdayRadius.lg),
-        border: Border.all(color: tday.authoringCardBorder),
+    return Material(
+      color: tday.authoringCardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TdayRadius.xl),
+        side: BorderSide(color: tday.authoringCardBorder),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: tday.authoringFieldBg,
-                  borderRadius: BorderRadius.circular(TdayRadius.sm),
-                ),
-                child: Icon(icon, size: 16, color: tday.authoringCardFg),
-              ),
-              const SizedBox(width: TdaySpace.s8),
-              Text(
-                title,
-                style: tt.titleSmall?.copyWith(
-                  color: tday.authoringCardFg,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (badgeText != null) ...[
-                const SizedBox(width: TdaySpace.s8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TdaySpace.s8,
-                    vertical: TdaySpace.s4,
+      child: Padding(
+        padding: const EdgeInsets.all(TdaySpace.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: TdaySpace.s8,
+                    runSpacing: TdaySpace.s4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, size: 18, color: cs.primary),
+                          const SizedBox(width: TdaySpace.s8),
+                          Flexible(
+                            child: Text(
+                              title,
+                              style: tt.titleSmall?.copyWith(
+                                color: tday.authoringCardFg,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (badgeText != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TdaySpace.s8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tday.authoringAccentBg,
+                            borderRadius: BorderRadius.circular(
+                              TdayRadius.full,
+                            ),
+                          ),
+                          child: Text(
+                            badgeText!,
+                            style: tt.labelSmall?.copyWith(
+                              color: tday.authoringAccentFg,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  decoration: BoxDecoration(
-                    color: tday.authoringFieldBg,
-                    borderRadius: BorderRadius.circular(TdayRadius.full),
-                  ),
-                  child: Text(
-                    badgeText!,
-                    style: tt.labelSmall?.copyWith(
-                      color: tday.authoringCardMutedFg,
-                    ),
-                  ),
                 ),
+                if (trailing != null) ...[
+                  const SizedBox(width: TdaySpace.s8),
+                  trailing!,
+                ],
               ],
-              const Spacer(),
-              ?trailing,
-            ],
-          ),
-          const SizedBox(height: TdaySpace.s12),
-          child,
-        ],
+            ),
+            const SizedBox(height: TdaySpace.s12),
+            child,
+          ],
+        ),
       ),
     );
   }
@@ -340,12 +787,13 @@ class _IconTileItem<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final bg = isSelected ? tday.authoringAccentBg : tday.authoringFieldBg;
     final fg = isSelected ? tday.authoringAccentFg : tday.authoringCardFg;
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(TdayRadius.md),
+      borderRadius: BorderRadius.circular(TdayRadius.lg),
       child: Container(
         padding: const EdgeInsets.symmetric(
           vertical: TdaySpace.s8,
@@ -353,11 +801,10 @@ class _IconTileItem<T> extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(TdayRadius.md),
+          borderRadius: BorderRadius.circular(TdayRadius.lg),
           border: Border.all(
-            color: isSelected
-                ? tday.authoringAccentBg
-                : tday.authoringCardBorder,
+            color: isSelected ? cs.primary : tday.authoringCardBorder,
+            width: isSelected ? 1.5 : 1,
           ),
         ),
         child: Column(
@@ -369,7 +816,7 @@ class _IconTileItem<T> extends StatelessWidget {
               Icon(option.icon, size: 18, color: fg),
             const SizedBox(height: TdaySpace.s4),
             Text(
-              option.label,
+              isSelected ? '✓ ${option.label}' : option.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: tt.labelMedium?.copyWith(
@@ -400,6 +847,7 @@ class TdayAuthoringCategoryPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tday = context.tdayColors;
+    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
     return Wrap(
@@ -409,7 +857,7 @@ class TdayAuthoringCategoryPicker extends StatelessWidget {
         for (final cat in categories)
           InkWell(
             onTap: () => onSelected(cat),
-            borderRadius: BorderRadius.circular(TdayRadius.md),
+            borderRadius: BorderRadius.circular(TdayRadius.full),
             child: Container(
               padding: const EdgeInsets.symmetric(
                 horizontal: TdaySpace.s12,
@@ -419,23 +867,33 @@ class TdayAuthoringCategoryPicker extends StatelessWidget {
                 color: cat.id == selectedId
                     ? tday.authoringAccentBg
                     : tday.authoringFieldBg,
-                borderRadius: BorderRadius.circular(TdayRadius.md),
+                borderRadius: BorderRadius.circular(TdayRadius.full),
                 border: Border.all(
                   color: cat.id == selectedId
-                      ? tday.authoringAccentBg
+                      ? cs.primary
                       : tday.authoringCardBorder,
+                  width: cat.id == selectedId ? 1.5 : 1,
                 ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TdayCategoryBadgeAvatar(
-                    tone: cat.tone,
-                    iconName: cat.iconName,
-                    categoryName: cat.name,
-                    size: 26,
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
+                  if (cat.id == selectedId) ...[
+                    Icon(
+                      Icons.check_rounded,
+                      size: 15,
+                      color: tday.authoringAccentFg,
+                    ),
+                    const SizedBox(width: 4),
+                  ] else ...[
+                    TdayCategoryBadgeAvatar(
+                      tone: cat.tone,
+                      iconName: cat.iconName,
+                      categoryName: cat.name,
+                      size: 22,
+                    ),
+                    const SizedBox(width: TdaySpace.s8),
+                  ],
                   Text(
                     cat.name,
                     style: tt.labelMedium?.copyWith(
@@ -479,15 +937,15 @@ abstract final class TdayAuthoringInputDecoration {
       ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(TdayRadius.md),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: tday.authoringCardBorder),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(TdayRadius.md),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: tday.authoringCardBorder),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(TdayRadius.md),
-        borderSide: BorderSide(color: tday.authoringHeaderBg, width: 1.5),
+        borderSide: BorderSide(color: tday.authoringHeaderBg, width: 2),
       ),
     );
   }

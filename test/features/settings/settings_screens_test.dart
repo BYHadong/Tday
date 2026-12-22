@@ -29,6 +29,9 @@ void main() {
       final store = TdayStore();
       await tester.pumpTday(store: store, _wrap(SettingsScreen()));
 
+      expect(find.text('설정'), findsOneWidget);
+      expect(find.text('클라우드 백업'), findsNothing);
+
       await tester.tap(find.text('Dark'));
       await tester.pumpAndSettle();
       expect(store.themeMode, ThemeMode.dark);
@@ -52,32 +55,46 @@ void main() {
     },
   );
 
-  testWidgets('CategoriesScreen switches tabs and adds category', (
+  testWidgets(
+    'CategoriesScreen switches tabs and adds category on Desktop master-detail',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = TdayStore();
+      await tester.pumpTday(
+        store: store,
+        _wrap(CategoriesScreen(), size: const Size(1440, 900)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('지출').first);
+      await tester.pumpAndSettle();
+      expect(find.text('변경사항 저장'), findsOneWidget);
+
+      await tester.tap(find.text('카테고리 추가'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('category_editor_name_field')),
+        '테스트카테고리',
+      );
+      await tester.tap(find.text('변경사항 저장'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('테스트카테고리'), findsWidgets);
+    },
+  );
+
+  testWidgets('CategoriesScreen edits category type from 시간 to 공통 on mobile', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final store = TdayStore();
     await tester.pumpTday(
       store: store,
-      _wrap(CategoriesScreen(), size: const Size(1440, 900)),
+      _wrap(const CategoriesScreen(), size: const Size(390, 844)),
     );
-
-    await tester.tap(find.text('지출'));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.byIcon(Icons.add).first);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '테스트카테고리');
-    await tester.tap(find.text('저장'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('테스트카테고리'), findsOneWidget);
-  });
-
-  testWidgets('CategoriesScreen edits category type from 시간 to 공통', (
-    tester,
-  ) async {
-    final store = TdayStore();
-    await tester.pumpRoutedScreen(const CategoriesScreen(), store: store);
 
     expect(find.byIcon(Icons.edit_outlined), findsWidgets);
     await tester.tap(find.byIcon(Icons.edit_outlined).first);

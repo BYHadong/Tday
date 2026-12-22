@@ -33,8 +33,50 @@ void main() {
       );
 
       expect(find.text('기간 선택'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('PDF A4 문서 뷰어'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('PDF A4 문서 뷰어'), findsOneWidget);
+      expect(find.textContaining('<!DOCTYPE html>'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Excel·CSV 원본'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Excel·CSV 원본'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('CSV 스프레드시트 뷰어'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('CSV 스프레드시트 뷰어'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Markdown (Obsidian)'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.tap(find.text('Markdown (Obsidian)'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Markdown (Obsidian) 노트 뷰어'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Markdown (Obsidian) 노트 뷰어'), findsOneWidget);
+      expect(find.text('속성 (Properties)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('export_raw_toggle_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('뷰어 보기'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('export_raw_toggle_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('원본 코드'), findsOneWidget);
 
       await tester.tap(find.text('가져오기 (Import)'));
       await tester.pumpAndSettle();

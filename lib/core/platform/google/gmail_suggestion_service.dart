@@ -78,10 +78,7 @@ class HttpGmailSuggestionService implements GmailSuggestionService {
     );
     final listResp = await _client.get(listUri);
     if (listResp.statusCode < 200 || listResp.statusCode >= 300) {
-      throw GoogleApiException(
-        listResp.statusCode,
-        'Gmail 목록 조회 실패 (HTTP ${listResp.statusCode})',
-      );
+      throw GoogleApiException.fromResponse(listResp, 'Gmail 목록 조회 실패');
     }
 
     final listData = jsonDecode(listResp.body) as Map<String, dynamic>;

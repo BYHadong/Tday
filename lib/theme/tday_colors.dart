@@ -109,6 +109,27 @@ class TdayColors extends ThemeExtension<TdayColors> {
     required this.authoringCardBorder,
     required this.authoringAccentBg,
     required this.authoringAccentFg,
+    required this.heroGradientStart,
+    required this.heroGradientMid,
+    required this.heroGradientEnd,
+    required this.ctaGradientEnd,
+    required this.luminousBorder,
+    required this.mintGlowBorder,
+    required this.destructiveBg,
+    required this.destructiveBorder,
+    required this.destructiveFg,
+    required this.shieldBg,
+    required this.shieldBorder,
+    required this.shieldFg,
+    required this.escBg,
+    required this.escBorder,
+    required this.escFg,
+    required this.tabTrackBg,
+    required this.tabTrackBorder,
+    required this.tabActiveBg,
+    required this.tabActiveBorderStart,
+    required this.tabActiveBorderEnd,
+    required this.tabActiveGlow,
   });
 
   // 카테고리 Pill 배경 (파스텔)
@@ -148,6 +169,31 @@ class TdayColors extends ThemeExtension<TdayColors> {
   final Color authoringAccentBg;
   final Color authoringAccentFg;
 
+  // Aurora, luminous CTA, destructive, shield & ESC tokens
+  final Color heroGradientStart;
+  final Color heroGradientMid;
+  final Color heroGradientEnd;
+  final Color ctaGradientEnd;
+  final Color luminousBorder;
+  final Color mintGlowBorder;
+  final Color destructiveBg;
+  final Color destructiveBorder;
+  final Color destructiveFg;
+  final Color shieldBg;
+  final Color shieldBorder;
+  final Color shieldFg;
+  final Color escBg;
+  final Color escBorder;
+  final Color escFg;
+
+  // Pill tab bar tokens (Image 6 unified tab bar)
+  final Color tabTrackBg;
+  final Color tabTrackBorder;
+  final Color tabActiveBg;
+  final Color tabActiveBorderStart;
+  final Color tabActiveBorderEnd;
+  final Color tabActiveGlow;
+
   static const TdayColors light = TdayColors(
     sky: Color(0xFFD3EEFC),
     mint: Color(0xFFCFF3E8),
@@ -164,16 +210,37 @@ class TdayColors extends ThemeExtension<TdayColors> {
     chartLavender: Color(0xFFB1A2EC),
     chartPeach: Color(0xFFFFC48A),
     chartPink: Color(0xFFF4A6C1),
-    authoringHeaderBg: Color(0xFF0B7FC0),
-    authoringHeaderFg: Color(0xFFFFFFFF),
-    authoringBackdrop: Color(0xFFD9EFFC),
+    authoringHeaderBg: Color(0xFFFFFFFF),
+    authoringHeaderFg: Color(0xFF0F1D2B),
+    authoringBackdrop: Color(0xFFF4F7FA),
     authoringCardBg: Color(0xFFFFFFFF),
-    authoringCardFg: Color(0xFF111417),
-    authoringCardMutedFg: Color(0xFF525B65),
-    authoringFieldBg: Color(0xFFF4F6F8),
-    authoringCardBorder: Color(0xFFD8E4EE),
-    authoringAccentBg: Color(0xFF111417),
-    authoringAccentFg: Color(0xFFFFFFFF),
+    authoringCardFg: Color(0xFF0F1D2B),
+    authoringCardMutedFg: Color(0xFF5C6F82),
+    authoringFieldBg: Color(0xFFF7FAFD),
+    authoringCardBorder: Color(0xFFE2ECF4),
+    authoringAccentBg: Color(0xFFE6F4FE),
+    authoringAccentFg: Color(0xFF0B7FC0),
+    heroGradientStart: Color(0xFF0B7FC0),
+    heroGradientMid: Color(0xFF1FA896),
+    heroGradientEnd: Color(0xFF7B64D6),
+    ctaGradientEnd: Color(0xFF248F80),
+    luminousBorder: Color(0xFF7EC8F2),
+    mintGlowBorder: Color(0xFF5EEAD4),
+    destructiveBg: Color(0xFFFFE1DE),
+    destructiveBorder: Color(0xFFFDC3C0),
+    destructiveFg: Color(0xFFC81E1E),
+    shieldBg: Color(0xFFE6F8F2),
+    shieldBorder: Color(0xFF9FD8C8),
+    shieldFg: Color(0xFF0B3B33),
+    escBg: Color(0xFFF1F5F9),
+    escBorder: Color(0xFFCBD5E1),
+    escFg: Color(0xFF1E293B),
+    tabTrackBg: Color(0xFFEDF3F9),
+    tabTrackBorder: Color(0xFFD5E2EF),
+    tabActiveBg: Color(0xFFFFFFFF),
+    tabActiveBorderStart: Color(0xFF7DD3FC),
+    tabActiveBorderEnd: Color(0xFFC4B5FD),
+    tabActiveGlow: Color(0x1F5B8DEF),
   );
 
   static const TdayColors dark = TdayColors(
@@ -192,16 +259,37 @@ class TdayColors extends ThemeExtension<TdayColors> {
     chartLavender: Color(0xFFB1A2EC),
     chartPeach: Color(0xFFFFC48A),
     chartPink: Color(0xFFF4A6C1),
-    authoringHeaderBg: Color(0xFF0A4F78),
+    authoringHeaderBg: Color(0xFF161E27),
     authoringHeaderFg: Color(0xFFEAF6FF),
-    authoringBackdrop: Color(0xFF0B1924),
-    authoringCardBg: Color(0xFF14191F),
-    authoringCardFg: Color(0xFFF5F8FA),
-    authoringCardMutedFg: Color(0xFF9BA5B0),
-    authoringFieldBg: Color(0xFF1E252D),
-    authoringCardBorder: Color(0xFF2B3642),
-    authoringAccentBg: Color(0xFF8CCFF5),
-    authoringAccentFg: Color(0xFF00344F),
+    authoringBackdrop: Color(0xFF0F141A),
+    authoringCardBg: Color(0xFF19222C),
+    authoringCardFg: Color(0xFFF0F6FC),
+    authoringCardMutedFg: Color(0xFF94A3B8),
+    authoringFieldBg: Color(0xFF121920),
+    authoringCardBorder: Color(0xFF2B3846),
+    authoringAccentBg: Color(0xFF123852),
+    authoringAccentFg: Color(0xFF8CCFF5),
+    heroGradientStart: Color(0xFF0E8AD0),
+    heroGradientMid: Color(0xFF25B8A5),
+    heroGradientEnd: Color(0xFF8B74E6),
+    ctaGradientEnd: Color(0xFF2CA594),
+    luminousBorder: Color(0xFF3B82B6),
+    mintGlowBorder: Color(0xFF2DD4BF),
+    destructiveBg: Color(0xFF4C1D1D),
+    destructiveBorder: Color(0xFF7F2D2D),
+    destructiveFg: Color(0xFFFFB4AB),
+    shieldBg: Color(0xFF143D33),
+    shieldBorder: Color(0xFF2A6F5E),
+    shieldFg: Color(0xFFCFF3E8),
+    escBg: Color(0xFF24303D),
+    escBorder: Color(0xFF475569),
+    escFg: Color(0xFFE2E8F0),
+    tabTrackBg: Color(0xFF192128),
+    tabTrackBorder: Color(0xFF2D3843),
+    tabActiveBg: Color(0xFF242F39),
+    tabActiveBorderStart: Color(0xFF56B4E9),
+    tabActiveBorderEnd: Color(0xFFA78BFA),
+    tabActiveGlow: Color(0x38000000),
   );
 
   /// 카테고리 톤 이름(Figma `Category Chip` variant)으로 파스텔 배경색 조회.
@@ -242,6 +330,27 @@ class TdayColors extends ThemeExtension<TdayColors> {
     Color? authoringCardBorder,
     Color? authoringAccentBg,
     Color? authoringAccentFg,
+    Color? heroGradientStart,
+    Color? heroGradientMid,
+    Color? heroGradientEnd,
+    Color? ctaGradientEnd,
+    Color? luminousBorder,
+    Color? mintGlowBorder,
+    Color? destructiveBg,
+    Color? destructiveBorder,
+    Color? destructiveFg,
+    Color? shieldBg,
+    Color? shieldBorder,
+    Color? shieldFg,
+    Color? escBg,
+    Color? escBorder,
+    Color? escFg,
+    Color? tabTrackBg,
+    Color? tabTrackBorder,
+    Color? tabActiveBg,
+    Color? tabActiveBorderStart,
+    Color? tabActiveBorderEnd,
+    Color? tabActiveGlow,
   }) {
     return TdayColors(
       sky: sky ?? this.sky,
@@ -269,6 +378,27 @@ class TdayColors extends ThemeExtension<TdayColors> {
       authoringCardBorder: authoringCardBorder ?? this.authoringCardBorder,
       authoringAccentBg: authoringAccentBg ?? this.authoringAccentBg,
       authoringAccentFg: authoringAccentFg ?? this.authoringAccentFg,
+      heroGradientStart: heroGradientStart ?? this.heroGradientStart,
+      heroGradientMid: heroGradientMid ?? this.heroGradientMid,
+      heroGradientEnd: heroGradientEnd ?? this.heroGradientEnd,
+      ctaGradientEnd: ctaGradientEnd ?? this.ctaGradientEnd,
+      luminousBorder: luminousBorder ?? this.luminousBorder,
+      mintGlowBorder: mintGlowBorder ?? this.mintGlowBorder,
+      destructiveBg: destructiveBg ?? this.destructiveBg,
+      destructiveBorder: destructiveBorder ?? this.destructiveBorder,
+      destructiveFg: destructiveFg ?? this.destructiveFg,
+      shieldBg: shieldBg ?? this.shieldBg,
+      shieldBorder: shieldBorder ?? this.shieldBorder,
+      shieldFg: shieldFg ?? this.shieldFg,
+      escBg: escBg ?? this.escBg,
+      escBorder: escBorder ?? this.escBorder,
+      escFg: escFg ?? this.escFg,
+      tabTrackBg: tabTrackBg ?? this.tabTrackBg,
+      tabTrackBorder: tabTrackBorder ?? this.tabTrackBorder,
+      tabActiveBg: tabActiveBg ?? this.tabActiveBg,
+      tabActiveBorderStart: tabActiveBorderStart ?? this.tabActiveBorderStart,
+      tabActiveBorderEnd: tabActiveBorderEnd ?? this.tabActiveBorderEnd,
+      tabActiveGlow: tabActiveGlow ?? this.tabActiveGlow,
     );
   }
 
@@ -333,6 +463,43 @@ class TdayColors extends ThemeExtension<TdayColors> {
         other.authoringAccentFg,
         t,
       )!,
+      heroGradientStart: Color.lerp(
+        heroGradientStart,
+        other.heroGradientStart,
+        t,
+      )!,
+      heroGradientMid: Color.lerp(heroGradientMid, other.heroGradientMid, t)!,
+      heroGradientEnd: Color.lerp(heroGradientEnd, other.heroGradientEnd, t)!,
+      ctaGradientEnd: Color.lerp(ctaGradientEnd, other.ctaGradientEnd, t)!,
+      luminousBorder: Color.lerp(luminousBorder, other.luminousBorder, t)!,
+      mintGlowBorder: Color.lerp(mintGlowBorder, other.mintGlowBorder, t)!,
+      destructiveBg: Color.lerp(destructiveBg, other.destructiveBg, t)!,
+      destructiveBorder: Color.lerp(
+        destructiveBorder,
+        other.destructiveBorder,
+        t,
+      )!,
+      destructiveFg: Color.lerp(destructiveFg, other.destructiveFg, t)!,
+      shieldBg: Color.lerp(shieldBg, other.shieldBg, t)!,
+      shieldBorder: Color.lerp(shieldBorder, other.shieldBorder, t)!,
+      shieldFg: Color.lerp(shieldFg, other.shieldFg, t)!,
+      escBg: Color.lerp(escBg, other.escBg, t)!,
+      escBorder: Color.lerp(escBorder, other.escBorder, t)!,
+      escFg: Color.lerp(escFg, other.escFg, t)!,
+      tabTrackBg: Color.lerp(tabTrackBg, other.tabTrackBg, t)!,
+      tabTrackBorder: Color.lerp(tabTrackBorder, other.tabTrackBorder, t)!,
+      tabActiveBg: Color.lerp(tabActiveBg, other.tabActiveBg, t)!,
+      tabActiveBorderStart: Color.lerp(
+        tabActiveBorderStart,
+        other.tabActiveBorderStart,
+        t,
+      )!,
+      tabActiveBorderEnd: Color.lerp(
+        tabActiveBorderEnd,
+        other.tabActiveBorderEnd,
+        t,
+      )!,
+      tabActiveGlow: Color.lerp(tabActiveGlow, other.tabActiveGlow, t)!,
     );
   }
 }

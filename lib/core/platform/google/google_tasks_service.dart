@@ -168,9 +168,6 @@ class HttpGoogleTasksService implements GoogleTasksService {
 
   void _throwIfError(http.Response resp, String message) {
     if (resp.statusCode >= 200 && resp.statusCode < 300) return;
-    throw GoogleApiException(
-      resp.statusCode,
-      '$message (HTTP ${resp.statusCode})',
-    );
+    throw GoogleApiException.fromResponse(resp, message);
   }
 }

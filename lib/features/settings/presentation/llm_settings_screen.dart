@@ -22,7 +22,7 @@ class LlmSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _LlmSettingsScreenState extends ConsumerState<LlmSettingsScreen> {
-  static const double _maxWideWidth = 840;
+  static const double _maxWideWidth = 1080;
   static const double _wideBreakpoint = 1024;
 
   @override
@@ -73,41 +73,82 @@ class _LlmSettingsScreenState extends ConsumerState<LlmSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= _wideBreakpoint;
+    final hideAppBar = TdayDesktopShellScope.isActive(context) && isWide;
     final config = ref.watch(tdayStoreProvider.select((s) => s.llmConfig));
     final runtime = ref.watch(llmRuntimeProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text(LlmStrings.title)),
+      appBar: hideAppBar ? null : AppBar(title: const Text(LlmStrings.title)),
       body: TdayStateView(
         mode: ref.watch(uiStateModeProvider),
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: isWide ? _maxWideWidth : double.infinity,
             ),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(
-                TdaySpace.s16,
-                TdaySpace.s16,
-                TdaySpace.s16,
+              padding: EdgeInsets.fromLTRB(
+                isWide ? TdaySpace.s24 : TdaySpace.s16,
+                isWide ? TdaySpace.s24 : TdaySpace.s16,
+                isWide ? TdaySpace.s24 : TdaySpace.s16,
                 TdaySpace.listBottom,
               ),
               children: [
                 HardwareCard(state: runtime),
                 const SizedBox(height: TdaySpace.s16),
-                RuntimeCard(state: runtime, activeModel: config.modelName),
-                const SizedBox(height: TdaySpace.s16),
-                ModelsCard(state: runtime, activeModel: config.modelName),
-                const SizedBox(height: TdaySpace.s16),
-                Card(
-                  child: SwitchListTile(
-                    value: !config.isLocalOnly,
-                    onChanged: _onToggleByok,
-                    title: const Text(LlmStrings.byokTitle),
-                    subtitle: const Text(LlmStrings.byokSubtitle),
+                if (isWide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 6,
+                        child: ModelsCard(
+                          state: runtime,
+                          activeModel: config.modelName,
+                        ),
+                      ),
+                      const SizedBox(width: TdaySpace.s16),
+                      Expanded(
+                        flex: 4,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            RuntimeCard(
+                              state: runtime,
+                              activeModel: config.modelName,
+                            ),
+                            const SizedBox(height: TdaySpace.s16),
+                            Card(
+                              child: SwitchListTile(
+                                value: !config.isLocalOnly,
+                                onChanged: _onToggleByok,
+                                title: const Text(LlmStrings.byokTitle),
+                                subtitle: const Text(LlmStrings.byokSubtitle),
+                              ),
+                            ),
+                            const SizedBox(height: TdaySpace.s16),
+                            const ByokCloudCard(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  RuntimeCard(state: runtime, activeModel: config.modelName),
+                  const SizedBox(height: TdaySpace.s16),
+                  ModelsCard(state: runtime, activeModel: config.modelName),
+                  const SizedBox(height: TdaySpace.s16),
+                  Card(
+                    child: SwitchListTile(
+                      value: !config.isLocalOnly,
+                      onChanged: _onToggleByok,
+                      title: const Text(LlmStrings.byokTitle),
+                      subtitle: const Text(LlmStrings.byokSubtitle),
+                    ),
                   ),
-                ),
-                const SizedBox(height: TdaySpace.s16),
-                const ByokCloudCard(),
+                  const SizedBox(height: TdaySpace.s16),
+                  const ByokCloudCard(),
+                ],
               ],
             ),
           ),

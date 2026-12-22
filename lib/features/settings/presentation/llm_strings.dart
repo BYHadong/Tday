@@ -34,6 +34,7 @@ abstract final class LlmStrings {
   static const String notRunning =
       'Ollama가 실행 중이 아닙니다. ollama.com에서 Ollama를 설치하고 실행한 뒤 다시 확인하세요.';
   static const String recheck = '다시 확인';
+  static const String installOllama = 'Ollama 설치 (ollama.com)';
   static const String testExtraction = '추출 테스트';
   static String activeModel(String tag) => '사용 중인 모델: $tag';
   static const String activeModelMissing =

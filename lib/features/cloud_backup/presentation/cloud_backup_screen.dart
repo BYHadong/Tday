@@ -11,8 +11,10 @@ import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_target.dart';
 import '../../../core/platform/local_backup_service.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
-import '../../../theme/tday_theme.dart';
 import '../../../core/widgets/tday_state_view.dart';
+import '../../../theme/tday_theme.dart';
+import '../../integrations/data/integration_settings.dart';
+import '../../integrations/presentation/google_service_dropdown.dart';
 
 /// SCR-014: 클라우드 백업 (Google Drive + OneDrive 자동 암호화 백업 및 3단계 복원).
 class CloudBackupScreen extends ConsumerStatefulWidget {
@@ -26,6 +28,13 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
   OAuthAccount? _googleAccount;
   OAuthAccount? _msAccount;
   bool _accountsLoaded = false;
+  bool _googleExpanded = false;
+  bool _googleApplying = false;
+  Set<GoogleServiceOption> _googleDraftSelection = {
+    GoogleServiceOption.driveBackup,
+    ...GoogleServiceOption.defaultInitialSelection,
+  };
+  bool _googleDraftEdited = false;
 
   final Map<CloudBackupTargetId, List<CloudBackupSnapshot>> _snapshots = {};
   final Map<CloudBackupTargetId, bool> _loadingLists = {};
@@ -94,12 +103,27 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     final ms = await _safeCurrentAccount(
       ref.read(microsoftOAuthSessionProvider),
     );
+    final intSettings = await ref
+        .read(integrationSettingsProvider.notifier)
+        .ensureLoaded();
     if (!mounted) return;
     final backupState = ref.read(cloudBackupSchedulerProvider);
     setState(() {
       _googleAccount = google;
       _msAccount = ms;
       _accountsLoaded = true;
+      if (!_googleDraftEdited) {
+        final active = GoogleServiceOption.fromSettings(
+          intSettings,
+          driveEnabledOverride: backupState.driveEnabled,
+        );
+        _googleDraftSelection = (google == null && active.isEmpty)
+            ? {
+                GoogleServiceOption.driveBackup,
+                ...GoogleServiceOption.defaultInitialSelection,
+              }
+            : active;
+      }
       if (google != null &&
           !OAuthScopes.hasAllScopes(
             google.grantedScopes,
@@ -125,6 +149,62 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     if (ms != null &&
         OAuthScopes.hasAllScopes(ms.grantedScopes, OAuthScopes.oneDrive)) {
       unawaited(_refreshSnapshots(CloudBackupTargetId.oneDrive));
+    }
+  }
+
+  Future<void> _applyGoogleSelectionFromCard() async {
+    setState(() => _googleApplying = true);
+    try {
+      final account = await applyGoogleServiceSelection(
+        ref: ref,
+        selected: _googleDraftSelection,
+      );
+      if (!mounted) return;
+      setState(() {
+        _googleAccount = account;
+        _accountsLoaded = true;
+        _googleDraftEdited = false;
+        _listErrors.remove(CloudBackupTargetId.googleDrive);
+      });
+      if (_googleDraftSelection.contains(GoogleServiceOption.driveBackup) &&
+          account != null &&
+          OAuthScopes.hasAllScopes(
+            account.grantedScopes,
+            OAuthScopes.googleDrive,
+          )) {
+        unawaited(_refreshSnapshots(CloudBackupTargetId.googleDrive));
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _googleDraftSelection.isEmpty
+                ? 'Google 서비스 연동이 해제되었습니다.'
+                : '선택한 Google 항목(${_googleDraftSelection.length}개) 연동이 적용되었습니다.',
+          ),
+        ),
+      );
+    } on OAuthException catch (e) {
+      if (!mounted) return;
+      if (!e.cancelled) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            action: SnackBarAction(
+              label: '계정 설정',
+              onPressed: () async {
+                await context.push(TdayRoute.integrations);
+                if (mounted) await _loadAccountsAndLists();
+              },
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('연결 실패: $e')));
+    } finally {
+      if (mounted) setState(() => _googleApplying = false);
     }
   }
 
@@ -502,6 +582,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
   Widget build(BuildContext context) {
     final mode = ref.watch(uiStateModeProvider);
     final backupState = ref.watch(cloudBackupSchedulerProvider);
+    final intSettings = ref.watch(integrationSettingsProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -530,12 +611,14 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
               target: CloudBackupTargetId.googleDrive,
               account: _googleAccount,
               state: backupState,
+              intSettings: intSettings,
             ),
             const SizedBox(height: TdaySpace.s16),
             _buildTargetCard(
               target: CloudBackupTargetId.oneDrive,
               account: _msAccount,
               state: backupState,
+              intSettings: intSettings,
             ),
           ],
         ),
@@ -635,12 +718,127 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     required CloudBackupTargetId target,
     required OAuthAccount? account,
     required CloudBackupState state,
+    required IntegrationSettings intSettings,
   }) {
     final enabled = state.isTargetEnabled(target);
     final status = state.statusOf(target);
     final snapshots = _snapshots[target] ?? const [];
     final isLoading = _loadingLists[target] ?? false;
     final listError = _listErrors[target];
+    final isGoogle = target == CloudBackupTargetId.googleDrive;
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final activeGoogleSet = isGoogle
+        ? GoogleServiceOption.fromSettings(
+            intSettings,
+            driveEnabledOverride: enabled,
+          )
+        : const <GoogleServiceOption>{};
+
+    final headerRow = Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(target.displayName, style: text.titleMedium),
+                  if (isGoogle) ...[
+                    const SizedBox(width: TdaySpace.s8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.primaryContainer,
+                        borderRadius: BorderRadius.circular(TdayRadius.sm),
+                      ),
+                      child: Text(
+                        '${activeGoogleSet.length}/4 연동',
+                        style: text.labelSmall?.copyWith(
+                          color: cs.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: TdaySpace.s4),
+                    Icon(
+                      _googleExpanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: cs.primary,
+                    ),
+                  ],
+                ],
+              ),
+              Text(
+                !_accountsLoaded
+                    ? '계정 확인 중...'
+                    : (account != null
+                          ? '연결됨: ${account.email}'
+                          : '계정이 연결되지 않았습니다.'),
+                style: text.bodySmall,
+              ),
+              if (isGoogle)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    _googleExpanded
+                        ? '연동할 항목을 아래에서 체크한 뒤 적용해 주세요.'
+                        : '눌러서 연동할 Google 서비스 4개 선택 (${GoogleServiceOption.summaryText(activeGoogleSet)})',
+                    style: text.labelSmall?.copyWith(color: cs.primary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (account == null)
+          OutlinedButton(
+            onPressed: () => _signInAndEnableTarget(
+              target,
+              askConsent: true,
+              enableTarget: true,
+            ),
+            child: const Text('계정 연결'),
+          )
+        else
+          Switch(
+            value: enabled,
+            onChanged: (v) async {
+              if (v &&
+                  !OAuthScopes.hasAllScopes(
+                    account.grantedScopes,
+                    _scopesFor(target),
+                  )) {
+                await _signInAndEnableTarget(
+                  target,
+                  askConsent: false,
+                  enableTarget: true,
+                );
+                return;
+              }
+              await ref
+                  .read(cloudBackupSchedulerProvider.notifier)
+                  .setTargetEnabled(target, v);
+              if (isGoogle && mounted) {
+                setState(() {
+                  if (v) {
+                    _googleDraftSelection.add(GoogleServiceOption.driveBackup);
+                  } else {
+                    _googleDraftSelection.remove(
+                      GoogleServiceOption.driveBackup,
+                    );
+                  }
+                });
+              }
+            },
+          ),
+      ],
+    );
 
     return Card(
       child: Padding(
@@ -648,59 +846,66 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        target.displayName,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        !_accountsLoaded
-                            ? '계정 확인 중...'
-                            : (account != null
-                                  ? '연결됨: ${account.email}'
-                                  : '계정이 연결되지 않았습니다.'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
+            if (isGoogle)
+              InkWell(
+                key: const ValueKey('cloud_backup_google_expand_trigger'),
+                borderRadius: BorderRadius.circular(TdayRadius.sm),
+                onTap: () {
+                  setState(() {
+                    _googleExpanded = !_googleExpanded;
+                    if (_googleExpanded && !_googleDraftEdited) {
+                      _googleDraftSelection =
+                          (account == null && activeGoogleSet.isEmpty)
+                          ? {
+                              GoogleServiceOption.driveBackup,
+                              ...GoogleServiceOption.defaultInitialSelection,
+                            }
+                          : Set<GoogleServiceOption>.from(activeGoogleSet);
+                    }
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: headerRow,
                 ),
-                if (account == null)
-                  OutlinedButton(
-                    onPressed: () => _signInAndEnableTarget(
-                      target,
-                      askConsent: true,
-                      enableTarget: true,
-                    ),
-                    child: const Text('계정 연결'),
-                  )
-                else
-                  Switch(
-                    value: enabled,
-                    onChanged: (v) async {
-                      if (v &&
-                          !OAuthScopes.hasAllScopes(
-                            account.grantedScopes,
-                            _scopesFor(target),
-                          )) {
-                        await _signInAndEnableTarget(
-                          target,
-                          askConsent: false,
-                          enableTarget: true,
-                        );
-                        return;
-                      }
-                      await ref
-                          .read(cloudBackupSchedulerProvider.notifier)
-                          .setTargetEnabled(target, v);
-                    },
-                  ),
-              ],
-            ),
+              )
+            else
+              headerRow,
+            if (isGoogle)
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: _googleExpanded
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: TdaySpace.s12),
+                        child: GoogleInlineServiceChecklist(
+                          selected: _googleDraftSelection,
+                          activeSet: activeGoogleSet,
+                          account: account,
+                          busy: _googleApplying,
+                          itemKeyPrefix: 'cloud_backup_google_item',
+                          onChanged: (next) => setState(() {
+                            _googleDraftSelection = next;
+                            _googleDraftEdited = true;
+                          }),
+                          onCollapse: () =>
+                              setState(() => _googleExpanded = false),
+                          collapseLabel: '접기',
+                          applyButtonKey: const ValueKey(
+                            'cloud_backup_google_apply_button',
+                          ),
+                          applyLabel: account == null
+                              ? '선택 항목 연결'
+                              : (_googleDraftSelection.any(
+                                      (o) => !o.isGrantedIn(account),
+                                    )
+                                    ? '권한 허용 및 적용'
+                                    : '선택 항목 적용'),
+                          onApply: _applyGoogleSelectionFromCard,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
             if (status.lastSuccessUtc != null)
               Padding(
                 padding: const EdgeInsets.only(top: TdaySpace.s4),

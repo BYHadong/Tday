@@ -126,4 +126,52 @@ void main() {
       expect(store.activities.any((a) => a.id == 'midnight_1'), isTrue);
     },
   );
+
+  testWidgets(
+    'Desktop 1440x900 renders timeline-2 4-column spine and Quick Authoring Hub',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = TdayStore(clock: () => fixedNow);
+      await tester.pumpTday(
+        store: store,
+        wrap(TimelineScreen(clock: () => fixedNow)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('오전'), findsOneWidget);
+      expect(find.text('오후'), findsOneWidget);
+      expect(find.text('저녁'), findsOneWidget);
+      expect(find.text('야간'), findsOneWidget);
+      expect(find.text('빠른 카드 작성'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Mobile 390x844 renders timeline-3 ruler, switches slot, and handles 1.3x text scale',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = TdayStore(clock: () => fixedNow);
+      await tester.pumpTday(
+        store: store,
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: wrap(TimelineScreen(clock: () => fixedNow)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('07시'), findsOneWidget);
+      expect(find.text('18시'), findsOneWidget);
+      await tester.tap(find.text('18시'));
+      await tester.pumpAndSettle();
+      expect(find.text('18:00'), findsOneWidget);
+    },
+  );
 }

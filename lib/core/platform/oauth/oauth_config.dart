@@ -1,4 +1,6 @@
 import '../secret_store.dart';
+import 'oauth_local_defines_stub.dart'
+    if (dart.library.io) 'oauth_local_defines_io.dart';
 
 const String _googleDesktopClientIdEnv = String.fromEnvironment(
   'TDAY_GOOGLE_DESKTOP_CLIENT_ID',
@@ -31,29 +33,53 @@ class OAuthClientConfig {
     String? googleDesktopClientIdOverride,
     String? googleServerClientIdOverride,
     String? msClientIdOverride,
+    String? localDefinesPath,
   }) async {
     final storedSecret = await secretStore.read(
       SecretKeys.googleDesktopClientSecret,
     );
+    final needsLocalFallback =
+        localDefinesPath != null ||
+        _googleDesktopClientIdEnv.trim().isEmpty ||
+        _googleDesktopClientSecretEnv.trim().isEmpty ||
+        _googleServerClientIdEnv.trim().isEmpty ||
+        _msClientIdEnv.trim().isEmpty;
+    final localDefines = needsLocalFallback
+        ? await loadLocalDartDefines(explicitPath: localDefinesPath)
+        : const <String, String>{};
     return OAuthClientConfig(
       googleDesktopClientId: _pick(
         googleDesktopClientIdOverride,
         _googleDesktopClientIdEnv,
+        localDefines['TDAY_GOOGLE_DESKTOP_CLIENT_ID'] ?? '',
       ),
       googleDesktopClientSecret: _pick(
         storedSecret,
         _googleDesktopClientSecretEnv,
+        localDefines['TDAY_GOOGLE_DESKTOP_CLIENT_SECRET'] ?? '',
       ),
       googleServerClientId: _pick(
         googleServerClientIdOverride,
         _googleServerClientIdEnv,
+        localDefines['TDAY_GOOGLE_SERVER_CLIENT_ID'] ?? '',
       ),
-      microsoftClientId: _pick(msClientIdOverride, _msClientIdEnv),
+      microsoftClientId: _pick(
+        msClientIdOverride,
+        _msClientIdEnv,
+        localDefines['TDAY_MS_CLIENT_ID'] ?? '',
+      ),
     );
   }
 
-  static String _pick(String? override, String fallback) {
+  static String _pick(
+    String? override,
+    String envFallback, [
+    String localFallback = '',
+  ]) {
     final trimmed = override?.trim() ?? '';
-    return trimmed.isNotEmpty ? trimmed : fallback.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    final envTrimmed = envFallback.trim();
+    if (envTrimmed.isNotEmpty) return envTrimmed;
+    return localFallback.trim();
   }
 }

@@ -29,10 +29,12 @@ class QuickCaptureSheet extends StatefulWidget {
 class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
   final _controller = TextEditingController();
   final _amountController = TextEditingController();
+  final Set<String> _selectedTags = {'학업/일정', '카페·간식'};
   String? _selectedMood;
   String? _receiptPath;
 
   static const _quickTemplates = ['아메리카노 한 잔', '점심 식사', '지하철 이동', '저녁 산책'];
+  static const _tagOptions = ['학업/일정', '카페·간식', '식비', '루틴'];
 
   static const _quickAmounts = [
     ('4,500원', 4500),
@@ -55,12 +57,40 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     super.dispose();
   }
 
+  void _reset() {
+    setState(() {
+      _controller.clear();
+      _amountController.clear();
+      _selectedMood = null;
+      _receiptPath = null;
+      _selectedTags
+        ..clear()
+        ..addAll(['학업/일정', '카페·간식']);
+    });
+  }
+
+  int? _parsedAmount() {
+    final explicit = int.tryParse(
+      _amountController.text.replaceAll(RegExp(r'[^0-9]'), ''),
+    );
+    if (explicit != null && explicit > 0) return explicit;
+    final match = RegExp(r'([0-9,]+)\s*원').firstMatch(_controller.text);
+    if (match == null) return null;
+    return int.tryParse(match.group(1)!.replaceAll(',', ''));
+  }
+
+  String _parsedScheduleTitle() {
+    final raw = _controller.text.trim();
+    if (raw.isEmpty) return '예정 · 활동 자동 감지';
+    final cleaned = raw.replaceAll(RegExp(r'[0-9,]+\s*원'), '').trim();
+    if (cleaned.isEmpty) return raw;
+    return cleaned.length > 24 ? '${cleaned.substring(0, 24)}…' : cleaned;
+  }
+
   void _submit() {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-    final amount = int.tryParse(
-      _amountController.text.replaceAll(RegExp(r'[^0-9]'), ''),
-    );
+    final amount = _parsedAmount();
     if (widget.onSaveRichNote != null) {
       widget.onSaveRichNote!(
         text,
@@ -79,18 +109,26 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
   @override
   Widget build(BuildContext context) {
     final tday = context.tdayColors;
+    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final parsedAmt = _parsedAmount();
+    final scheduleTitle = _parsedScheduleTitle();
 
     return TdayAuthoringShell(
-      heroIcon: Icons.bolt_outlined,
-      title: '3초 빠른 기록',
-      subtitle: '메모·지출·기분을 한 번에 남기세요',
-      submitLabel: '저장',
+      heroIcon: Icons.bolt_rounded,
+      title: 'AI 3초 빠른 기록',
+      subtitle: '자연어 한 줄 입력으로 일정·지출·루틴을 자동 분류합니다',
+      leadingFooterAction: TextButton(
+        onPressed: _reset,
+        child: const Text('초기화'),
+      ),
+      submitLabel: '3초 기록 저장',
       onSubmit: _submit,
       children: [
         TdayAuthoringSectionCard(
           icon: Icons.edit_note_outlined,
           title: '무엇을 기록할까요?',
+          badgeText: '✨ 실시간 엔티티 추출',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -98,35 +136,36 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
                 controller: _controller,
                 autofocus: true,
                 maxLines: 2,
-                decoration: TdayAuthoringInputDecoration.of(
-                  context,
-                  hintText: '예: 성수 카페에서 아메리카노 4,800원',
-                  prefixIcon: Icons.notes_outlined,
-                ),
+                onChanged: (_) => setState(() {}),
+                decoration:
+                    TdayAuthoringInputDecoration.of(
+                      context,
+                      hintText: '내일 오후 2시 공학관 402호 팀 최종 발표, 끝나고 카페 4,500원',
+                      prefixIcon: Icons.auto_awesome,
+                    ).copyWith(
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(TdayRadius.lg),
+                        borderSide: BorderSide(color: cs.primary, width: 1.5),
+                      ),
+                    ),
               ),
               const SizedBox(height: TdaySpace.s8),
               TdayAuthoringQuickChips(
                 labels: _quickTemplates,
                 onTap: (tpl) {
-                  _controller.text = tpl;
-                  _controller.selection = TextSelection.collapsed(
-                    offset: tpl.length,
-                  );
+                  setState(() {
+                    _controller.text = tpl;
+                    _controller.selection = TextSelection.collapsed(
+                      offset: tpl.length,
+                    );
+                  });
                 },
               ),
-            ],
-          ),
-        ),
-        TdayAuthoringSectionCard(
-          icon: Icons.payments_outlined,
-          title: '금액',
-          badgeText: '선택',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+              const SizedBox(height: TdaySpace.s12),
               TextField(
                 controller: _amountController,
                 keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '금액 (선택, 원)',
@@ -139,19 +178,116 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
                 labels: [for (final item in _quickAmounts) item.$1],
                 onTap: (label) {
                   final match = _quickAmounts.firstWhere((e) => e.$1 == label);
-                  _amountController.text = match.$2.toString();
+                  setState(() => _amountController.text = match.$2.toString());
+                },
+              ),
+              const SizedBox(height: TdaySpace.s12),
+              Text(
+                'AI 실시간 파싱 결과',
+                style: tt.labelSmall?.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isNarrow = constraints.maxWidth < 420;
+                  final scheduleCard = _QuickParsePreviewCard(
+                    accentColor: cs.tertiary,
+                    bgColor: tday.lavender.withValues(alpha: 0.35),
+                    borderColor: cs.tertiary.withValues(alpha: 0.35),
+                    badgeBg: tday.lavender,
+                    badgeFg: tday.onPastel,
+                    badgeLabel: _controller.text.trim().isEmpty ? '메모' : '예정',
+                    title: scheduleTitle,
+                    subtitle: '로컬 일정 · 메모 자동 분류',
+                  );
+                  final expenseCard = _QuickParsePreviewCard(
+                    accentColor: cs.secondary,
+                    bgColor: tday.mint.withValues(alpha: 0.35),
+                    borderColor: cs.secondary.withValues(alpha: 0.35),
+                    badgeBg: tday.mint,
+                    badgeFg: tday.onPastel,
+                    badgeLabel: '지출',
+                    title: parsedAmt != null
+                        ? formatKrw(parsedAmt)
+                        : '금액 자동 감지',
+                    subtitle: _receiptPath != null ? '영수증 첨부됨' : '오늘 지출 자동 반영',
+                    isTabularTitle: true,
+                    onTap: () => setState(
+                      () => _receiptPath = _receiptPath == null
+                          ? 'local://receipt_${DateTime.now().millisecondsSinceEpoch}.jpg'
+                          : null,
+                    ),
+                  );
+                  if (isNarrow) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        scheduleCard,
+                        const SizedBox(height: TdaySpace.s8),
+                        expenseCard,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: scheduleCard),
+                      const SizedBox(width: TdaySpace.s8),
+                      Expanded(child: expenseCard),
+                    ],
+                  );
                 },
               ),
             ],
           ),
         ),
         TdayAuthoringSectionCard(
-          icon: Icons.mood_outlined,
-          title: '기분 · 영수증',
-          badgeText: '선택',
+          icon: Icons.category_outlined,
+          title: '자동 분류 카테고리 & 신뢰도',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Wrap(
+                spacing: TdaySpace.s8,
+                runSpacing: TdaySpace.s8,
+                children: [
+                  for (final tag in _tagOptions)
+                    FilterChip(
+                      label: Text(
+                        _selectedTags.contains(tag) ? '✓ $tag' : tag,
+                        style: tt.labelSmall?.copyWith(
+                          color: _selectedTags.contains(tag)
+                              ? tday.authoringAccentFg
+                              : tday.authoringCardMutedFg,
+                          fontWeight: _selectedTags.contains(tag)
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      selected: _selectedTags.contains(tag),
+                      showCheckmark: false,
+                      selectedColor: tday.authoringAccentBg,
+                      side: BorderSide(
+                        color: _selectedTags.contains(tag)
+                            ? cs.primary
+                            : tday.authoringCardBorder,
+                      ),
+                      shape: const StadiumBorder(),
+                      onSelected: (selected) {
+                        setState(() {
+                          if (selected) {
+                            _selectedTags.add(tag);
+                          } else {
+                            _selectedTags.remove(tag);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: TdaySpace.s12),
               TdayAuthoringIconTileRow<String>(
                 options: _moodOptions,
                 selected: _selectedMood,
@@ -160,57 +296,105 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
                 ),
               ),
               const SizedBox(height: TdaySpace.s12),
-              InkWell(
-                onTap: () => setState(
-                  () => _receiptPath = _receiptPath == null
-                      ? 'local://receipt_${DateTime.now().millisecondsSinceEpoch}.jpg'
-                      : null,
-                ),
-                borderRadius: BorderRadius.circular(TdayRadius.md),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TdaySpace.s12,
-                    vertical: TdaySpace.s8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _receiptPath != null
-                        ? tday.authoringAccentBg
-                        : tday.authoringFieldBg,
-                    borderRadius: BorderRadius.circular(TdayRadius.md),
-                    border: Border.all(
-                      color: _receiptPath != null
-                          ? tday.authoringAccentBg
-                          : tday.authoringCardBorder,
-                    ),
-                  ),
-                  child: Row(
+              const TdayAiConfidenceShieldBar(label: '로컬 LLM 신뢰도', percent: 96),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuickParsePreviewCard extends StatelessWidget {
+  const _QuickParsePreviewCard({
+    required this.accentColor,
+    required this.bgColor,
+    required this.borderColor,
+    required this.badgeBg,
+    required this.badgeFg,
+    required this.badgeLabel,
+    required this.title,
+    required this.subtitle,
+    this.isTabularTitle = false,
+    this.onTap,
+  });
+
+  final Color accentColor;
+  final Color bgColor;
+  final Color borderColor;
+  final Color badgeBg;
+  final Color badgeFg;
+  final String badgeLabel;
+  final String title;
+  final String subtitle;
+  final bool isTabularTitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final tday = context.tdayColors;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(TdayRadius.lg),
+      child: Container(
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(TdayRadius.lg),
+          border: Border.all(color: borderColor),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 4, color: accentColor),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(TdaySpace.s12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.receipt_long_outlined,
-                        size: 18,
-                        color: _receiptPath != null
-                            ? tday.authoringAccentFg
-                            : tday.authoringCardFg,
-                      ),
-                      const SizedBox(width: TdaySpace.s8),
-                      Expanded(
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(TdayRadius.full),
+                        ),
                         child: Text(
-                          _receiptPath == null ? '영수증 첨부' : '영수증 첨부됨',
-                          style: tt.labelMedium?.copyWith(
-                            color: _receiptPath != null
-                                ? tday.authoringAccentFg
-                                : tday.authoringCardFg,
+                          badgeLabel,
+                          style: tt.labelSmall?.copyWith(
+                            color: badgeFg,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                      Icon(
-                        _receiptPath == null
-                            ? Icons.add_circle_outline
-                            : Icons.check_circle,
-                        size: 18,
-                        color: _receiptPath != null
-                            ? tday.authoringAccentFg
-                            : tday.authoringCardMutedFg,
+                      const SizedBox(height: 6),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            (isTabularTitle
+                                    ? tt.titleSmall?.tabular
+                                    : tt.titleSmall)
+                                ?.copyWith(
+                                  color: tday.authoringCardFg,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.labelSmall?.copyWith(
+                          color: tday.authoringCardMutedFg,
+                        ),
                       ),
                     ],
                   ),
@@ -219,7 +403,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

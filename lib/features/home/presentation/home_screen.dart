@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
+import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart' hide TdayTone;
+import '../../calendar/presentation/upcoming_todo_bundler.dart';
 import 'diary_sheet.dart';
 import 'home_widgets.dart';
 
@@ -21,9 +23,18 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final store = ref.watch(tdayStoreProvider);
     final uiMode = ref.watch(uiStateModeProvider);
+    final calSummaries = {
+      for (final c in ref.watch(googleSyncControllerProvider).calendars)
+        c.id: c.summary,
+    };
     final now = clock().toLocal();
     final dayStart = DateTime(now.year, now.month, now.day);
     final todayBlocks = _blocksForDay(store, dayStart);
+    final upcomingSummary = buildUpcomingHomeBundles(
+      allTodos: store.todos,
+      nowLocal: now,
+      calendarSummariesById: calSummaries,
+    );
     final isEmpty =
         uiMode == UiStateMode.content &&
         todayBlocks.isEmpty &&
@@ -34,22 +45,34 @@ class HomeScreen extends ConsumerWidget {
     void openStats() => context.push(TdayRoute.stats);
     void openCalendar() => context.go(TdayRoute.calendar);
     void openSubscriptions() => context.go(TdayRoute.ledger);
+    void openDiary() => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => DiaryDetailSheet(initialDate: DateTime.now()),
+    );
+
+    final width = MediaQuery.sizeOf(context).width;
+    final hideInnerHeader =
+        TdayDesktopShellScope.isActive(context) && width >= 1024;
 
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            _HomeHeader(
-              now: now,
-              isConnected: store.appSettings.isLanConnected,
-              pendingSyncCount: store.pendingQueueCount,
-              onOpenSearch: () => context.push(TdayRoute.search),
-              onOpenPairing: () => context.push(TdayRoute.pairing),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: TdaySpace.s16),
-              child: HomeDiaryBriefingCard(),
-            ),
+            if (!hideInnerHeader) ...[
+              _HomeHeader(
+                now: now,
+                isConnected: store.appSettings.isLanConnected,
+                pendingSyncCount: store.pendingQueueCount,
+                onOpenSearch: () => context.push(TdayRoute.search),
+                onOpenPairing: () => context.push(TdayRoute.pairing),
+              ),
+              if (width >= 600)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: TdaySpace.s16),
+                  child: HomeDiaryBriefingCard(),
+                ),
+            ],
             Expanded(
               child: TdayStateView(
                 mode: mode,
@@ -68,10 +91,12 @@ class HomeScreen extends ConsumerWidget {
                         now: now,
                         dayStart: dayStart,
                         todayBlocks: todayBlocks,
+                        upcomingSummary: upcomingSummary,
                         onOpenTimeline: openTimeline,
                         onOpenStats: openStats,
                         onOpenCalendar: openCalendar,
                         onOpenSubscriptions: openSubscriptions,
+                        onOpenDiary: openDiary,
                       );
                     }
                     return _CompactHomeBody(
@@ -79,10 +104,13 @@ class HomeScreen extends ConsumerWidget {
                       now: now,
                       dayStart: dayStart,
                       todayBlocks: todayBlocks,
+                      upcomingSummary: upcomingSummary,
                       isMedium: isMedium,
                       onOpenTimeline: openTimeline,
                       onOpenStats: openStats,
                       onOpenCalendar: openCalendar,
+                      onOpenSubscriptions: openSubscriptions,
+                      onOpenDiary: openDiary,
                     );
                   },
                 ),
@@ -133,18 +161,19 @@ class _HomeHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: TdaySpace.s16,
-        vertical: TdaySpace.s12,
+        vertical: TdaySpace.s8,
       ),
       child: Row(
         children: [
           Expanded(
             child: Text(
               dateText,
-              style: Theme.of(context).textTheme.titleLarge?.tabular,
+              style: Theme.of(context).textTheme.titleLarge?.tabular
+                  .copyWith(fontWeight: FontWeight.w700),
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (onOpenSearch != null)
+          if (onOpenSearch != null && !isCompact)
             IconButton(
               onPressed: onOpenSearch,
               tooltip: '검색',
@@ -170,37 +199,104 @@ class _CompactHomeBody extends StatelessWidget {
     required this.now,
     required this.dayStart,
     required this.todayBlocks,
+    required this.upcomingSummary,
     required this.isMedium,
     this.onOpenTimeline,
     this.onOpenStats,
     this.onOpenCalendar,
+    this.onOpenSubscriptions,
+    this.onOpenDiary,
   });
 
   final TdayStore store;
   final DateTime now;
   final DateTime dayStart;
   final List<ActivityBlock> todayBlocks;
+  final UpcomingBundleSummary upcomingSummary;
   final bool isMedium;
   final ValueChanged<String?>? onOpenTimeline;
   final VoidCallback? onOpenStats;
   final VoidCallback? onOpenCalendar;
+  final VoidCallback? onOpenSubscriptions;
+  final VoidCallback? onOpenDiary;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final briefing = _briefingText(todayBlocks.length, upcomingSummary);
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         TdaySpace.s16,
-        TdaySpace.s16,
+        TdaySpace.s8,
         TdaySpace.s16,
         TdaySpace.listBottom,
       ),
       children: [
-        _SummaryRingsRow(store: store, now: now, onOpenStats: onOpenStats),
-        const SizedBox(height: TdaySpace.s12),
-        AiBriefingBanner(
-          summary: _briefingText(store, todayBlocks.length),
-          onTap: () => onOpenTimeline?.call(null),
-        ),
+        if (!isMedium)
+          // Mobile Hero Summary Card (`13:18`)
+          Container(
+            padding: const EdgeInsets.all(TdaySpace.s12),
+            decoration: BoxDecoration(
+              color: cs.primaryContainer,
+              borderRadius: BorderRadius.circular(TdayRadius.lg),
+              border: Border.all(
+                color: cs.primary.withValues(alpha: 0.45),
+                width: 1.25,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SummaryRingsRow(
+                  store: store,
+                  now: now,
+                  ringSize: 64,
+                  onOpenStats: onOpenStats,
+                ),
+                const SizedBox(height: TdaySpace.s8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                    vertical: TdaySpace.s8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(TdayRadius.md),
+                    border: Border.all(color: cs.outlineVariant),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.auto_awesome, size: 15, color: cs.tertiary),
+                      const SizedBox(width: TdaySpace.s8),
+                      Expanded(
+                        child: Text(
+                          briefing,
+                          style: tt.bodySmall,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (onOpenDiary != null)
+                        TextButton(
+                          onPressed: onOpenDiary,
+                          child: const Text('일기'),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          _SummaryRingsRow(store: store, now: now, onOpenStats: onOpenStats),
+          const SizedBox(height: TdaySpace.s12),
+          AiBriefingBanner(
+            summary: briefing,
+            onTap: () => onOpenTimeline?.call(null),
+          ),
+        ],
         _QuickNoteInboxCard(store: store),
         const SizedBox(height: TdaySpace.s16),
         if (isMedium)
@@ -218,6 +314,7 @@ class _CompactHomeBody extends StatelessWidget {
               Expanded(
                 child: _UpcomingTodosCard(
                   store: store,
+                  summary: upcomingSummary,
                   onOpenCalendar: onOpenCalendar,
                 ),
               ),
@@ -227,11 +324,22 @@ class _CompactHomeBody extends StatelessWidget {
           _TodayTimelineCard(
             store: store,
             blocks: todayBlocks,
+            isMobileStyled: true,
             onOpenTimeline: onOpenTimeline,
           ),
           const SizedBox(height: TdaySpace.s16),
-          _UpcomingTodosCard(store: store, onOpenCalendar: onOpenCalendar),
+          _UpcomingTodosCard(
+            store: store,
+            summary: upcomingSummary,
+            onOpenCalendar: onOpenCalendar,
+          ),
         ],
+        const SizedBox(height: TdaySpace.s16),
+        UpcomingSubscriptionsCard(
+          subscriptions: store.subscriptions,
+          now: now,
+          onTap: onOpenSubscriptions,
+        ),
       ],
     );
   }
@@ -243,87 +351,171 @@ class _DesktopHomeBody extends StatelessWidget {
     required this.now,
     required this.dayStart,
     required this.todayBlocks,
+    required this.upcomingSummary,
     this.onOpenTimeline,
     this.onOpenStats,
     this.onOpenCalendar,
     this.onOpenSubscriptions,
+    this.onOpenDiary,
   });
 
   final TdayStore store;
   final DateTime now;
   final DateTime dayStart;
   final List<ActivityBlock> todayBlocks;
+  final UpcomingBundleSummary upcomingSummary;
   final ValueChanged<String?>? onOpenTimeline;
   final VoidCallback? onOpenStats;
   final VoidCallback? onOpenCalendar;
   final VoidCallback? onOpenSubscriptions;
+  final VoidCallback? onOpenDiary;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final weeklyTotals = _weeklyTotals(store, dayStart);
     const weeklyLabels = ['D-6', 'D-5', 'D-4', 'D-3', 'D-2', '어제', '오늘'];
+    final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final budget = store.monthlyTotalBudgetProgress(monthKey);
+    final activeMinutes = _todayActiveMinutes(store, now);
+    const goalMinutes = 8 * 60;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        TdaySpace.s24,
-        TdaySpace.s24,
-        TdaySpace.s24,
-        TdaySpace.listBottom,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 5,
-            child: Column(
-              children: [
-                _SummaryRingsRow(
-                  store: store,
-                  now: now,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fillViewport =
+            constraints.maxHeight.isFinite && constraints.maxHeight >= 660;
+        final row1 = IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 3,
+                child: SummaryProgressRing(
+                  horizontal: true,
+                  title: '월간 예산',
+                  valueText: formatKrw(budget.spent),
+                  subtitleText: budget.limit > 0
+                      ? '목표 ${formatKrw(budget.limit)}'
+                      : '예산 설정하기',
+                  progress: budget.ratio,
+                  ringColor: budget.isOverBudget ? cs.error : cs.primary,
+                  onTap: onOpenStats,
+                ),
+              ),
+              const SizedBox(width: TdaySpace.s16),
+              Expanded(
+                flex: 3,
+                child: SummaryProgressRing(
+                  horizontal: true,
+                  title: '오늘 활동시간',
+                  valueText: formatDurationMinutes(activeMinutes),
+                  subtitleText: '목표 8시간',
+                  progress: activeMinutes / goalMinutes,
+                  ringColor: cs.secondary,
+                  onTap: onOpenStats,
+                ),
+              ),
+              const SizedBox(width: TdaySpace.s16),
+              Expanded(
+                flex: 4,
+                child: DesktopHomeAiBriefingCard(
+                  summary: _briefingText(todayBlocks.length, upcomingSummary),
                   onOpenStats: onOpenStats,
+                  onOpenDiary: onOpenDiary,
                 ),
-                const SizedBox(height: TdaySpace.s16),
-                AiBriefingBanner(
-                  summary: _briefingText(store, todayBlocks.length),
-                  onTap: () => onOpenTimeline?.call(null),
-                ),
+              ),
+            ],
+          ),
+        );
+
+        final row2 = Row(
+          crossAxisAlignment: fillViewport
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 7,
+              child: _TodayTimelineCard(
+                store: store,
+                blocks: todayBlocks,
+                dayStart: dayStart,
+                showHorizontalBar: true,
+                expandHeight: fillViewport,
+                onOpenTimeline: onOpenTimeline,
+              ),
+            ),
+            const SizedBox(width: TdaySpace.s16),
+            Expanded(
+              flex: 4,
+              child: _UpcomingTodosCard(
+                store: store,
+                summary: upcomingSummary,
+                expandHeight: fillViewport,
+                onOpenCalendar: onOpenCalendar,
+              ),
+            ),
+          ],
+        );
+
+        final row3 = Row(
+          crossAxisAlignment: fillViewport
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 7,
+              child: WeeklySpendingTrendCard(
+                dailyTotals: weeklyTotals,
+                labels: weeklyLabels,
+                expandHeight: fillViewport,
+                onOpenStats: onOpenStats,
+              ),
+            ),
+            const SizedBox(width: TdaySpace.s16),
+            Expanded(
+              flex: 4,
+              child: UpcomingSubscriptionsCard(
+                subscriptions: store.subscriptions,
+                now: now,
+                expandHeight: fillViewport,
+                onTap: onOpenSubscriptions,
+              ),
+            ),
+          ],
+        );
+
+        if (fillViewport) {
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                row1,
                 _QuickNoteInboxCard(store: store),
                 const SizedBox(height: TdaySpace.s16),
-                _UpcomingTodosCard(
-                  store: store,
-                  onOpenCalendar: onOpenCalendar,
-                ),
+                Expanded(flex: 5, child: row2),
+                const SizedBox(height: TdaySpace.s16),
+                Expanded(flex: 4, child: row3),
               ],
             ),
+          );
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              row1,
+              _QuickNoteInboxCard(store: store),
+              const SizedBox(height: TdaySpace.s16),
+              row2,
+              const SizedBox(height: TdaySpace.s16),
+              row3,
+            ],
           ),
-          const SizedBox(width: TdaySpace.s24),
-          Expanded(
-            flex: 6,
-            child: Column(
-              children: [
-                _TodayTimelineCard(
-                  store: store,
-                  blocks: todayBlocks,
-                  dayStart: dayStart,
-                  showHorizontalBar: true,
-                  onOpenTimeline: onOpenTimeline,
-                ),
-                const SizedBox(height: TdaySpace.s16),
-                WeeklySpendingTrendCard(
-                  dailyTotals: weeklyTotals,
-                  labels: weeklyLabels,
-                ),
-                const SizedBox(height: TdaySpace.s16),
-                UpcomingSubscriptionsCard(
-                  subscriptions: store.subscriptions,
-                  now: now,
-                  onTap: onOpenSubscriptions,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -345,11 +537,13 @@ class _SummaryRingsRow extends StatelessWidget {
   const _SummaryRingsRow({
     required this.store,
     required this.now,
+    this.ringSize = 84,
     this.onOpenStats,
   });
 
   final TdayStore store;
   final DateTime now;
+  final double ringSize;
   final VoidCallback? onOpenStats;
 
   @override
@@ -370,6 +564,7 @@ class _SummaryRingsRow extends StatelessWidget {
                 ? '목표 ${formatKrw(budget.limit)}'
                 : '예산 설정하기',
             progress: budget.ratio,
+            ringSize: ringSize,
             ringColor: budget.isOverBudget ? cs.error : cs.primary,
             onTap: onOpenStats,
           ),
@@ -381,23 +576,24 @@ class _SummaryRingsRow extends StatelessWidget {
             valueText: formatDurationMinutes(activeMinutes),
             subtitleText: '목표 8시간',
             progress: activeMinutes / goalMinutes,
-            ringColor: cs.tertiary,
+            ringSize: ringSize,
+            ringColor: cs.secondary,
             onTap: onOpenStats,
           ),
         ),
       ],
     );
   }
+}
 
-  int _todayActiveMinutes(TdayStore store, DateTime nowLocal) {
-    final targetKey = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
-    var total = 0;
-    for (final block in store.activities) {
-      final split = splitActivityByDay(block, useLocal: true);
-      total += split[targetKey] ?? 0;
-    }
-    return total;
+int _todayActiveMinutes(TdayStore store, DateTime nowLocal) {
+  final targetKey = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
+  var total = 0;
+  for (final block in store.activities) {
+    final split = splitActivityByDay(block, useLocal: true);
+    total += split[targetKey] ?? 0;
   }
+  return total;
 }
 
 class _TodayTimelineCard extends StatelessWidget {
@@ -406,6 +602,8 @@ class _TodayTimelineCard extends StatelessWidget {
     required this.blocks,
     this.dayStart,
     this.showHorizontalBar = false,
+    this.isMobileStyled = false,
+    this.expandHeight = false,
     this.onOpenTimeline,
   });
 
@@ -413,6 +611,8 @@ class _TodayTimelineCard extends StatelessWidget {
   final List<ActivityBlock> blocks;
   final DateTime? dayStart;
   final bool showHorizontalBar;
+  final bool isMobileStyled;
+  final bool expandHeight;
   final ValueChanged<String?>? onOpenTimeline;
 
   @override
@@ -420,28 +620,48 @@ class _TodayTimelineCard extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     return Card(
+      shape: isMobileStyled
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(TdayRadius.lg),
+              side: BorderSide(color: cs.primary.withValues(alpha: 0.35)),
+            )
+          : null,
       child: Padding(
-        padding: const EdgeInsets.all(TdaySpace.s16),
+        padding: EdgeInsets.all(showHorizontalBar ? 20 : TdaySpace.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Expanded(child: Text('오늘의 타임라인', style: tt.titleMedium)),
-                TextButton(
+                Expanded(
+                  child: Text(
+                    '오늘의 타임라인',
+                    style: tt.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                FilledButton.tonalIcon(
                   onPressed: () => onOpenTimeline?.call(null),
-                  child: const Text('편집'),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('편집'),
                 ),
               ],
             ),
             if (showHorizontalBar && dayStart != null) ...[
-              const SizedBox(height: TdaySpace.s8),
+              const SizedBox(height: TdaySpace.s12),
               HorizontalDayTimelineBar(
                 blocks: blocks,
                 categoriesById: store.categoriesById,
                 dayStartLocal: dayStart!,
               ),
               const SizedBox(height: TdaySpace.s12),
+            ] else if (blocks.isNotEmpty) ...[
+              const SizedBox(height: TdaySpace.s4),
+              CompactMobileTimeline3Ruler(
+                activeHour: blocks.last.startUtc.toLocal().hour,
+              ),
+              const SizedBox(height: TdaySpace.s8),
             ],
             if (blocks.isEmpty)
               Padding(
@@ -449,65 +669,79 @@ class _TodayTimelineCard extends StatelessWidget {
                 child: FilledButton.tonalIcon(
                   onPressed: () => onOpenTimeline?.call(null),
                   icon: const Icon(Icons.add),
-                  label: const Text('+ 오늘 첫 일과 기록'),
+                  label: const Text('오늘 첫 일과 기록'),
+                ),
+              )
+            else if (expandHeight)
+              Expanded(
+                child: Scrollbar(
+                  child: ListView(
+                    children: [
+                      for (final block in blocks)
+                        _buildBlockTile(context, cs, tt, block),
+                    ],
+                  ),
                 ),
               )
             else
               for (final block in blocks.take(5))
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  onTap: () => onOpenTimeline?.call(block.id),
-                  leading: Builder(
-                    builder: (context) {
-                      final cat = store.categoriesById[block.categoryId];
-                      return TdayCategoryBadgeAvatar(
-                        tone: cat?.tone ?? TdayTone.sky,
-                        iconName: cat?.iconName ?? 'label',
-                        categoryName: cat?.name,
-                        size: 36,
-                      );
-                    },
-                  ),
-                  title: Row(
-                    children: [
-                      Expanded(child: Text(block.title)),
-                      if (block.crossesLocalMidnight)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: TdaySpace.s8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cs.tertiaryContainer,
-                            borderRadius: BorderRadius.circular(
-                              TdayRadius.full,
-                            ),
-                          ),
-                          child: Text(
-                            '자정 연결',
-                            style: tt.labelSmall?.copyWith(
-                              color: cs.onTertiaryContainer,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  subtitle: Text(
-                    block.crossesLocalMidnight
-                        ? '${_hhmm(block.startUtc.toLocal())}~익일 ${_hhmm(block.endUtc.toLocal())}'
-                        : '${_hhmm(block.startUtc.toLocal())}~${_hhmm(block.endUtc.toLocal())}',
-                    style: tt.bodySmall?.tabular.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                  trailing: _BlockExpenseText(
-                    payments: store.payments
-                        .where((p) => p.activityBlockId == block.id)
-                        .toList(),
-                  ),
-                ),
+                _buildBlockTile(context, cs, tt, block),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBlockTile(
+    BuildContext context,
+    ColorScheme cs,
+    TextTheme tt,
+    ActivityBlock block,
+  ) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      onTap: () => onOpenTimeline?.call(block.id),
+      leading: Builder(
+        builder: (context) {
+          final cat = store.categoriesById[block.categoryId];
+          return TdayCategoryBadgeAvatar(
+            tone: cat?.tone ?? TdayTone.sky,
+            iconName: cat?.iconName ?? 'label',
+            categoryName: cat?.name,
+            size: 36,
+          );
+        },
+      ),
+      title: Row(
+        children: [
+          Expanded(child: Text(block.title)),
+          if (block.crossesLocalMidnight)
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TdaySpace.s8,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: cs.tertiaryContainer,
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+              child: Text(
+                '자정 연결',
+                style: tt.labelSmall?.copyWith(color: cs.onTertiaryContainer),
+              ),
+            ),
+        ],
+      ),
+      subtitle: Text(
+        block.crossesLocalMidnight
+            ? '${_hhmm(block.startUtc.toLocal())}~익일 ${_hhmm(block.endUtc.toLocal())}'
+            : '${_hhmm(block.startUtc.toLocal())}~${_hhmm(block.endUtc.toLocal())}',
+        style: tt.bodySmall?.tabular.copyWith(color: cs.onSurfaceVariant),
+      ),
+      trailing: _BlockExpenseText(
+        payments: store.payments
+            .where((p) => p.activityBlockId == block.id)
+            .toList(),
       ),
     );
   }
@@ -535,23 +769,28 @@ class _BlockExpenseText extends StatelessWidget {
 }
 
 class _UpcomingTodosCard extends StatelessWidget {
-  const _UpcomingTodosCard({required this.store, this.onOpenCalendar});
+  const _UpcomingTodosCard({
+    required this.store,
+    required this.summary,
+    this.expandHeight = false,
+    this.onOpenCalendar,
+  });
 
   final TdayStore store;
+  final UpcomingBundleSummary summary;
+  final bool expandHeight;
   final VoidCallback? onOpenCalendar;
 
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final pendingTodos = store.todos
-        .where((t) => t.type != TodoType.habit && !t.isCompleted)
-        .toList();
-    final pendingCount = pendingTodos.length;
+    final tday = context.tdayColors;
+    final entries = summary.entries;
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(TdaySpace.s16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -559,8 +798,10 @@ class _UpcomingTodosCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '다가오는 Todo ($pendingCount)',
-                    style: tt.titleMedium,
+                    '다가오는 Todo (${entries.length})',
+                    style: tt.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 if (onOpenCalendar != null)
@@ -571,27 +812,168 @@ class _UpcomingTodosCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: TdaySpace.s8),
-            if (pendingCount == 0)
+            if (entries.isEmpty)
               Text(
                 '모든 할 일을 완료했습니다!',
                 style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               )
-            else
-              for (final todo in pendingTodos.take(5))
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: todo.isCompleted,
-                  onChanged: (_) => store.toggleTodo(todo.id),
-                  title: Text(
-                    todo.title,
-                    style: todo.isCompleted
-                        ? tt.bodyMedium?.copyWith(
-                            decoration: TextDecoration.lineThrough,
-                            color: cs.onSurfaceVariant,
-                          )
-                        : tt.bodyMedium,
+            else if (expandHeight)
+              Expanded(
+                child: Scrollbar(
+                  child: ListView.separated(
+                    itemCount: entries.length,
+                    separatorBuilder: (context, index) =>
+                        const Divider(height: 1),
+                    itemBuilder: (context, i) => _UpcomingBundleRow(
+                      entry: entries[i],
+                      badgeBg: _pastelBg(tday, entries[i].keyword.tone),
+                      badgeFg: tday.onPastel,
+                      onToggleTodo: () =>
+                          store.toggleTodo(entries[i].primaryItem.id),
+                      onOpenBundle: () => showUpcomingBundleDetailSheet(
+                        context,
+                        entries[i],
+                        onOpenCalendar: onOpenCalendar,
+                      ),
+                    ),
                   ),
                 ),
+              )
+            else
+              for (var i = 0; i < entries.take(6).length; i++) ...[
+                if (i > 0) const Divider(height: 1),
+                _UpcomingBundleRow(
+                  entry: entries[i],
+                  badgeBg: _pastelBg(tday, entries[i].keyword.tone),
+                  badgeFg: tday.onPastel,
+                  onToggleTodo: () =>
+                      store.toggleTodo(entries[i].primaryItem.id),
+                  onOpenBundle: () => showUpcomingBundleDetailSheet(
+                    context,
+                    entries[i],
+                    onOpenCalendar: onOpenCalendar,
+                  ),
+                ),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Color _pastelBg(TdayColors c, TdayTone tone) => switch (tone) {
+    TdayTone.sky => c.sky,
+    TdayTone.mint => c.mint,
+    TdayTone.lavender => c.lavender,
+    TdayTone.peach => c.peach,
+    TdayTone.pink => c.pink,
+    TdayTone.lemon => c.lemon,
+    TdayTone.coral => c.coral,
+  };
+}
+
+class _UpcomingBundleRow extends StatelessWidget {
+  const _UpcomingBundleRow({
+    required this.entry,
+    required this.badgeBg,
+    required this.badgeFg,
+    required this.onToggleTodo,
+    required this.onOpenBundle,
+  });
+
+  final UpcomingBundledItem entry;
+  final Color badgeBg;
+  final Color badgeFg;
+  final VoidCallback onToggleTodo;
+  final VoidCallback onOpenBundle;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    return InkWell(
+      onTap: entry.showCheckbox ? onToggleTodo : onOpenBundle,
+      borderRadius: BorderRadius.circular(TdayRadius.md),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: TdaySpace.s8),
+        child: Row(
+          children: [
+            if (entry.showCheckbox) ...[
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: Checkbox(
+                  value: entry.primaryItem.isCompleted,
+                  onChanged: (_) => onToggleTodo(),
+                ),
+              ),
+              const SizedBox(width: TdaySpace.s8),
+            ],
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(TdayRadius.md),
+              ),
+              child: Icon(entry.keyword.icon, size: 17, color: badgeFg),
+            ),
+            const SizedBox(width: TdaySpace.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    entry.subtitle,
+                    style: tt.bodySmall?.tabular.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            if (entry.badgeText != null) ...[
+              const SizedBox(width: TdaySpace.s8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s8,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: entry.keyword == UpcomingKeywordCategory.birthday
+                      ? badgeBg
+                      : cs.primaryContainer,
+                  borderRadius: BorderRadius.circular(TdayRadius.xs),
+                ),
+                child: Text(
+                  entry.badgeText!,
+                  style: tt.labelSmall?.tabular.copyWith(
+                    color: entry.keyword == UpcomingKeywordCategory.birthday
+                        ? badgeFg
+                        : cs.onPrimaryContainer,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+            if (!entry.showCheckbox) ...[
+              const SizedBox(width: TdaySpace.s4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              ),
+            ],
           ],
         ),
       ),
@@ -599,9 +981,8 @@ class _UpcomingTodosCard extends StatelessWidget {
   }
 }
 
-String _briefingText(TdayStore store, int blockCount) {
-  final pending = store.todos.where((t) => !t.isCompleted).length;
-  return '오늘 일과 $blockCount건, 남은 할 일 $pending건이 있습니다.';
+String _briefingText(int blockCount, UpcomingBundleSummary summary) {
+  return '오늘 일과 $blockCount건, 할 일 ${summary.activeTodoCount}건 · 예정 ${summary.upcomingScheduleSeriesCount}건이 있습니다.';
 }
 
 class _QuickNoteInboxCard extends StatelessWidget {

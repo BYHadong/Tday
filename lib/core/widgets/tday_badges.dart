@@ -26,7 +26,7 @@ class TdayCategoryChip extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(TdayRadius.sm),
+      borderRadius: BorderRadius.circular(TdayRadius.md),
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: TdaySpace.s8,
@@ -34,7 +34,7 @@ class TdayCategoryChip extends StatelessWidget {
         ),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(TdayRadius.sm),
+          borderRadius: BorderRadius.circular(TdayRadius.md),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -88,7 +88,7 @@ class TdayAiBadge extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: cs.tertiaryContainer,
-        borderRadius: BorderRadius.circular(TdayRadius.full),
+        borderRadius: BorderRadius.circular(TdayRadius.xs),
       ),
       child: Text(
         'AI 초안',
@@ -120,7 +120,8 @@ class TdaySyncStatusPill extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(TdayRadius.full),
+        borderRadius: BorderRadius.circular(TdayRadius.sm),
+        border: Border.all(color: cs.outlineVariant),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

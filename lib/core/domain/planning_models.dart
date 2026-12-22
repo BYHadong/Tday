@@ -16,6 +16,7 @@ class TodoSchedule {
     this.externalId,
     this.externalEtag,
     this.externalCalendarId,
+    this.externalRecurringId,
     this.endAtUtc,
     this.notes,
     this.location,
@@ -36,6 +37,7 @@ class TodoSchedule {
   final String? externalId;
   final String? externalEtag;
   final String? externalCalendarId;
+  final String? externalRecurringId;
   final DateTime? endAtUtc;
   final String? notes;
   final String? location;
@@ -56,6 +58,7 @@ class TodoSchedule {
     String? externalId,
     String? externalEtag,
     String? externalCalendarId,
+    String? externalRecurringId,
     DateTime? endAtUtc,
     String? notes,
     String? location,
@@ -76,6 +79,7 @@ class TodoSchedule {
       externalId: externalId ?? this.externalId,
       externalEtag: externalEtag ?? this.externalEtag,
       externalCalendarId: externalCalendarId ?? this.externalCalendarId,
+      externalRecurringId: externalRecurringId ?? this.externalRecurringId,
       endAtUtc: endAtUtc ?? this.endAtUtc,
       notes: notes ?? this.notes,
       location: location ?? this.location,
@@ -98,6 +102,7 @@ class TodoSchedule {
     'externalId': externalId,
     'externalEtag': externalEtag,
     'externalCalendarId': externalCalendarId,
+    'externalRecurringId': externalRecurringId,
     'endAtUtc': endAtUtc?.toIso8601String(),
     'notes': notes,
     'location': location,
@@ -121,6 +126,7 @@ class TodoSchedule {
     externalId: json['externalId'] as String?,
     externalEtag: json['externalEtag'] as String?,
     externalCalendarId: json['externalCalendarId'] as String?,
+    externalRecurringId: json['externalRecurringId'] as String?,
     endAtUtc: json['endAtUtc'] == null
         ? null
         : DateTime.parse(json['endAtUtc'] as String),
@@ -228,4 +234,48 @@ class SummaryStat {
   final Map<String, int> totalExpenseByCategory;
   final int totalExpense;
   final int completedHabits;
+}
+
+/// Metadata for a connected Google Calendar profile.
+class GoogleCalendarInfo {
+  const GoogleCalendarInfo({
+    required this.id,
+    required this.summary,
+    this.primary = false,
+    this.backgroundColor,
+    this.accessRole,
+  });
+
+  final String id;
+  final String summary;
+  final bool primary;
+  final String? backgroundColor;
+  final String? accessRole;
+
+  bool get isWritable =>
+      accessRole == null || accessRole == 'owner' || accessRole == 'writer';
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'summary': summary,
+    'primary': primary,
+    'backgroundColor': backgroundColor,
+    'accessRole': accessRole,
+  };
+
+  factory GoogleCalendarInfo.fromJson(Map<String, Object?> json) {
+    final override = (json['summaryOverride'] as String?)?.trim();
+    final summary = (json['summary'] as String?)?.trim();
+    return GoogleCalendarInfo(
+      id: json['id'] as String,
+      summary: (override != null && override.isNotEmpty)
+          ? override
+          : ((summary != null && summary.isNotEmpty)
+                ? summary
+                : json['id'] as String),
+      primary: json['primary'] as bool? ?? false,
+      backgroundColor: json['backgroundColor'] as String?,
+      accessRole: json['accessRole'] as String?,
+    );
+  }
 }

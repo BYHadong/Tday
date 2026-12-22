@@ -14,6 +14,7 @@ class PaymentLog {
     this.isRefund = false,
     this.refundedAmount = 0,
     this.isDutchPay = false,
+    this.isDutchSettled = false,
     this.originalTotalAmount,
     this.myShareAmount,
     this.lowConfidenceReview = false,
@@ -33,6 +34,7 @@ class PaymentLog {
   final bool isRefund;
   final int refundedAmount;
   final bool isDutchPay;
+  final bool isDutchSettled;
   final int? originalTotalAmount;
   final int? myShareAmount;
   final bool lowConfidenceReview;
@@ -56,10 +58,12 @@ class PaymentLog {
     String? merchant,
     String? categoryId,
     String? activityBlockId,
+    bool clearActivityBlockId = false,
     bool? isCancelled,
     bool? isRefund,
     int? refundedAmount,
     bool? isDutchPay,
+    bool? isDutchSettled,
     int? originalTotalAmount,
     int? myShareAmount,
     bool? lowConfidenceReview,
@@ -74,11 +78,14 @@ class PaymentLog {
       currency: currency ?? this.currency,
       merchant: merchant ?? this.merchant,
       categoryId: categoryId ?? this.categoryId,
-      activityBlockId: activityBlockId ?? this.activityBlockId,
+      activityBlockId: clearActivityBlockId
+          ? null
+          : (activityBlockId ?? this.activityBlockId),
       isCancelled: isCancelled ?? this.isCancelled,
       isRefund: isRefund ?? this.isRefund,
       refundedAmount: refundedAmount ?? this.refundedAmount,
       isDutchPay: isDutchPay ?? this.isDutchPay,
+      isDutchSettled: isDutchSettled ?? this.isDutchSettled,
       originalTotalAmount: originalTotalAmount ?? this.originalTotalAmount,
       myShareAmount: myShareAmount ?? this.myShareAmount,
       lowConfidenceReview: lowConfidenceReview ?? this.lowConfidenceReview,
@@ -100,6 +107,7 @@ class PaymentLog {
     'isRefund': isRefund,
     'refundedAmount': refundedAmount,
     'isDutchPay': isDutchPay,
+    'isDutchSettled': isDutchSettled,
     'originalTotalAmount': originalTotalAmount,
     'myShareAmount': myShareAmount,
     'lowConfidenceReview': lowConfidenceReview,
@@ -120,6 +128,7 @@ class PaymentLog {
     isRefund: json['isRefund'] as bool? ?? false,
     refundedAmount: json['refundedAmount'] as int? ?? 0,
     isDutchPay: json['isDutchPay'] as bool? ?? false,
+    isDutchSettled: json['isDutchSettled'] as bool? ?? false,
     originalTotalAmount: json['originalTotalAmount'] as int?,
     myShareAmount: json['myShareAmount'] as int?,
     lowConfidenceReview: json['lowConfidenceReview'] as bool? ?? false,
@@ -142,6 +151,8 @@ class Subscription {
     required this.categoryId,
     this.isActive = true,
     required this.nextBillingDateUtc,
+    this.billingCycle = SubscriptionBillingCycle.monthly,
+    this.billingMonth,
   });
 
   final String id;
@@ -152,6 +163,132 @@ class Subscription {
   final String categoryId;
   final bool isActive;
   final DateTime nextBillingDateUtc;
+  final SubscriptionBillingCycle billingCycle;
+  final int? billingMonth;
+
+  bool get isYearly => billingCycle == SubscriptionBillingCycle.yearly;
+
+  int get effectiveBillingMonth =>
+      (billingMonth ?? nextBillingDateUtc.toLocal().month).clamp(1, 12);
+
+  int get monthlyEquivalentAmount => isYearly ? (amount / 12).round() : amount;
+
+  int get yearlyEquivalentAmount => isYearly ? amount : amount * 12;
+
+  String get billingScheduleLabel =>
+      isYearly ? '매년 $effectiveBillingMonth월 $billingDay일' : '매월 $billingDay일';
+
+  /// Resolves the next upcoming local billing date on or after [nowLocal]'s
+  /// calendar day, automatically rolling past dates forward to the next cycle.
+  DateTime upcomingBillingDateLocal(DateTime nowLocal) {
+    final today = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
+    final computed = computeNextBillingDateUtc(
+      nowUtc: today.toUtc(),
+      billingCycle: billingCycle,
+      billingDay: billingDay,
+      billingMonth: billingMonth,
+    ).toLocal();
+    final computedDay = DateTime(computed.year, computed.month, computed.day);
+    final storedLocal = nextBillingDateUtc.toLocal();
+    final storedDay = DateTime(
+      storedLocal.year,
+      storedLocal.month,
+      storedLocal.day,
+    );
+    final clampedDay = _clampDayInMonth(
+      storedDay.year,
+      storedDay.month,
+      billingDay.clamp(1, 31),
+    );
+    final matchesCycle =
+        storedDay.day == clampedDay &&
+        (!isYearly || storedDay.month == effectiveBillingMonth);
+    if (!storedDay.isBefore(today) && matchesCycle) {
+      return storedDay;
+    }
+    return computedDay;
+  }
+
+  /// Days remaining until [upcomingBillingDateLocal], where `0` means today.
+  int daysUntilNextBilling(DateTime nowLocal) {
+    final today = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
+    return upcomingBillingDateLocal(nowLocal).difference(today).inDays;
+  }
+
+  Subscription copyWith({
+    String? id,
+    String? name,
+    int? amount,
+    String? currency,
+    int? billingDay,
+    String? categoryId,
+    bool? isActive,
+    DateTime? nextBillingDateUtc,
+    SubscriptionBillingCycle? billingCycle,
+    int? billingMonth,
+    bool clearBillingMonth = false,
+  }) {
+    return Subscription(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      amount: amount ?? this.amount,
+      currency: currency ?? this.currency,
+      billingDay: billingDay ?? this.billingDay,
+      categoryId: categoryId ?? this.categoryId,
+      isActive: isActive ?? this.isActive,
+      nextBillingDateUtc: nextBillingDateUtc ?? this.nextBillingDateUtc,
+      billingCycle: billingCycle ?? this.billingCycle,
+      billingMonth: clearBillingMonth
+          ? null
+          : (billingMonth ?? this.billingMonth),
+    );
+  }
+
+  static DateTime computeNextBillingDateUtc({
+    required DateTime nowUtc,
+    required SubscriptionBillingCycle billingCycle,
+    required int billingDay,
+    int? billingMonth,
+  }) {
+    final localNow = nowUtc.toLocal();
+    final today = DateTime(localNow.year, localNow.month, localNow.day);
+    final clampedDay = billingDay.clamp(1, 31);
+    if (billingCycle == SubscriptionBillingCycle.yearly) {
+      final month = (billingMonth ?? today.month).clamp(1, 12);
+      var candidate = DateTime(
+        today.year,
+        month,
+        _clampDayInMonth(today.year, month, clampedDay),
+      );
+      if (candidate.isBefore(today)) {
+        candidate = DateTime(
+          today.year + 1,
+          month,
+          _clampDayInMonth(today.year + 1, month, clampedDay),
+        );
+      }
+      return candidate.toUtc();
+    }
+    var candidate = DateTime(
+      today.year,
+      today.month,
+      _clampDayInMonth(today.year, today.month, clampedDay),
+    );
+    if (candidate.isBefore(today)) {
+      final nextMonthDate = DateTime(today.year, today.month + 1, 1);
+      candidate = DateTime(
+        nextMonthDate.year,
+        nextMonthDate.month,
+        _clampDayInMonth(nextMonthDate.year, nextMonthDate.month, clampedDay),
+      );
+    }
+    return candidate.toUtc();
+  }
+
+  static int _clampDayInMonth(int year, int month, int day) {
+    final maxDay = DateTime(year, month + 1, 0).day;
+    return day.clamp(1, maxDay);
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -162,6 +299,8 @@ class Subscription {
     'categoryId': categoryId,
     'isActive': isActive,
     'nextBillingDateUtc': nextBillingDateUtc.toIso8601String(),
+    'billingCycle': billingCycle.name,
+    'billingMonth': billingMonth,
   };
 
   factory Subscription.fromJson(Map<String, Object?> json) => Subscription(
@@ -173,6 +312,11 @@ class Subscription {
     categoryId: json['categoryId'] as String,
     isActive: json['isActive'] as bool? ?? true,
     nextBillingDateUtc: DateTime.parse(json['nextBillingDateUtc'] as String),
+    billingCycle: SubscriptionBillingCycle.values.firstWhere(
+      (e) => e.name == json['billingCycle'],
+      orElse: () => SubscriptionBillingCycle.monthly,
+    ),
+    billingMonth: json['billingMonth'] as int?,
   );
 }
 

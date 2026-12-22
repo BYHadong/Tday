@@ -215,13 +215,10 @@ class PkceLoopbackOAuthSession implements OAuthSession {
 
       if (hasReturnedScopes) {
         final apiScopes = scopes.difference(_baseScopes());
-        final requiredForSignIn =
-            apiScopes.length == OAuthScopes.googleCalendar.length &&
-                apiScopes.containsAll(OAuthScopes.googleCalendar)
-            ? OAuthScopes.googleCalendarEvents
-            : apiScopes;
+        final requiredForSignIn = Set<String>.from(apiScopes)
+          ..removeAll(OAuthScopes.googleCalendarList);
         if (requiredForSignIn.isNotEmpty &&
-            !OAuthScopes.hasAllScopes(returnedScopes, requiredForSignIn)) {
+            !OAuthScopes.hasAllScopes(mergedScopes, requiredForSignIn)) {
           throw const OAuthException(
             '동의 화면에서 필요한 권한을 모두 체크해 주세요.',
             needsReauth: true,
@@ -247,8 +244,66 @@ class PkceLoopbackOAuthSession implements OAuthSession {
       );
     }
     var current = existing;
+    if (forceRefresh || current.isExpiredOrExpiringSoon) {
+      final refreshToken = current.refreshToken;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        if (!OAuthScopes.hasAllScopes(current.grantedScopes, scopes)) {
+          throw const OAuthException(
+            '추가 권한이 필요합니다. "권한 허용"을 눌러 승인해 주세요.',
+            needsReauth: true,
+          );
+        }
+        throw const OAuthException(
+          '인증이 만료되었습니다. 다시 연결해 주세요.',
+          needsReauth: true,
+        );
+      }
+
+      final config = await _configLoader();
+      final clientId = _resolveClientId(config);
+      if (clientId.isEmpty && !_endpoints.isFake) {
+        throw OAuthException(_missingConfigMessage(), needsReauth: true);
+      }
+      final effectiveClientId = clientId.isNotEmpty
+          ? clientId
+          : 'fake-${provider.name}-client-id';
+
+      final refreshed = await _refreshAccessToken(
+        refreshToken: refreshToken,
+        clientId: effectiveClientId,
+        clientSecret: provider == OAuthProviderId.google
+            ? config.googleDesktopClientSecret
+            : '',
+      );
+
+      final newAccess = refreshed['access_token'] as String?;
+      if (newAccess == null || newAccess.isEmpty) {
+        throw const OAuthException(
+          '토큰 갱신에 실패했습니다. 다시 연결해 주세요.',
+          needsReauth: true,
+        );
+      }
+      final expiresIn = (refreshed['expires_in'] as num?)?.toInt() ?? 3600;
+      final refreshedScopeStr = refreshed['scope'] as String?;
+      final refreshedScopes =
+          refreshedScopeStr != null && refreshedScopeStr.trim().isNotEmpty
+          ? refreshedScopeStr.trim().split(RegExp(r'\s+')).toSet()
+          : const <String>{};
+      final updated = current.copyWith(
+        accessToken: newAccess,
+        refreshToken: refreshed['refresh_token'] as String? ?? refreshToken,
+        expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: expiresIn)),
+        grantedScopes: {...current.grantedScopes, ...refreshedScopes},
+      );
+      await _writeTokens(updated);
+      if (updated.grantedScopes.length != current.grantedScopes.length) {
+        _accountController.add(updated.toAccount());
+      }
+      current = updated;
+    }
+
     if (!OAuthScopes.hasAllScopes(current.grantedScopes, scopes)) {
-      if (provider == OAuthProviderId.google && !_endpoints.isFake) {
+      if (provider == OAuthProviderId.google) {
         final healed = await _healGoogleScopesFromTokenInfo(current);
         if (healed != null) {
           current = healed;
@@ -256,60 +311,21 @@ class PkceLoopbackOAuthSession implements OAuthSession {
       }
       if (!OAuthScopes.hasAllScopes(current.grantedScopes, scopes)) {
         throw const OAuthException(
-          '추가 권한이 필요합니다. 계정을 다시 연결해 주세요.',
+          '추가 권한이 필요합니다. "권한 허용"을 눌러 승인해 주세요.',
           needsReauth: true,
         );
       }
     }
-    if (!forceRefresh && !current.isExpiredOrExpiringSoon) {
-      return current.accessToken;
-    }
-
-    final refreshToken = current.refreshToken;
-    if (refreshToken == null || refreshToken.isEmpty) {
-      throw OAuthException('인증이 만료되었습니다. 다시 연결해 주세요.', needsReauth: true);
-    }
-
-    final config = await _configLoader();
-    final clientId = _resolveClientId(config);
-    final effectiveClientId = clientId.isNotEmpty
-        ? clientId
-        : 'fake-${provider.name}-client-id';
-
-    final refreshed = await _refreshAccessToken(
-      refreshToken: refreshToken,
-      clientId: effectiveClientId,
-      clientSecret: provider == OAuthProviderId.google
-          ? config.googleDesktopClientSecret
-          : '',
-    );
-
-    final newAccess = refreshed['access_token'] as String?;
-    if (newAccess == null || newAccess.isEmpty) {
-      throw OAuthException('토큰 갱신에 실패했습니다. 다시 연결해 주세요.', needsReauth: true);
-    }
-    final expiresIn = (refreshed['expires_in'] as num?)?.toInt() ?? 3600;
-    final refreshedScopeStr = refreshed['scope'] as String?;
-    final refreshedScopes =
-        refreshedScopeStr != null && refreshedScopeStr.trim().isNotEmpty
-        ? refreshedScopeStr.trim().split(RegExp(r'\s+')).toSet()
-        : const <String>{};
-    final updated = current.copyWith(
-      accessToken: newAccess,
-      refreshToken: refreshed['refresh_token'] as String? ?? refreshToken,
-      expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: expiresIn)),
-      grantedScopes: {...current.grantedScopes, ...refreshedScopes},
-    );
-    await _writeTokens(updated);
-    return updated.accessToken;
+    return current.accessToken;
   }
 
   Future<OAuthTokenSet?> _healGoogleScopesFromTokenInfo(
     OAuthTokenSet current,
   ) async {
     try {
-      final uri = Uri.parse(
-        'https://oauth2.googleapis.com/tokeninfo?access_token=${Uri.encodeQueryComponent(current.accessToken)}',
+      final uri = Uri.parse(_endpoints.googleTokenEndpoint).replace(
+        path: '/tokeninfo',
+        queryParameters: {'access_token': current.accessToken},
       );
       final resp = await _httpClient
           .get(uri)

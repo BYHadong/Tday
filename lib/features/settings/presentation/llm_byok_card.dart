@@ -21,10 +21,13 @@ class _ByokCloudCardState extends ConsumerState<ByokCloudCard> {
 
   bool _obscureKey = true;
   bool _testingConnection = false;
+  bool _isCustomModelInput = false;
   String? _statusMessage;
   bool _statusIsError = false;
   List<String> _fetchedModels = const [];
   String? _loadedProviderId;
+
+  static const _customModelSentinel = '__custom__';
 
   @override
   void dispose() {
@@ -106,6 +109,7 @@ class _ByokCloudCardState extends ConsumerState<ByokCloudCard> {
       if (mounted) {
         setState(() {
           _fetchedModels = models;
+          _isCustomModelInput = false;
           _statusMessage = '연결 성공! 모델 ${models.length}개를 불러왔습니다.';
           _statusIsError = false;
         });
@@ -140,6 +144,19 @@ class _ByokCloudCardState extends ConsumerState<ByokCloudCard> {
     if (_customModelController.text.isEmpty) {
       _customModelController.text = selectedModel;
     }
+
+    final mergedModels = <String>{
+      ...provider.presetModels,
+      ..._fetchedModels,
+    }.toList(growable: false);
+    final hasInList = mergedModels.contains(selectedModel);
+    final dropdownOptions = <String>[
+      ...mergedModels,
+      if (!hasInList && !_isCustomModelInput) selectedModel,
+    ];
+    final dropdownValue = _isCustomModelInput
+        ? _customModelSentinel
+        : selectedModel;
 
     return Card(
       child: Padding(
@@ -178,6 +195,7 @@ class _ByokCloudCardState extends ConsumerState<ByokCloudCard> {
                 _loadedProviderId = null;
                 setState(() {
                   _fetchedModels = const [];
+                  _isCustomModelInput = false;
                   _statusMessage = null;
                 });
                 ref
@@ -251,42 +269,57 @@ class _ByokCloudCardState extends ConsumerState<ByokCloudCard> {
               ),
             ],
             const SizedBox(height: TdaySpace.s12),
-            if (_fetchedModels.isNotEmpty) ...[
-              DropdownButtonFormField<String>(
-                initialValue: _fetchedModels.contains(selectedModel)
-                    ? selectedModel
-                    : _fetchedModels.first,
-                decoration: const InputDecoration(
-                  labelText: '불러온 모델 선택',
-                  border: OutlineInputBorder(),
-                ),
-                items: _fetchedModels
-                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                    .toList(growable: false),
-                onChanged: (m) {
-                  if (m == null) return;
-                  _customModelController.text = m;
-                  ref
-                      .read(tdayStoreProvider)
-                      .updateLlmConfig(config.copyWith(cloudModel: m));
-                },
+            DropdownButtonFormField<String>(
+              key: ValueKey(
+                'byok_model_dropdown_${provider.id}_$dropdownValue',
               ),
-              const SizedBox(height: TdaySpace.s12),
-            ],
-            TextField(
-              controller: _customModelController,
+              initialValue: dropdownValue,
+              isExpanded: true,
               decoration: const InputDecoration(
-                labelText: '모델 ID (직접 입력 가능)',
+                labelText: '모델 선택',
                 border: OutlineInputBorder(),
               ),
-              onSubmitted: (value) {
-                final trimmed = value.trim();
-                if (trimmed.isEmpty) return;
+              items: [
+                for (final m in dropdownOptions)
+                  DropdownMenuItem(
+                    value: m,
+                    child: Text(m, overflow: TextOverflow.ellipsis),
+                  ),
+                const DropdownMenuItem(
+                  value: _customModelSentinel,
+                  child: Text('직접 입력...'),
+                ),
+              ],
+              onChanged: (m) {
+                if (m == null) return;
+                if (m == _customModelSentinel) {
+                  setState(() => _isCustomModelInput = true);
+                  return;
+                }
+                setState(() => _isCustomModelInput = false);
+                _customModelController.text = m;
                 ref
                     .read(tdayStoreProvider)
-                    .updateLlmConfig(config.copyWith(cloudModel: trimmed));
+                    .updateLlmConfig(config.copyWith(cloudModel: m));
               },
             ),
+            if (_isCustomModelInput) ...[
+              const SizedBox(height: TdaySpace.s12),
+              TextField(
+                controller: _customModelController,
+                decoration: const InputDecoration(
+                  labelText: '사용자 지정 모델 ID',
+                  border: OutlineInputBorder(),
+                ),
+                onSubmitted: (value) {
+                  final trimmed = value.trim();
+                  if (trimmed.isEmpty) return;
+                  ref
+                      .read(tdayStoreProvider)
+                      .updateLlmConfig(config.copyWith(cloudModel: trimmed));
+                },
+              ),
+            ],
           ],
         ),
       ),

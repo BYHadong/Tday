@@ -4,7 +4,10 @@ import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../../theme/tday_theme.dart';
+import '../../../theme/tday_theme.dart' hide TdayTone;
+import 'calendar_profile_palette.dart';
+import 'calendar_schedule_grouping.dart';
+import 'upcoming_todo_bundler.dart';
 
 enum CalendarDetailTab { todo, schedule, habit }
 
@@ -24,6 +27,9 @@ class CalendarMonthGrid extends StatelessWidget {
     required this.onToggleWeekly,
     required this.onChangeMonth,
     required this.onSelectDate,
+    this.profileColors = const {},
+    this.showHeader = true,
+    this.bottomLegend,
     this.onJumpToday,
     this.onAddItem,
   });
@@ -32,6 +38,8 @@ class CalendarMonthGrid extends StatelessWidget {
   final DateTime selectedDate;
   final DateTime today;
   final bool isWeekly;
+  final bool showHeader;
+  final Widget? bottomLegend;
   final List<TodoSchedule> todos;
   final List<Reservation> reservations;
   final List<HabitLog> habitLogs;
@@ -40,6 +48,7 @@ class CalendarMonthGrid extends StatelessWidget {
   final ValueChanged<bool> onToggleWeekly;
   final ValueChanged<int> onChangeMonth;
   final ValueChanged<DateTime> onSelectDate;
+  final Map<String, CalendarProfileColorStyle> profileColors;
   final VoidCallback? onJumpToday;
   final VoidCallback? onAddItem;
 
@@ -65,86 +74,77 @@ class CalendarMonthGrid extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: TdaySpace.s8,
-              runSpacing: TdaySpace.s8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${focusedMonth.year}년 ${focusedMonth.month}월',
-                      style: titleStyle,
-                    ),
-                    const SizedBox(width: TdaySpace.s8),
-                    if (onJumpToday != null)
-                      OutlinedButton(
-                        onPressed: onJumpToday,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: TdaySpace.s12,
-                            vertical: TdaySpace.s4,
-                          ),
-                          minimumSize: const Size(0, 32),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text('오늘'),
+            if (showHeader) ...[
+              Wrap(
+                spacing: TdaySpace.s8,
+                runSpacing: TdaySpace.s8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${focusedMonth.year}년 ${focusedMonth.month}월',
+                        style: titleStyle,
                       ),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _BorderedChevronButton(
-                      tooltip: '이전',
-                      icon: Icons.chevron_left,
-                      onPressed: () => onChangeMonth(-1),
-                    ),
-                    const SizedBox(width: TdaySpace.s4),
-                    _BorderedChevronButton(
-                      tooltip: '다음',
-                      icon: Icons.chevron_right,
-                      onPressed: () => onChangeMonth(1),
-                    ),
-                    const SizedBox(width: TdaySpace.s8),
-                    SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: false,
-                          icon: Icon(
-                            Icons.calendar_view_month_outlined,
-                            size: 16,
+                      const SizedBox(width: TdaySpace.s8),
+                      if (onJumpToday != null)
+                        OutlinedButton(
+                          onPressed: onJumpToday,
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TdaySpace.s12,
+                              vertical: TdaySpace.s4,
+                            ),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          label: Text('월'),
+                          child: const Text('오늘'),
                         ),
-                        ButtonSegment(
-                          value: true,
-                          icon: Icon(
-                            Icons.calendar_view_week_outlined,
-                            size: 16,
-                          ),
-                          label: Text('주'),
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _BorderedChevronButton(
+                        tooltip: '이전',
+                        icon: Icons.chevron_left,
+                        onPressed: () => onChangeMonth(-1),
+                      ),
+                      const SizedBox(width: TdaySpace.s4),
+                      _BorderedChevronButton(
+                        tooltip: '다음',
+                        icon: Icons.chevron_right,
+                        onPressed: () => onChangeMonth(1),
+                      ),
+                      const SizedBox(width: TdaySpace.s8),
+                      SizedBox(
+                        width: 112,
+                        child: TdayPillTabBar<bool>(
+                          compact: true,
+                          items: const [
+                            TdayPillTabItem(value: false, label: '월'),
+                            TdayPillTabItem(value: true, label: '주'),
+                          ],
+                          selected: isWeekly,
+                          onChanged: onToggleWeekly,
+                        ),
+                      ),
+                      if (isDesktop && onAddItem != null) ...[
+                        const SizedBox(width: TdaySpace.s12),
+                        FilledButton.icon(
+                          onPressed: onAddItem,
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('일정·루틴 작성'),
                         ),
                       ],
-                      selected: {isWeekly},
-                      onSelectionChanged: (v) => onToggleWeekly(v.first),
-                    ),
-                    if (isDesktop && onAddItem != null) ...[
-                      const SizedBox(width: TdaySpace.s12),
-                      FilledButton.icon(
-                        onPressed: onAddItem,
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('일정·루틴 작성'),
-                      ),
                     ],
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: TdaySpace.s12),
+                  ),
+                ],
+              ),
+              const SizedBox(height: TdaySpace.s12),
+            ],
             Row(
               children: [
                 for (var i = 0; i < weekdays.length; i++)
@@ -166,42 +166,57 @@ class CalendarMonthGrid extends StatelessWidget {
               ],
             ),
             const SizedBox(height: TdaySpace.s8),
-            Column(
-              children: [
-                for (final week in weeks)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final day in week)
-                        Expanded(
-                          child: _CalendarDayCell(
-                            day: day,
-                            isDesktop: isDesktop,
-                            isWeekly: isWeekly,
-                            isToday: formatDateKey(today) == formatDateKey(day),
-                            isSelected:
-                                formatDateKey(selectedDate) ==
-                                formatDateKey(day),
-                            isCurrentMonth: day.month == focusedMonth.month,
-                            hasExpense: expenseDateKeys.contains(
-                              formatDateKey(day),
-                            ),
-                            pills: _buildPillsForDay(
-                              context,
-                              day: day,
-                              isSelected:
-                                  formatDateKey(selectedDate) ==
+            ClipRRect(
+              borderRadius: BorderRadius.circular(TdayRadius.md),
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: scheme.outlineVariant, width: 0.75),
+                  borderRadius: BorderRadius.circular(TdayRadius.md),
+                ),
+                child: Column(
+                  children: [
+                    for (final week in weeks)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final day in week)
+                            Expanded(
+                              child: _CalendarDayCell(
+                                day: day,
+                                isDesktop: isDesktop,
+                                isWeekly: isWeekly,
+                                isToday:
+                                    formatDateKey(today) == formatDateKey(day),
+                                isSelected:
+                                    formatDateKey(selectedDate) ==
+                                    formatDateKey(day),
+                                isCurrentMonth: day.month == focusedMonth.month,
+                                hasExpense: expenseDateKeys.contains(
                                   formatDateKey(day),
-                              isToday:
-                                  formatDateKey(today) == formatDateKey(day),
+                                ),
+                                pills: _buildPillsForDay(
+                                  context,
+                                  day: day,
+                                  isSelected:
+                                      formatDateKey(selectedDate) ==
+                                      formatDateKey(day),
+                                  isToday:
+                                      formatDateKey(today) ==
+                                      formatDateKey(day),
+                                ),
+                                onTap: () => onSelectDate(day),
+                              ),
                             ),
-                            onTap: () => onSelectDate(day),
-                          ),
-                        ),
-                    ],
-                  ),
-              ],
+                        ],
+                      ),
+                  ],
+                ),
+              ),
             ),
+            if (bottomLegend != null) ...[
+              const SizedBox(height: TdaySpace.s12),
+              bottomLegend!,
+            ],
           ],
         ),
       ),
@@ -222,15 +237,28 @@ class CalendarMonthGrid extends StatelessWidget {
 
     // 예정: TodoType.schedule & Reservation on day
     for (final t in todos) {
-      if (t.type == TodoType.schedule &&
-          t.dueAtUtc != null &&
-          formatDateKey(t.dueAtUtc!.toLocal()) == key) {
+      if (t.type != TodoType.schedule) continue;
+      final displayDate = scheduleDisplayDate(t);
+      if (displayDate != null && formatDateKey(displayDate) == key) {
+        final profileStyle = t.externalCalendarId == null
+            ? null
+            : profileColors[t.externalCalendarId!];
+        final isBday = isBirthdaySchedule(
+          t,
+          calendarSummary: profileStyle?.label,
+        );
         items.add(
           _CellPillData(
             label: t.title,
-            icon: Icons.event_rounded,
-            bgColor: scheme.primaryContainer.withValues(alpha: 0.7),
-            fgColor: scheme.onPrimaryContainer,
+            icon: isBday ? Icons.cake_outlined : Icons.event_rounded,
+            bgColor:
+                profileStyle?.pillBg ??
+                scheme.primaryContainer.withValues(alpha: 0.7),
+            fgColor: profileStyle?.pillFg ?? scheme.onPrimaryContainer,
+            accentColor: profileStyle?.accent,
+            tooltip: profileStyle == null
+                ? null
+                : '${profileStyle.label}: ${t.title}',
           ),
         );
       }
@@ -355,12 +383,16 @@ class _CellPillData {
     required this.icon,
     required this.bgColor,
     required this.fgColor,
+    this.accentColor,
+    this.tooltip,
   });
 
   final String label;
   final IconData icon;
   final Color bgColor;
   final Color fgColor;
+  final Color? accentColor;
+  final String? tooltip;
 }
 
 class _CalendarDayCell extends StatelessWidget {
@@ -390,10 +422,13 @@ class _CalendarDayCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final minHeight = isDesktop
-        ? (isWeekly ? 180.0 : 110.0)
-        : (isWeekly ? 120.0 : 74.0);
-    final maxPills = isDesktop ? 3 : 2;
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1.0)
+        .clamp(1.0, 1.35);
+    final cellHeight =
+        (isDesktop ? (isWeekly ? 168.0 : 104.0) : (isWeekly ? 124.0 : 78.0)) *
+        textScale;
+    const maxPills = 2;
     final visiblePills = pills.take(maxPills).toList();
     final overflowCount = pills.length - visiblePills.length;
 
@@ -402,8 +437,8 @@ class _CalendarDayCell extends StatelessWidget {
               ?.copyWith(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
-                color: isToday
-                    ? scheme.onPrimary
+                color: isToday && !isSelected
+                    ? scheme.primary
                     : isCurrentMonth
                     ? scheme.onSurface
                     : scheme.outline,
@@ -424,124 +459,139 @@ class _CalendarDayCell extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        constraints: BoxConstraints(minHeight: minHeight),
-        padding: EdgeInsets.all(isDesktop ? TdaySpace.s4 : 3),
+        height: cellHeight,
+        padding: EdgeInsets.all(isDesktop ? TdaySpace.s8 : 3),
         decoration: BoxDecoration(
           color: isSelected
-              ? scheme.primaryContainer.withValues(alpha: 0.22)
-              : isToday
               ? scheme.primaryContainer.withValues(alpha: 0.08)
+              : isToday
+              ? scheme.primaryContainer.withValues(alpha: 0.04)
               : null,
           border: Border.all(
             color: isSelected ? scheme.primary : scheme.outlineVariant,
-            width: isSelected ? 2 : 0.5,
+            width: isSelected ? 1.5 : 0.5,
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (isToday)
-                  Container(
-                    width: isDesktop ? 32 : 26,
-                    height: isDesktop ? 32 : 26,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('${day.day}', style: dayNumberStyle),
-                    ),
-                  )
-                else
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Text(
-                        '${day.day}',
-                        style: dayNumberStyle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+        child: ClipRect(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  if (isToday && !isDesktop)
+                    Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        shape: BoxShape.circle,
                       ),
-                    ),
-                  ),
-                if (hasExpense) ...[
-                  const SizedBox(width: 2),
-                  isDesktop
-                      ? Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(TdayRadius.xs),
-                          ),
-                          child: Text(
-                            '지출',
-                            style: tt.labelSmall?.copyWith(
-                              fontSize: 10,
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        )
-                      : _Dot(color: scheme.primary),
-                ],
-              ],
-            ),
-            if (visiblePills.isNotEmpty) const SizedBox(height: 3),
-            for (final pill in visiblePills) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 2),
-                padding: EdgeInsets.symmetric(
-                  horizontal: isDesktop ? 5 : 3,
-                  vertical: isDesktop ? 2 : 1,
-                ),
-                decoration: BoxDecoration(
-                  color: pill.bgColor,
-                  borderRadius: BorderRadius.circular(TdayRadius.xs),
-                ),
-                child: Row(
-                  children: [
-                    if (isDesktop) ...[
-                      Icon(pill.icon, size: 11, color: pill.fgColor),
-                      const SizedBox(width: 3),
-                    ],
-                    Expanded(
-                      child: Text(
-                        pill.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.labelSmall?.copyWith(
-                          fontSize: isDesktop ? 11 : 10,
-                          color: pill.fgColor,
-                          fontWeight: FontWeight.w600,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('${day.day}', style: dayNumberStyle),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: Text(
+                          '${day.day}',
+                          style: dayNumberStyle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  Flexible(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (overflowCount > 0)
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 2),
+                                child: Text(
+                                  isDesktop
+                                      ? '+$overflowCount개'
+                                      : '+$overflowCount',
+                                  style: tt.labelSmall?.tabular.copyWith(
+                                    fontSize: isDesktop ? 10 : 8.5,
+                                    color: scheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (hasExpense) _Dot(color: scheme.primary),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+              if (visiblePills.isNotEmpty) const SizedBox(height: 3),
+              for (final pill in visiblePills)
+                _buildPillWidget(context, pill, tt),
             ],
-            if (overflowCount > 0 && isDesktop)
-              Text(
-                '+$overflowCount개',
-                style: tt.labelSmall?.copyWith(
-                  fontSize: 10,
-                  color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );
+  }
+
+  Widget _buildPillWidget(
+    BuildContext context,
+    _CellPillData pill,
+    TextTheme tt,
+  ) {
+    final container = Container(
+      margin: const EdgeInsets.only(bottom: 3),
+      padding: EdgeInsets.symmetric(
+        horizontal: isDesktop ? 6 : 3,
+        vertical: isDesktop ? 3 : 1,
+      ),
+      decoration: BoxDecoration(
+        color: pill.bgColor,
+        borderRadius: BorderRadius.circular(TdayRadius.xs),
+      ),
+      child: Row(
+        children: [
+          if (!isDesktop && pill.accentColor != null) ...[
+            Container(
+              width: 3,
+              height: 10,
+              decoration: BoxDecoration(
+                color: pill.accentColor,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 3),
+          ],
+          Expanded(
+            child: Text(
+              pill.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tt.labelSmall?.copyWith(
+                fontSize: isDesktop ? 11 : 10,
+                color: pill.fgColor,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (isDesktop && pill.tooltip != null) {
+      return Tooltip(message: pill.tooltip!, child: container);
+    }
+    return container;
   }
 }
 
@@ -561,7 +611,14 @@ class _Dot extends StatelessWidget {
 
 /// Legend for calendar pill & dot indicators.
 class CalendarLegendRow extends StatelessWidget {
-  const CalendarLegendRow({super.key});
+  const CalendarLegendRow({
+    super.key,
+    this.profileStyles = const [],
+    this.compactDotsOnly = false,
+  });
+
+  final List<CalendarProfileColorStyle> profileStyles;
+  final bool compactDotsOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -569,18 +626,60 @@ class CalendarLegendRow extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final successColor =
         Theme.of(context).extension<TdayColors>()?.success ?? scheme.tertiary;
+    if (compactDotsOnly) {
+      return Wrap(
+        spacing: TdaySpace.s16,
+        runSpacing: TdaySpace.s8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (profileStyles.isEmpty)
+            _InlineDotLegend(
+              color: scheme.onSurfaceVariant,
+              label: '기본 캘린더',
+              tt: tt,
+              textColor: scheme.onSurfaceVariant,
+            )
+          else
+            for (final style in profileStyles.take(4))
+              _InlineDotLegend(
+                color: style.accent,
+                label: style.label.length > 22
+                    ? '${style.label.substring(0, 22)}…'
+                    : style.label,
+                tt: tt,
+                textColor: scheme.onSurfaceVariant,
+              ),
+          _InlineDotLegend(
+            color: successColor,
+            label: '루틴 달성',
+            tt: tt,
+            textColor: scheme.onSurfaceVariant,
+          ),
+          _InlineDotLegend(
+            color: scheme.primary,
+            label: '지출',
+            tt: tt,
+            textColor: scheme.onSurfaceVariant,
+          ),
+        ],
+      );
+    }
     return Wrap(
       spacing: TdaySpace.s12,
       runSpacing: TdaySpace.s8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _LegendChip(
-          color: scheme.primaryContainer,
-          fgColor: scheme.onPrimaryContainer,
-          icon: Icons.event_rounded,
-          label: '예정',
-          tt: tt,
-        ),
+        if (profileStyles.isEmpty)
+          _LegendChip(
+            color: scheme.primaryContainer,
+            fgColor: scheme.onPrimaryContainer,
+            icon: Icons.event_rounded,
+            label: '예정',
+            tt: tt,
+          )
+        else
+          for (final style in profileStyles)
+            _ProfileLegendChip(style: style, tt: tt),
         _LegendChip(
           color: scheme.secondaryContainer,
           fgColor: scheme.onSecondaryContainer,
@@ -605,6 +704,88 @@ class CalendarLegendRow extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _InlineDotLegend extends StatelessWidget {
+  const _InlineDotLegend({
+    required this.color,
+    required this.label,
+    required this.tt,
+    required this.textColor,
+  });
+
+  final Color color;
+  final String label;
+  final TextTheme tt;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: tt.labelSmall?.copyWith(
+            color: textColor,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileLegendChip extends StatelessWidget {
+  const _ProfileLegendChip({required this.style, required this.tt});
+
+  final CalendarProfileColorStyle style;
+  final TextTheme tt;
+
+  @override
+  Widget build(BuildContext context) {
+    final shortLabel = style.label.length > 18
+        ? '${style.label.substring(0, 18)}…'
+        : style.label;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: style.pillBg,
+        borderRadius: BorderRadius.circular(TdayRadius.xs),
+        border: Border.all(
+          color: style.accent.withValues(alpha: 0.35),
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: style.accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            shortLabel,
+            style: tt.labelSmall?.copyWith(
+              color: style.pillFg,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -663,8 +844,11 @@ class CalendarDetailPanel extends StatelessWidget {
     required this.onToggleReminder,
     required this.onApproveReservation,
     required this.onConvertToActivity,
+    this.nowLocal,
+    this.profileColors = const {},
     this.onAddItem,
     this.onEditItem,
+    this.scrollableBody = false,
   });
 
   final TdayStore store;
@@ -676,76 +860,53 @@ class CalendarDetailPanel extends StatelessWidget {
   final void Function(String id, bool enabled) onToggleReminder;
   final ValueChanged<Reservation> onApproveReservation;
   final ValueChanged<TodoSchedule> onConvertToActivity;
+  final DateTime? nowLocal;
+  final Map<String, CalendarProfileColorStyle> profileColors;
   final VoidCallback? onAddItem;
   final ValueChanged<TodoSchedule>? onEditItem;
+  final bool scrollableBody;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: SegmentedButton<CalendarDetailTab>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: CalendarDetailTab.todo,
-                    label: Text('할일'),
-                  ),
-                  ButtonSegment(
-                    value: CalendarDetailTab.schedule,
-                    label: Text('예정'),
-                  ),
-                  ButtonSegment(
-                    value: CalendarDetailTab.habit,
-                    label: Text('루틴'),
-                  ),
-                ],
-                selected: {selectedTab},
-                onSelectionChanged: (v) => onTabChanged(v.first),
-              ),
-            ),
-            if (onAddItem != null) ...[
-              const SizedBox(width: TdaySpace.s8),
-              IconButton.filledTonal(
-                tooltip: '항목 추가',
-                onPressed: onAddItem,
-                icon: const Icon(Icons.add),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: TdaySpace.s12),
-        if (selectedTab == CalendarDetailTab.todo)
-          _TodoTabList(
+    final tabBody = selectedTab == CalendarDetailTab.todo
+        ? _TodoTabList(
             store: store,
             todos: store.todos.where((t) => t.type == TodoType.todo).toList(),
             onToggle: store.toggleTodo,
             onConvertToActivity: onConvertToActivity,
             onEdit: onEditItem,
           )
-        else if (selectedTab == CalendarDetailTab.schedule)
-          _ScheduleTabList(
+        : selectedTab == CalendarDetailTab.schedule
+        ? _ScheduleTabList(
             store: store,
+            nowLocal: nowLocal ?? DateTime.now(),
             schedules: store.todos
                 .where((t) => t.type == TodoType.schedule)
                 .toList(),
             reservations: reservations,
-            reminderEnabled: reminderEnabled,
-            onToggleReminder: onToggleReminder,
+            profileColors: profileColors,
             onApproveReservation: onApproveReservation,
             onEdit: onEditItem,
           )
-        else
-          _HabitTabList(
+        : _HabitTabList(
             store: store,
             selectedDate: selectedDate,
             habits: store.todos.where((t) => t.type == TodoType.habit).toList(),
             onConvertToActivity: onConvertToActivity,
             onEdit: onEditItem,
-          ),
+          );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _CalendarPillTabBar(selectedTab: selectedTab, onChanged: onTabChanged),
+        const SizedBox(height: TdaySpace.s12),
+        if (scrollableBody)
+          Expanded(
+            child: Scrollbar(child: SingleChildScrollView(child: tabBody)),
+          )
+        else
+          tabBody,
       ],
     );
   }
@@ -768,7 +929,11 @@ class _TodoTabList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (todos.isEmpty) {
+    final bundled = buildDeduplicatedTodoList(
+      todos: todos,
+      nowLocal: DateTime.now().toLocal(),
+    );
+    if (bundled.isEmpty) {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(TdaySpace.s24),
@@ -776,76 +941,217 @@ class _TodoTabList extends StatelessWidget {
         ),
       );
     }
-    return Card(
-      child: Column(
-        children: [
-          for (var i = 0; i < todos.length; i++) ...[
-            if (i > 0) const Divider(height: 1),
-            CheckboxListTile(
-              value: todos[i].isCompleted,
-              onChanged: (_) => onToggle(todos[i].id),
-              title: GestureDetector(
-                onTap: onEdit == null ? null : () => onEdit!(todos[i]),
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final tday = context.tdayColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < bundled.length; i++) ...[
+          if (i > 0) const SizedBox(height: TdaySpace.s8),
+          Container(
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(TdayRadius.lg),
+              border: Border.all(color: cs.outlineVariant),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(TdayRadius.lg),
+              onTap: onEdit == null
+                  ? null
+                  : () => onEdit!(bundled[i].primaryItem),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s12,
+                  vertical: TdaySpace.s12,
+                ),
                 child: Row(
                   children: [
+                    Checkbox(
+                      value: bundled[i].primaryItem.isCompleted,
+                      onChanged: (_) => onToggle(bundled[i].primaryItem.id),
+                    ),
+                    const SizedBox(width: TdaySpace.s4),
                     _CategoryOrTypeAvatar(
                       store: store,
-                      categoryId: todos[i].categoryId,
-                      fallbackIcon: Icons.task_alt,
+                      categoryId: bundled[i].primaryItem.categoryId,
+                      title: bundled[i].title,
+                      fallbackIcon: bundled[i].keyword.icon,
+                    ),
+                    const SizedBox(width: TdaySpace.s12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  bundled[i].title,
+                                  style: tt.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    decoration:
+                                        bundled[i].primaryItem.isCompleted
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (bundled[i].badgeText != null) ...[
+                                const SizedBox(width: TdaySpace.s4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tday.sky,
+                                    borderRadius: BorderRadius.circular(
+                                      TdayRadius.xs,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    bundled[i].badgeText!,
+                                    style: tt.labelSmall?.tabular.copyWith(
+                                      color: tday.onPastel,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            bundled[i].subtitle,
+                            style: tt.bodySmall?.tabular.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(width: TdaySpace.s8),
-                    Expanded(child: Text(todos[i].title)),
+                    if (bundled[i].primaryItem.isCompleted)
+                      InkWell(
+                        onTap: () =>
+                            onConvertToActivity(bundled[i].primaryItem),
+                        borderRadius: BorderRadius.circular(TdayRadius.md),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TdaySpace.s12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.secondaryContainer,
+                            borderRadius: BorderRadius.circular(TdayRadius.md),
+                          ),
+                          child: Text(
+                            '완료됨',
+                            style: tt.labelSmall?.copyWith(
+                              color: tday.success,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      InkWell(
+                        onTap: () =>
+                            onConvertToActivity(bundled[i].primaryItem),
+                        borderRadius: BorderRadius.circular(TdayRadius.sm),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TdaySpace.s12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tday.sky,
+                            borderRadius: BorderRadius.circular(TdayRadius.sm),
+                          ),
+                          child: Text(
+                            '일과 전환',
+                            style: tt.labelSmall?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
-              subtitle: todos[i].dueAtUtc != null
-                  ? Text(
-                      _formatDue(todos[i].dueAtUtc!),
-                      style: Theme.of(context).textTheme.bodySmall?.tabular,
-                    )
-                  : null,
-              secondary: todos[i].isCompleted
-                  ? TextButton(
-                      onPressed: () => onConvertToActivity(todos[i]),
-                      child: const Text('일과 전환'),
-                    )
-                  : null,
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
-  }
-
-  String _formatDue(DateTime utc) {
-    final l = utc.toLocal();
-    return '${l.month}.${l.day} ${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
   }
 }
 
-class _ScheduleTabList extends StatelessWidget {
+class _ScheduleTabList extends StatefulWidget {
   const _ScheduleTabList({
     required this.store,
+    required this.nowLocal,
     required this.schedules,
     required this.reservations,
-    required this.reminderEnabled,
-    required this.onToggleReminder,
+    required this.profileColors,
     required this.onApproveReservation,
     this.onEdit,
   });
 
   final TdayStore store;
+  final DateTime nowLocal;
   final List<TodoSchedule> schedules;
   final List<Reservation> reservations;
-  final Map<String, bool> reminderEnabled;
-  final void Function(String id, bool enabled) onToggleReminder;
+  final Map<String, CalendarProfileColorStyle> profileColors;
   final ValueChanged<Reservation> onApproveReservation;
   final ValueChanged<TodoSchedule>? onEdit;
 
   @override
+  State<_ScheduleTabList> createState() => _ScheduleTabListState();
+}
+
+class _ScheduleTabListState extends State<_ScheduleTabList> {
+  ScheduleFilterKind _filter = ScheduleFilterKind.all;
+  ScheduleSortOrder _sortOrder = ScheduleSortOrder.nearestDate;
+  final Set<ScheduleGroupCategory> _collapsedCategories = {};
+  final Set<String> _expandedSeriesKeys = {};
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    if (schedules.isEmpty && reservations.isEmpty) {
+    final tt = Theme.of(context).textTheme;
+    final calendarSummaries = <String, String>{
+      for (final entry in widget.profileColors.entries)
+        entry.key: entry.value.label,
+    };
+
+    final allGroups = buildScheduleSeriesGroups(
+      allSchedules: widget.schedules,
+      nowLocal: widget.nowLocal,
+      calendarSummariesById: calendarSummaries,
+      filter: ScheduleFilterKind.all,
+      sortOrder: _sortOrder,
+    );
+    final visibleGroups = _filter == ScheduleFilterKind.all
+        ? allGroups
+        : buildScheduleSeriesGroups(
+            allSchedules: widget.schedules,
+            nowLocal: widget.nowLocal,
+            calendarSummariesById: calendarSummaries,
+            filter: _filter,
+            sortOrder: _sortOrder,
+          );
+    final upcomingReservations = widget.reservations
+        .where((r) => isUpcomingReservation(r, widget.nowLocal))
+        .toList();
+
+    if (allGroups.isEmpty && upcomingReservations.isEmpty) {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(TdaySpace.s24),
@@ -854,78 +1160,499 @@ class _ScheduleTabList extends StatelessWidget {
       );
     }
 
-    return Card(
-      child: Column(
-        children: [
-          for (final s in schedules) ...[
-            ListTile(
-              onTap: onEdit == null ? null : () => onEdit!(s),
-              leading: _CategoryOrTypeAvatar(
-                store: store,
-                categoryId: s.categoryId,
-                fallbackIcon: Icons.event_rounded,
+    final generalCount = allGroups
+        .where((g) => g.category == ScheduleGroupCategory.general)
+        .length;
+    final recurringCount = allGroups
+        .where((g) => g.category.isRecurring)
+        .length;
+    final birthdayCount = allGroups
+        .where((g) => g.category == ScheduleGroupCategory.birthday)
+        .length;
+
+    final byCategory = <ScheduleGroupCategory, List<ScheduleSeriesGroup>>{};
+    for (final g in visibleGroups) {
+      byCategory.putIfAbsent(g.category, () => []).add(g);
+    }
+
+    final orderedCategories = const [
+      ScheduleGroupCategory.general,
+      ScheduleGroupCategory.dailyRepeat,
+      ScheduleGroupCategory.weeklyRepeat,
+      ScheduleGroupCategory.biweeklyRepeat,
+      ScheduleGroupCategory.monthlyRepeat,
+      ScheduleGroupCategory.yearlyRepeat,
+      ScheduleGroupCategory.birthday,
+    ];
+
+    final showReservations =
+        upcomingReservations.isNotEmpty &&
+        (_filter == ScheduleFilterKind.all ||
+            _filter == ScheduleFilterKind.general);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (allGroups.isNotEmpty) ...[
+          Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildFilterChip(
+                        ScheduleFilterKind.all,
+                        allGroups.length,
+                        scheme,
+                        tt,
+                      ),
+                      if (generalCount > 0) ...[
+                        const SizedBox(width: TdaySpace.s4),
+                        _buildFilterChip(
+                          ScheduleFilterKind.general,
+                          generalCount,
+                          scheme,
+                          tt,
+                        ),
+                      ],
+                      if (recurringCount > 0) ...[
+                        const SizedBox(width: TdaySpace.s4),
+                        _buildFilterChip(
+                          ScheduleFilterKind.recurring,
+                          recurringCount,
+                          scheme,
+                          tt,
+                        ),
+                      ],
+                      if (birthdayCount > 0) ...[
+                        const SizedBox(width: TdaySpace.s4),
+                        _buildFilterChip(
+                          ScheduleFilterKind.birthday,
+                          birthdayCount,
+                          scheme,
+                          tt,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-              title: Text(s.title),
-              subtitle: _buildScheduleSubtitle(context, s, scheme),
-              trailing: Switch(
-                value: reminderEnabled[s.id] ?? true,
-                onChanged: (v) => onToggleReminder(s.id, v),
+              const SizedBox(width: TdaySpace.s4),
+              PopupMenuButton<ScheduleSortOrder>(
+                key: const ValueKey('schedule_sort_button'),
+                tooltip: '정렬',
+                initialValue: _sortOrder,
+                onSelected: (v) => setState(() => _sortOrder = v),
+                itemBuilder: (_) => [
+                  for (final order in ScheduleSortOrder.values)
+                    PopupMenuItem(value: order, child: Text(order.label)),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: scheme.outlineVariant),
+                    borderRadius: BorderRadius.circular(TdayRadius.sm),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.sort_rounded,
+                        size: 15,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _sortOrder.label,
+                        style: tt.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
+            ],
+          ),
+          const SizedBox(height: TdaySpace.s8),
+        ],
+        if (visibleGroups.isEmpty && !showReservations)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(TdaySpace.s24),
+              child: Center(child: Text('해당 분류의 예정된 일정이 없습니다.')),
             ),
-            const Divider(height: 1),
-          ],
-          for (final r in reservations)
-            ListTile(
-              title: Row(
+          )
+        else ...[
+          for (final category in orderedCategories)
+            if (byCategory[category]?.isNotEmpty ?? false) ...[
+              _buildCategoryCard(
+                context,
+                category: category,
+                groups: byCategory[category]!,
+                scheme: scheme,
+                tt: tt,
+              ),
+              const SizedBox(height: TdaySpace.s8),
+            ],
+          if (showReservations)
+            _buildReservationsCard(context, upcomingReservations),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFilterChip(
+    ScheduleFilterKind kind,
+    int count,
+    ColorScheme scheme,
+    TextTheme tt,
+  ) {
+    final selected = _filter == kind;
+    return ChoiceChip(
+      label: Text('${kind.label} $count'),
+      selected: selected,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      labelStyle: tt.labelSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+        color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+      ),
+      onSelected: (_) => setState(() => _filter = kind),
+    );
+  }
+
+  Widget _buildCategoryCard(
+    BuildContext context, {
+    required ScheduleGroupCategory category,
+    required List<ScheduleSeriesGroup> groups,
+    required ColorScheme scheme,
+    required TextTheme tt,
+  }) {
+    final isCollapsed = _collapsedCategories.contains(category);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() {
+              if (isCollapsed) {
+                _collapsedCategories.remove(category);
+              } else {
+                _collapsedCategories.add(category);
+              }
+            }),
+            borderRadius: BorderRadius.vertical(
+              top: const Radius.circular(TdayRadius.md),
+              bottom: Radius.circular(isCollapsed ? TdayRadius.md : 0),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TdaySpace.s12,
+                vertical: TdaySpace.s8,
+              ),
+              child: Row(
                 children: [
-                  Expanded(child: Text(r.title)),
-                  if (r.sourceVersion == SourceVersion.aiDraft)
-                    const TdayAiBadge(sourceVersion: SourceVersion.aiDraft),
+                  Icon(category.icon, size: 17, color: scheme.primary),
+                  const SizedBox(width: TdaySpace.s8),
+                  Expanded(
+                    child: Text(
+                      category.label,
+                      style: tt.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(TdayRadius.sm),
+                    ),
+                    child: Text(
+                      '${groups.length}',
+                      style: tt.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: TdaySpace.s4),
+                  Icon(
+                    isCollapsed
+                        ? Icons.keyboard_arrow_down_rounded
+                        : Icons.keyboard_arrow_up_rounded,
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ],
               ),
-              subtitle: Text(
-                '예약 알림에서 추출 · ${r.placeName}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              trailing: r.sourceVersion == SourceVersion.aiDraft
-                  ? FilledButton.tonal(
-                      onPressed: () => onApproveReservation(r),
-                      child: const Text('승인'),
-                    )
-                  : Switch(
-                      value: reminderEnabled[r.id] ?? false,
-                      onChanged: (v) => onToggleReminder(r.id, v),
-                    ),
             ),
+          ),
+          if (!isCollapsed) ...[
+            const Divider(height: 1),
+            for (var i = 0; i < groups.length; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              _buildSeriesTile(context, groups[i], scheme, tt),
+            ],
+          ],
         ],
       ),
     );
   }
 
-  Widget? _buildScheduleSubtitle(
+  Widget _buildSeriesTile(
     BuildContext context,
-    TodoSchedule s,
+    ScheduleSeriesGroup group,
     ColorScheme scheme,
+    TextTheme tt,
   ) {
-    final logs = store.changeLogs.where((l) => l.entityId == s.id).toList();
-    final timeStr = s.dueAtUtc == null
+    final next = group.nextOccurrence;
+    final profileStyle = group.calendarId == null
         ? null
-        : '${s.dueAtUtc!.toLocal().month}.${s.dueAtUtc!.toLocal().day} ${s.dueAtUtc!.toLocal().hour.toString().padLeft(2, '0')}:${s.dueAtUtc!.toLocal().minute.toString().padLeft(2, '0')}';
-    if (logs.isEmpty) {
-      return timeStr == null
-          ? null
-          : Text(
-              timeStr,
-              style: Theme.of(context).textTheme.bodySmall?.tabular,
-            );
-    }
-    final latest = logs.last;
-    return InkWell(
-      onTap: () => store.revertChangeLog(latest.id),
-      child: Text(
-        '${timeStr != null ? '$timeStr · ' : ''}${latest.oldValue} → ${latest.newValue} (탭하여 되돌리기)',
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(color: scheme.tertiary),
+        : widget.profileColors[group.calendarId!];
+    final hasMultiple = group.occurrences.length > 1;
+    final isExpanded = _expandedSeriesKeys.contains(group.seriesKey);
+    final timeStr = formatScheduleDateTime(next);
+    final logs = widget.store.changeLogs
+        .where((l) => l.entityId == next.id)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          dense: true,
+          onTap: widget.onEdit == null ? null : () => widget.onEdit!(next),
+          leading: profileStyle != null
+              ? Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: profileStyle.pillBg,
+                    borderRadius: BorderRadius.circular(TdayRadius.sm),
+                    border: Border.all(
+                      color: profileStyle.accent.withValues(alpha: 0.35),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Icon(
+                    group.category == ScheduleGroupCategory.birthday
+                        ? Icons.cake_outlined
+                        : Icons.event_rounded,
+                    size: 16,
+                    color: profileStyle.accent,
+                  ),
+                )
+              : _CategoryOrTypeAvatar(
+                  store: widget.store,
+                  categoryId: next.categoryId,
+                  title: group.title,
+                  fallbackIcon: group.category == ScheduleGroupCategory.birthday
+                      ? Icons.cake_outlined
+                      : Icons.event_rounded,
+                ),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  group.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (hasMultiple) ...[
+                const SizedBox(width: TdaySpace.s4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(TdayRadius.sm),
+                  ),
+                  child: Text(
+                    '${group.occurrences.length}회',
+                    style: tt.labelSmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (timeStr != null)
+                    Text(timeStr, style: tt.bodySmall?.tabular),
+                  if (profileStyle != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: profileStyle.pillBg,
+                        borderRadius: BorderRadius.circular(TdayRadius.xs),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: profileStyle.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            profileStyle.label,
+                            style: tt.labelSmall?.copyWith(
+                              fontSize: 10,
+                              color: profileStyle.pillFg,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              if (logs.isNotEmpty)
+                InkWell(
+                  onTap: () => widget.store.revertChangeLog(logs.last.id),
+                  child: Text(
+                    '${logs.last.oldValue} → ${logs.last.newValue} (탭하여 되돌리기)',
+                    style: tt.bodySmall?.copyWith(color: scheme.tertiary),
+                  ),
+                ),
+            ],
+          ),
+          trailing: hasMultiple
+              ? TextButton.icon(
+                  key: ValueKey('schedule_series_expand_${group.seriesKey}'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(0, 28),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => setState(() {
+                    if (isExpanded) {
+                      _expandedSeriesKeys.remove(group.seriesKey);
+                    } else {
+                      _expandedSeriesKeys.add(group.seriesKey);
+                    }
+                  }),
+                  icon: Icon(
+                    isExpanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    size: 16,
+                  ),
+                  label: Text('+${group.occurrences.length - 1}건'),
+                )
+              : null,
+        ),
+        if (hasMultiple && isExpanded)
+          Padding(
+            padding: const EdgeInsets.only(
+              left: 48,
+              right: TdaySpace.s12,
+              bottom: TdaySpace.s8,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final occ in group.occurrences.skip(1))
+                  InkWell(
+                    onTap: widget.onEdit == null
+                        ? null
+                        : () => widget.onEdit!(occ),
+                    borderRadius: BorderRadius.circular(TdayRadius.xs),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TdaySpace.s8,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.subdirectory_arrow_right_rounded,
+                            size: 14,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            formatScheduleDateTime(occ) ?? '날짜 미정',
+                            style: tt.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant)
+                                .tabular,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildReservationsCard(
+    BuildContext context,
+    List<Reservation> upcomingReservations,
+  ) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (var i = 0; i < upcomingReservations.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            ListTile(
+              title: Row(
+                children: [
+                  Expanded(child: Text(upcomingReservations[i].title)),
+                  if (upcomingReservations[i].sourceVersion ==
+                      SourceVersion.aiDraft)
+                    const TdayAiBadge(sourceVersion: SourceVersion.aiDraft),
+                ],
+              ),
+              subtitle: Text(
+                '예약 알림에서 추출 · ${upcomingReservations[i].placeName}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              trailing:
+                  upcomingReservations[i].sourceVersion == SourceVersion.aiDraft
+                  ? FilledButton.tonal(
+                      onPressed: () =>
+                          widget.onApproveReservation(upcomingReservations[i]),
+                      child: const Text('승인'),
+                    )
+                  : null,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -957,35 +1684,31 @@ class _HabitTabList extends StatelessWidget {
       );
     }
 
-    return Card(
-      child: Column(
-        children: [
-          for (var i = 0; i < habits.length; i++) ...[
-            if (i > 0) const Divider(height: 1),
-            _HabitTile(
-              store: store,
-              habit: habits[i],
-              isDoneOnDate: store.isHabitCompletedOn(
-                habits[i].id,
-                selectedDate,
-              ),
-              streakCount: store.habitStreakDays(
-                habits[i].id,
-                asOfLocal: selectedDate,
-              ),
-              monthlyRate: store.habitMonthlyRate(
-                habits[i].id,
-                selectedDate.year,
-                selectedDate.month,
-              ),
-              onToggle: () =>
-                  store.toggleHabitForDate(habits[i].id, selectedDate),
-              onConvert: () => onConvertToActivity(habits[i]),
-              onEdit: onEdit == null ? null : () => onEdit!(habits[i]),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < habits.length; i++) ...[
+          if (i > 0) const SizedBox(height: TdaySpace.s8),
+          _HabitTile(
+            store: store,
+            habit: habits[i],
+            isDoneOnDate: store.isHabitCompletedOn(habits[i].id, selectedDate),
+            streakCount: store.habitStreakDays(
+              habits[i].id,
+              asOfLocal: selectedDate,
             ),
-          ],
+            monthlyRate: store.habitMonthlyRate(
+              habits[i].id,
+              selectedDate.year,
+              selectedDate.month,
+            ),
+            onToggle: () =>
+                store.toggleHabitForDate(habits[i].id, selectedDate),
+            onConvert: () => onConvertToActivity(habits[i]),
+            onEdit: onEdit == null ? null : () => onEdit!(habits[i]),
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -1013,29 +1736,110 @@ class _HabitTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final tday = context.tdayColors;
     final unit = habit.targetUnit ?? '30분';
     final pct = (monthlyRate * 100).round();
-    return ListTile(
-      onTap: onEdit,
-      leading: Checkbox(value: isDoneOnDate, onChanged: (_) => onToggle()),
-      title: Row(
-        children: [
-          _CategoryOrTypeAvatar(
-            store: store,
-            categoryId: habit.categoryId,
-            fallbackIcon: Icons.loop_rounded,
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(TdayRadius.lg),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(TdayRadius.lg),
+        onTap: onEdit,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: TdaySpace.s12,
+            vertical: TdaySpace.s12,
           ),
-          const SizedBox(width: TdaySpace.s8),
-          Expanded(child: Text(habit.title)),
-        ],
+          child: Row(
+            children: [
+              Checkbox(value: isDoneOnDate, onChanged: (_) => onToggle()),
+              const SizedBox(width: TdaySpace.s4),
+              _CategoryOrTypeAvatar(
+                store: store,
+                categoryId: habit.categoryId,
+                title: habit.title,
+                fallbackIcon: Icons.loop_rounded,
+              ),
+              const SizedBox(width: TdaySpace.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      habit.title,
+                      style: tt.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '월 $pct% · $unit',
+                      style: tt.bodySmall?.tabular.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: TdaySpace.s8),
+              InkWell(
+                onTap: isDoneOnDate ? onConvert : onToggle,
+                borderRadius: BorderRadius.circular(TdayRadius.md),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDoneOnDate ? tday.peach : cs.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(TdayRadius.md),
+                  ),
+                  child: Text(
+                    '$streakCount일 연속',
+                    style: tt.labelSmall?.tabular.copyWith(
+                      color: isDoneOnDate ? tday.onPastel : cs.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      subtitle: Text(
-        '연속 $streakCount일 · 월 $pct% · $unit',
-        style: Theme.of(context).textTheme.bodySmall?.tabular,
-      ),
-      trailing: isDoneOnDate
-          ? FilledButton.tonal(onPressed: onConvert, child: const Text('일과 전환'))
-          : null,
+    );
+  }
+}
+
+class _CalendarPillTabBar extends StatelessWidget {
+  const _CalendarPillTabBar({
+    required this.selectedTab,
+    required this.onChanged,
+  });
+
+  final CalendarDetailTab selectedTab;
+  final ValueChanged<CalendarDetailTab> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return TdayPillTabBar<CalendarDetailTab>(
+      items: const [
+        TdayPillTabItem(value: CalendarDetailTab.todo, label: '할 일'),
+        TdayPillTabItem(value: CalendarDetailTab.schedule, label: '예정'),
+        TdayPillTabItem(value: CalendarDetailTab.habit, label: '루틴'),
+      ],
+      selected: selectedTab,
+      onChanged: onChanged,
     );
   }
 }
@@ -1044,11 +1848,13 @@ class _CategoryOrTypeAvatar extends StatelessWidget {
   const _CategoryOrTypeAvatar({
     required this.store,
     required this.categoryId,
+    required this.title,
     required this.fallbackIcon,
   });
 
   final TdayStore store;
   final String? categoryId;
+  final String title;
   final IconData fallbackIcon;
 
   @override
@@ -1061,18 +1867,426 @@ class _CategoryOrTypeAvatar extends StatelessWidget {
         tone: cat.tone,
         iconName: cat.iconName,
         categoryName: cat.name,
-        size: 28,
+        size: 34,
       );
     }
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(TdayRadius.sm),
+    final resolvedIcon = TdayCategoryIconCatalog.resolveKey(title);
+    final tone = _toneForIconKey(resolvedIcon, title);
+    return TdayCategoryBadgeAvatar(
+      tone: tone,
+      iconName: resolvedIcon,
+      categoryName: title,
+      size: 34,
+    );
+  }
+
+  TdayTone _toneForIconKey(String iconKey, String title) {
+    return switch (iconKey) {
+      'work' || 'menu_book' => TdayTone.sky,
+      'finance' || 'shopping' => TdayTone.peach,
+      'autorenew' || 'leisure' || 'social' => TdayTone.lavender,
+      'fitness_center' || 'medical' => TdayTone.mint,
+      'restaurant' || 'local_cafe' => TdayTone.pink,
+      _ => const [
+        TdayTone.sky,
+        TdayTone.peach,
+        TdayTone.lavender,
+        TdayTone.mint,
+      ][title.hashCode.abs() % 4],
+    };
+  }
+}
+
+/// Clean selected-date schedule & todo list displayed directly under the calendar grid.
+class SelectedDateScheduleCard extends StatelessWidget {
+  const SelectedDateScheduleCard({
+    super.key,
+    required this.selectedDate,
+    required this.todos,
+    required this.reservations,
+    required this.habitLogs,
+    required this.profileColors,
+    required this.onAddItem,
+    required this.onEditItem,
+    required this.onToggleTodo,
+    required this.onApproveReservation,
+  });
+
+  final DateTime selectedDate;
+
+  static String _formatHm(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  final List<TodoSchedule> todos;
+  final List<Reservation> reservations;
+  final List<HabitLog> habitLogs;
+  final Map<String, CalendarProfileColorStyle> profileColors;
+  final VoidCallback onAddItem;
+  final ValueChanged<TodoSchedule> onEditItem;
+  final ValueChanged<TodoSchedule> onToggleTodo;
+  final ValueChanged<Reservation> onApproveReservation;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final tday = Theme.of(context).extension<TdayColors>();
+    final dateKey = formatDateKey(selectedDate);
+    const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
+    final weekdayKo = weekdays[selectedDate.weekday - 1];
+
+    final entries = <_SelectedDateEntry>[];
+    final completedHabitIds = habitLogs
+        .where((l) => l.isCompleted && l.dateKey == dateKey)
+        .map((l) => l.todoScheduleId)
+        .toSet();
+
+    for (final t in todos) {
+      if (t.type == TodoType.schedule) {
+        final displayDate = scheduleDisplayDate(t);
+        if (displayDate != null && formatDateKey(displayDate) == dateKey) {
+          final style = t.externalCalendarId == null
+              ? null
+              : profileColors[t.externalCalendarId!];
+          entries.add(
+            _SelectedDateEntry(
+              title: t.title,
+              timeLabel: t.isAllDay
+                  ? '종일'
+                  : _formatHm(t.dueAtUtc?.toLocal() ?? displayDate),
+              isAllDay: t.isAllDay,
+              sortAt: t.dueAtUtc?.toLocal() ?? displayDate,
+              badgeLabel: style?.label ?? '예정',
+              accentColor: style?.accent ?? cs.primary,
+              badgeBg:
+                  style?.pillBg ?? cs.primaryContainer.withValues(alpha: 0.7),
+              badgeFg: style?.pillFg ?? cs.onPrimaryContainer,
+              todo: t,
+            ),
+          );
+        }
+      } else if (t.type == TodoType.todo &&
+          t.dueAtUtc != null &&
+          formatDateKey(t.dueAtUtc!.toLocal()) == dateKey) {
+        final local = t.dueAtUtc!.toLocal();
+        entries.add(
+          _SelectedDateEntry(
+            title: t.title,
+            timeLabel: _formatHm(local),
+            isAllDay: false,
+            sortAt: local,
+            badgeLabel: '할 일',
+            accentColor: cs.secondary,
+            badgeBg: cs.secondaryContainer.withValues(alpha: 0.75),
+            badgeFg: cs.onSecondaryContainer,
+            todo: t,
+            isTodoCheckable: true,
+          ),
+        );
+      } else if (t.type == TodoType.habit) {
+        final isCompletedOnDay = completedHabitIds.contains(t.id);
+        final isDueOnDay =
+            t.dueAtUtc != null &&
+            formatDateKey(t.dueAtUtc!.toLocal()) == dateKey;
+        if (isCompletedOnDay || isDueOnDay) {
+          final local = t.dueAtUtc?.toLocal() ?? selectedDate;
+          final success = tday?.success ?? cs.tertiary;
+          entries.add(
+            _SelectedDateEntry(
+              title: t.title,
+              timeLabel: t.dueAtUtc == null ? '루틴' : _formatHm(local),
+              isAllDay: t.dueAtUtc == null,
+              sortAt: local,
+              badgeLabel: isCompletedOnDay ? '루틴 달성' : '루틴',
+              accentColor: success,
+              badgeBg: success.withValues(alpha: 0.16),
+              badgeFg: success,
+              todo: t,
+            ),
+          );
+        }
+      }
+    }
+
+    for (final r in reservations) {
+      final local = r.scheduledAtUtc.toLocal();
+      if (formatDateKey(local) == dateKey) {
+        entries.add(
+          _SelectedDateEntry(
+            title: r.title,
+            timeLabel: _formatHm(local),
+            isAllDay: false,
+            sortAt: local,
+            badgeLabel: r.sourceVersion == SourceVersion.aiDraft
+                ? 'AI 초안'
+                : '예약',
+            accentColor: cs.tertiary,
+            badgeBg: cs.tertiaryContainer.withValues(alpha: 0.75),
+            badgeFg: cs.onTertiaryContainer,
+            reservation: r,
+          ),
+        );
+      }
+    }
+
+    entries.sort((a, b) {
+      if (a.isAllDay != b.isAllDay) return a.isAllDay ? -1 : 1;
+      return a.sortAt.compareTo(b.sortAt);
+    });
+
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    return Card(
+      key: const ValueKey('calendar_selected_date_list'),
+      child: Padding(
+        padding: const EdgeInsets.all(TdaySpace.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.event_note_rounded, size: 18, color: cs.primary),
+                const SizedBox(width: TdaySpace.s8),
+                Expanded(
+                  child: Wrap(
+                    spacing: TdaySpace.s8,
+                    runSpacing: TdaySpace.s4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '${selectedDate.month}월 ${selectedDate.day}일 ($weekdayKo) 일정',
+                        style: tt.titleSmall?.tabular.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(TdayRadius.full),
+                        ),
+                        child: Text(
+                          '${entries.length}건',
+                          style: tt.labelSmall?.tabular.copyWith(
+                            color: cs.onPrimaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: onAddItem,
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('일정 추가'),
+                ),
+              ],
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            AnimatedSwitcher(
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOutCubic,
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                alignment: Alignment.topCenter,
+                children: [...previousChildren, ?currentChild],
+              ),
+              child: entries.isEmpty
+                  ? Padding(
+                      key: ValueKey('empty_$dateKey'),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: TdaySpace.s12,
+                      ),
+                      child: Text(
+                        '선택한 날짜에 등록된 일정이 없습니다.',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  : ConstrainedBox(
+                      key: ValueKey('list_$dateKey'),
+                      constraints: const BoxConstraints(maxHeight: 190),
+                      child: Scrollbar(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < entries.length; i++) ...[
+                                if (i > 0)
+                                  Divider(
+                                    height: 1,
+                                    color: cs.outlineVariant.withValues(
+                                      alpha: 0.6,
+                                    ),
+                                  ),
+                                _SelectedDateEntryRow(
+                                  entry: entries[i],
+                                  onTap: entries[i].todo != null
+                                      ? () => onEditItem(entries[i].todo!)
+                                      : null,
+                                  onToggleTodo: entries[i].todo != null
+                                      ? () => onToggleTodo(entries[i].todo!)
+                                      : null,
+                                  onApproveReservation:
+                                      entries[i].reservation != null
+                                      ? () => onApproveReservation(
+                                          entries[i].reservation!,
+                                        )
+                                      : null,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
-      child: Icon(fallbackIcon, size: 16, color: scheme.onSurfaceVariant),
+    );
+  }
+}
+
+class _SelectedDateEntry {
+  const _SelectedDateEntry({
+    required this.title,
+    required this.timeLabel,
+    required this.isAllDay,
+    required this.sortAt,
+    required this.badgeLabel,
+    required this.accentColor,
+    required this.badgeBg,
+    required this.badgeFg,
+    this.todo,
+    this.reservation,
+    this.isTodoCheckable = false,
+  });
+
+  final String title;
+  final String timeLabel;
+  final bool isAllDay;
+  final DateTime sortAt;
+  final String badgeLabel;
+  final Color accentColor;
+  final Color badgeBg;
+  final Color badgeFg;
+  final TodoSchedule? todo;
+  final Reservation? reservation;
+  final bool isTodoCheckable;
+}
+
+class _SelectedDateEntryRow extends StatelessWidget {
+  const _SelectedDateEntryRow({
+    required this.entry,
+    this.onTap,
+    this.onToggleTodo,
+    this.onApproveReservation,
+  });
+
+  final _SelectedDateEntry entry;
+  final VoidCallback? onTap;
+  final VoidCallback? onToggleTodo;
+  final VoidCallback? onApproveReservation;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final isDone = entry.todo?.isCompleted ?? false;
+    final isDraft = entry.reservation?.sourceVersion == SourceVersion.aiDraft;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(TdayRadius.sm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          vertical: TdaySpace.s8,
+          horizontal: TdaySpace.s4,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 24,
+              decoration: BoxDecoration(
+                color: entry.accentColor,
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+            ),
+            const SizedBox(width: TdaySpace.s12),
+            SizedBox(
+              width: 48,
+              child: Text(
+                entry.timeLabel,
+                style: tt.labelMedium?.tabular.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: TdaySpace.s8),
+            Expanded(
+              child: Text(
+                entry.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  decoration: isDone ? TextDecoration.lineThrough : null,
+                  color: isDone ? cs.onSurfaceVariant : cs.onSurface,
+                ),
+              ),
+            ),
+            const SizedBox(width: TdaySpace.s8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: entry.badgeBg,
+                  borderRadius: BorderRadius.circular(TdayRadius.full),
+                ),
+                child: Text(
+                  entry.badgeLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.labelSmall?.copyWith(
+                    color: entry.badgeFg,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            if (entry.isTodoCheckable && onToggleTodo != null) ...[
+              const SizedBox(width: TdaySpace.s4),
+              Checkbox(
+                value: isDone,
+                onChanged: (_) => onToggleTodo!(),
+                visualDensity: VisualDensity.compact,
+              ),
+            ] else if (isDraft && onApproveReservation != null) ...[
+              const SizedBox(width: TdaySpace.s8),
+              OutlinedButton(
+                onPressed: onApproveReservation,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('승인'),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

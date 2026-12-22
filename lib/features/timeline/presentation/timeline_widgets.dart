@@ -17,6 +17,8 @@ class TimelineBlockCard extends StatelessWidget {
     required this.onAcceptPayment,
     this.onAdjustEndMinutes,
     this.hasOverlap = false,
+    this.onEditPayment,
+    this.onDeletePayment,
   });
 
   final ActivityBlock block;
@@ -27,6 +29,8 @@ class TimelineBlockCard extends StatelessWidget {
   final ValueChanged<PaymentLog> onAcceptPayment;
   final ValueChanged<int>? onAdjustEndMinutes;
   final bool hasOverlap;
+  final ValueChanged<PaymentLog>? onEditPayment;
+  final ValueChanged<PaymentLog>? onDeletePayment;
 
   @override
   Widget build(BuildContext context) {
@@ -165,13 +169,28 @@ class TimelineBlockCard extends StatelessWidget {
                       runSpacing: TdaySpace.s4,
                       children: [
                         for (final p in payments)
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            avatar: const Icon(Icons.receipt_long, size: 16),
-                            label: Text(
-                              '${p.merchant} ${formatKrw(p.amount)}',
-                              style: tt.labelSmall?.tabular,
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              InputChip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(
+                                  Icons.receipt_long,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  '${p.merchant} ${formatKrw(p.amount)}',
+                                  style: tt.labelSmall?.tabular,
+                                ),
+                                onPressed: onEditPayment != null
+                                    ? () => onEditPayment!(p)
+                                    : null,
+                                onDeleted: onDeletePayment != null
+                                    ? () => onDeletePayment!(p)
+                                    : null,
+                                deleteButtonTooltipMessage: '지출 삭제',
+                              ),
+                            ],
                           ),
                       ],
                     ),
@@ -244,11 +263,15 @@ class NotificationLinkTray extends StatelessWidget {
     required this.unlinkedPayments,
     required this.onTapLink,
     required this.onAddManualPayment,
+    this.onEditPayment,
+    this.onDeletePayment,
   });
 
   final List<PaymentLog> unlinkedPayments;
   final ValueChanged<PaymentLog> onTapLink;
   final VoidCallback onAddManualPayment;
+  final ValueChanged<PaymentLog>? onEditPayment;
+  final ValueChanged<PaymentLog>? onDeletePayment;
 
   @override
   Widget build(BuildContext context) {
@@ -280,35 +303,118 @@ class NotificationLinkTray extends StatelessWidget {
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           )
         else
-          for (final payment in unlinkedPayments)
-            Draggable<PaymentLog>(
-              data: payment,
-              feedback: Material(
-                elevation: 4,
-                borderRadius: BorderRadius.circular(TdayRadius.sm),
-                child: Padding(
-                  padding: const EdgeInsets.all(TdaySpace.s8),
-                  child: Text(
-                    '${payment.merchant} ${formatKrw(payment.amount)}',
-                    style: tt.labelLarge?.tabular,
-                  ),
-                ),
-              ),
-              child: ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.drag_indicator),
-                title: Text(payment.merchant),
-                subtitle: Text(
-                  '${_hhmm(payment.timestampUtc.toLocal())} · ${formatKrw(payment.amount)}',
-                  style: tt.bodySmall?.tabular,
-                ),
-                trailing: FilledButton.tonal(
-                  onPressed: () => onTapLink(payment),
-                  child: const Text('연결'),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: Scrollbar(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final payment in unlinkedPayments)
+                      Draggable<PaymentLog>(
+                        data: payment,
+                        feedback: Material(
+                          elevation: 4,
+                          borderRadius: BorderRadius.circular(TdayRadius.sm),
+                          child: Padding(
+                            padding: const EdgeInsets.all(TdaySpace.s8),
+                            child: Text(
+                              '${payment.merchant} ${formatKrw(payment.amount)}',
+                              style: tt.labelLarge?.tabular,
+                            ),
+                          ),
+                        ),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: TdaySpace.s8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: TdaySpace.s12,
+                            vertical: TdaySpace.s8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(TdayRadius.md),
+                            border: Border.all(color: cs.outlineVariant),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: context.tdayColors.peach,
+                                  borderRadius: BorderRadius.circular(
+                                    TdayRadius.md,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.receipt_long_outlined,
+                                  size: 18,
+                                  color: context.tdayColors.onPastel,
+                                ),
+                              ),
+                              const SizedBox(width: TdaySpace.s12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      payment.merchant,
+                                      style: tt.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      '${_hhmm(payment.timestampUtc.toLocal())} · ${formatKrw(payment.amount)}',
+                                      style: tt.bodySmall?.tabular.copyWith(
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: TdaySpace.s8),
+                              FilledButton.tonal(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(52, 34),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+                                onPressed: () => onTapLink(payment),
+                                child: const Text('연결'),
+                              ),
+                              if (onEditPayment != null)
+                                IconButton(
+                                  tooltip: '지출 수정',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => onEditPayment!(payment),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
+                                ),
+                              if (onDeletePayment != null)
+                                IconButton(
+                                  tooltip: '지출 삭제',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => onDeletePayment!(payment),
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: context.tdayColors.destructiveFg,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
+          ),
       ],
     );
   }

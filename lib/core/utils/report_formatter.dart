@@ -72,7 +72,7 @@ abstract final class ReportFormatter {
       for (final sub in subscriptions) {
         final cat = categoriesById[sub.categoryId]?.name ?? '기타';
         buf.writeln(
-          '- ${sub.name} ($cat): ${formatKrw(sub.amount)} (매월 ${sub.billingDay}일)',
+          '- ${sub.name} ($cat · ${sub.isYearly ? '연간' : '월간'}): ${formatKrw(sub.amount)} (${sub.billingScheduleLabel})',
         );
       }
     }
@@ -141,7 +141,7 @@ abstract final class ReportFormatter {
 <table>
   <thead><tr><th>항목</th><th>주기</th><th class="num">금액</th></tr></thead>
   <tbody>
-    ${subscriptions.map((s) => '<tr><td>${_escapeHtml(s.name)}</td><td>매월 ${s.billingDay}일</td><td class="num">${_escapeHtml(formatKrw(s.amount))}</td></tr>').join('\n')}
+    ${subscriptions.map((s) => '<tr><td>${_escapeHtml(s.name)}</td><td>${_escapeHtml(s.isYearly ? '[연간] ${s.billingScheduleLabel}' : s.billingScheduleLabel)}</td><td class="num">${_escapeHtml(formatKrw(s.amount))}</td></tr>').join('\n')}
   </tbody>
 </table>
 ''';
