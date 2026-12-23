@@ -1,0 +1,49 @@
+package com.byhadong.tday.wear.sync
+
+import com.byhadong.tday.wear.data.ChunkRepository
+import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.WearableListenerService
+import org.json.JSONObject
+
+/**
+ * Receives /voice/ack (grants ackLease), /voice/transcribed (unlocks Priority 1),
+ * and /voice/revoke_recent (chunkId:epoch idempotent cascade revoke) from the phone.
+ */
+class TdayWearListenerService : WearableListenerService() {
+
+    override fun onMessageReceived(messageEvent: MessageEvent) {
+        super.onMessageReceived(messageEvent)
+        val repository = ChunkRepository.getInstance(applicationContext)
+        val payloadText = messageEvent.data.toString(Charsets.UTF_8)
+        val json = try {
+            JSONObject(payloadText)
+        } catch (_: Exception) {
+            return
+        }
+
+        when (messageEvent.path) {
+            WatchDataLayerSync.PATH_ACK -> {
+                val chunkId = json.optString("chunkId")
+                if (chunkId.isNotEmpty()) {
+                    repository.grantAckLease(chunkId)
+                }
+            }
+            WatchDataLayerSync.PATH_TRANSCRIBED -> {
+                val chunkId = json.optString("chunkId")
+                val transcribedAt = json.optLong("transcribedAtUtcMs", System.currentTimeMillis())
+                val integrityVerified = json.optBoolean("integrityVerified", false)
+                if (chunkId.isNotEmpty()) {
+                    repository.markTranscribed(chunkId, transcribedAt, integrityVerified)
+                }
+            }
+            WatchDataLayerSync.PATH_REVOKE_RECENT -> {
+                val forceRevoke = json.optBoolean("forceRevoke", false)
+                val epoch = if (json.has("epoch")) json.optLong("epoch") else null
+                repository.revokeRecent(
+                    forceRevoke = forceRevoke,
+                    requestEpoch = epoch,
+                )
+            }
+        }
+    }
+}

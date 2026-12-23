@@ -12,3 +12,8 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+*service-account*.json
+*play-console*.json
+*credentials*.json
+adbkey*
+*.log

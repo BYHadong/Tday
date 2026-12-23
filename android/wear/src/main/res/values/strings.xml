@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tday Watch</string>
+    <string name="tile_label">Tday 빠른 녹음</string>
+    <string name="complication_label">Tday 녹음 상태</string>
+    <string name="notif_channel_name">Tday 음성 녹음</string>
+    <string name="notif_channel_desc">워치 음성 라이프로그 수집 상태 알림</string>
+</resources>

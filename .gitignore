@@ -21,7 +21,7 @@ migrate_working_dir/
 # The .vscode folder contains launch configuration and tasks you configure in
 # VS Code which you may wish to be included in version control, so this line
 # is commented out by default.
-#.vscode/
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -55,3 +55,19 @@ app.*.map.json
 
 # Local OAuth / API secrets (never commit)
 dart_defines.local.json
+
+# Keystores, signing & service account secrets (never commit)
+*.jks
+*.keystore
+key.properties
+*service-account*.json
+*play-console*.json
+*credentials*.json
+adbkey*
+
+# Raw audio, vault & queue samples (never commit)
+*.opus
+*.opus.enc
+*.tdaydb
+*.tdaytr
+tday_collector_queue*
