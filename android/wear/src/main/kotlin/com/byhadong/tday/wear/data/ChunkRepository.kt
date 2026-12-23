@@ -87,7 +87,7 @@ class ChunkRepository private constructor(
             return null
         }
         val encryptedFile = getChunkFile(chunkId)
-        val sha256 = cryptoManager.sealFile(rawAudioFile, encryptedFile)
+        val sealedInfo = cryptoManager.sealFileWithMetadata(rawAudioFile, encryptedFile)
         val record = VoiceChunkRecord(
             chunkId = chunkId,
             sessionId = sessionId,
@@ -96,7 +96,9 @@ class ChunkRepository private constructor(
             startedAtUtcMs = startedAtUtcMs,
             durationMs = durationMs,
             byteSize = encryptedFile.length(),
-            sha256 = sha256,
+            audioByteSize = sealedInfo.audioByteSize,
+            sha256 = sealedInfo.envelopeSha256,
+            audioSha256 = sealedInfo.audioSha256,
             keyVersion = cryptoManager.activeKeyVersion,
             syncState = VoiceSyncState.WATCH_QUEUED,
             epoch = 1L,
@@ -106,10 +108,14 @@ class ChunkRepository private constructor(
         record
     }
 
-    fun grantAckLease(chunkId: String, nowUtcMs: Long = System.currentTimeMillis()): VoiceChunkRecord? =
+    fun grantAckLease(
+        chunkId: String,
+        nowUtcMs: Long = System.currentTimeMillis(),
+        leaseDurationMs: Long = 600_000L,
+    ): VoiceChunkRecord? =
         synchronized(lock) {
             val current = _chunksFlow.value.firstOrNull { it.chunkId == chunkId } ?: return null
-            val updated = policyEngine.applyAckLease(current, nowUtcMs)
+            val updated = policyEngine.applyAckLease(current, nowUtcMs, leaseDurationMs)
             upsertInternal(updated)
             updated
         }
@@ -210,7 +216,9 @@ class ChunkRepository private constructor(
                             startedAtUtcMs = obj.getLong("startedAtUtcMs"),
                             durationMs = obj.getLong("durationMs"),
                             byteSize = obj.getLong("byteSize"),
+                            audioByteSize = obj.optLong("audioByteSize", 0L),
                             sha256 = obj.getString("sha256"),
+                            audioSha256 = obj.optString("audioSha256", ""),
                             keyVersion = obj.optInt("keyVersion", 1),
                             syncState = VoiceSyncState.fromWireName(obj.optString("syncState")),
                             epoch = obj.optLong("epoch", 1L),
@@ -242,7 +250,9 @@ class ChunkRepository private constructor(
                     put("startedAtUtcMs", c.startedAtUtcMs)
                     put("durationMs", c.durationMs)
                     put("byteSize", c.byteSize)
+                    put("audioByteSize", c.audioByteSize)
                     put("sha256", c.sha256)
+                    put("audioSha256", c.audioSha256)
                     put("keyVersion", c.keyVersion)
                     put("syncState", c.syncState.wireName)
                     put("epoch", c.epoch)

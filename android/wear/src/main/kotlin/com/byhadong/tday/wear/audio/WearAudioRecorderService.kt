@@ -13,12 +13,14 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.MediaRecorder
 import android.os.BatteryManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.byhadong.tday.wear.R
 import com.byhadong.tday.wear.complication.TdayStatusComplicationService
+import com.byhadong.tday.wear.crypto.WatchCryptoManager
 import com.byhadong.tday.wear.data.ChunkRepository
 import com.byhadong.tday.wear.model.RecorderSnapshot
 import com.byhadong.tday.wear.model.VoiceCaptureMode
@@ -39,13 +41,15 @@ import java.util.UUID
 /**
  * Android 14+ compliant foregroundServiceType="microphone" service.
  * Started ONLY from an explicit user tap (Tile, Complication, or WearMainActivity).
- * Records 60-second rolling Ogg/Opus (16 kHz mono 16 kbps) chunks, seals immediately
- * via AndroidKeyStore AES/GCM/NoPadding, enforces 256 MB queue cap, and stops at <= 25% battery.
+ * Defaults to VoiceCaptureMode.VAD (250ms energy + 4000ms hangover): zero-wipes silent chunks,
+ * seals speech chunks immediately via AndroidKeyStore AES/GCM/NoPadding, enforces 256 MB cap,
+ * stops at <= 25% battery, and auto-flushes via WatchDataLayerSync.
  */
 class WearAudioRecorderService : LifecycleService() {
 
     private lateinit var repository: ChunkRepository
     private lateinit var dataLayerSync: WatchDataLayerSync
+    private val vadDetector = VadSpeechDetector()
 
     private var mediaRecorder: MediaRecorder? = null
     private var currentRawFile: File? = null
@@ -53,14 +57,14 @@ class WearAudioRecorderService : LifecycleService() {
     private var currentChunkSeq: Int = 0
     private var currentChunkStartedAtMs: Long = 0L
     private var sessionStartedAtMs: Long = 0L
-    private var currentMode: VoiceCaptureMode = VoiceCaptureMode.ONE_TAP
+    private var currentMode: VoiceCaptureMode = VoiceCaptureMode.VAD
     private var isMuted: Boolean = false
     private var tickerJob: Job? = null
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: return
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val scale = (intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)).coerceAtLeast(1)
             val pct = (level * 100) / scale
             updateSnapshot { copy(batteryPercent = pct) }
             if (_snapshot.value.isRecording && DeletionPolicyEngine.shouldStopForBattery(pct)) {
@@ -73,6 +77,7 @@ class WearAudioRecorderService : LifecycleService() {
         super.onCreate()
         repository = ChunkRepository.getInstance(applicationContext)
         dataLayerSync = WatchDataLayerSync(applicationContext, repository)
+        WatchDataLayerSync.ensureConnectivityAutoFlush(applicationContext)
         createNotificationChannel()
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         refreshCounts("대기 중")
@@ -91,6 +96,13 @@ class WearAudioRecorderService : LifecycleService() {
             ACTION_START -> {
                 val mode = VoiceCaptureMode.fromWireName(intent.getStringExtra(EXTRA_MODE))
                 startRecordingSession(mode)
+            }
+            ACTION_TOGGLE_VAD -> {
+                if (_snapshot.value.isRecording) {
+                    stopAndFinalize("VAD 수집 종료 및 전송")
+                } else {
+                    startRecordingSession(VoiceCaptureMode.VAD)
+                }
             }
             ACTION_STOP -> stopAndFinalize("저장 후 종료됨")
             ACTION_TOGGLE_MUTE -> toggleMute()
@@ -126,6 +138,7 @@ class WearAudioRecorderService : LifecycleService() {
         currentSessionId = UUID.randomUUID().toString()
         currentChunkSeq = 0
         sessionStartedAtMs = System.currentTimeMillis()
+        vadDetector.resetForNextChunk()
 
         startForeground(
             NOTIFICATION_ID,
@@ -133,6 +146,7 @@ class WearAudioRecorderService : LifecycleService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
         )
 
+        Log.i(TAG, "Started FGS recording mode=${mode.wireName} session=$currentSessionId")
         startNextChunk()
         startTicker()
         updateSnapshot {
@@ -141,8 +155,9 @@ class WearAudioRecorderService : LifecycleService() {
                 isMuted = false,
                 mode = mode,
                 elapsedMs = 0L,
+                isSpeechActive = false,
                 batteryPercent = batteryPct,
-                lastStatusMessage = "${mode.labelKo} 녹음 시작",
+                lastStatusMessage = "${mode.labelKo} 수집 시작",
             )
         }
         notifySurfaces()
@@ -154,6 +169,7 @@ class WearAudioRecorderService : LifecycleService() {
             stopAndFinalize("256 MB 상한 도달로 종료")
             return
         }
+        vadDetector.resetForNextChunk()
         currentChunkSeq += 1
         currentChunkStartedAtMs = System.currentTimeMillis()
         val rawFile = File(cacheDir, "raw_${currentSessionId}_$currentChunkSeq.ogg")
@@ -171,7 +187,8 @@ class WearAudioRecorderService : LifecycleService() {
             recorder.prepare()
             recorder.start()
             mediaRecorder = recorder
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "MediaRecorder init failed: ${e.javaClass.simpleName}")
             recorder.release()
             mediaRecorder = null
             stopAndFinalize("오디오 인코더 초기화 실패")
@@ -182,21 +199,38 @@ class WearAudioRecorderService : LifecycleService() {
         val rawFile = currentRawFile
         val chunkSeq = currentChunkSeq
         val startedAt = currentChunkStartedAtMs
+        val hadSpeech = vadDetector.hasSpeechInCurrentChunk
         currentRawFile = null
         releaseRecorderSafely()
 
-        if (rawFile != null && rawFile.exists() && rawFile.length() > 0L) {
-            val chunkId = "${currentSessionId}_$chunkSeq"
-            val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
-            repository.addEncryptedChunk(
-                chunkId = chunkId,
-                sessionId = currentSessionId,
-                chunkSeq = chunkSeq,
-                captureMode = currentMode,
-                startedAtUtcMs = startedAt,
-                durationMs = durationMs,
-                rawAudioFile = rawFile,
-            )
+        if (rawFile == null || !rawFile.exists() || rawFile.length() == 0L) {
+            return
+        }
+
+        if (currentMode == VoiceCaptureMode.VAD && !hadSpeech) {
+            WatchCryptoManager.zeroWipeFile(rawFile)
+            val skipped = _snapshot.value.skippedSilentCount + 1
+            updateSnapshot { copy(skippedSilentCount = skipped) }
+            Log.i(TAG, "VAD skipped silent chunk seq=$chunkSeq (totalSkipped=$skipped)")
+            return
+        }
+
+        val chunkId = "${currentSessionId}_$chunkSeq"
+        val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+        val record = repository.addEncryptedChunk(
+            chunkId = chunkId,
+            sessionId = currentSessionId,
+            chunkSeq = chunkSeq,
+            captureMode = currentMode,
+            startedAtUtcMs = startedAt,
+            durationMs = durationMs,
+            rawAudioFile = rawFile,
+        )
+        if (record != null) {
+            Log.i(TAG, "Sealed encrypted chunk id=$chunkId bytes=${record.byteSize} mode=${currentMode.wireName}")
+            lifecycleScope.launch(Dispatchers.IO) {
+                dataLayerSync.syncPendingChunks()
+            }
         }
     }
 
@@ -205,7 +239,14 @@ class WearAudioRecorderService : LifecycleService() {
         isMuted = !isMuted
         if (isMuted) {
             finalizeCurrentChunk()
-            updateSnapshot { copy(isMuted = true, amplitudeLevel = 0f, lastStatusMessage = "음소거됨") }
+            updateSnapshot {
+                copy(
+                    isMuted = true,
+                    amplitudeLevel = 0f,
+                    isSpeechActive = false,
+                    lastStatusMessage = "음소거됨",
+                )
+            }
         } else {
             startNextChunk()
             updateSnapshot { copy(isMuted = false, lastStatusMessage = "녹음 재개") }
@@ -216,7 +257,7 @@ class WearAudioRecorderService : LifecycleService() {
     private fun revokeRecent(forceRevoke: Boolean) {
         if (_snapshot.value.isRecording) {
             releaseRecorderSafely()
-            currentRawFile?.delete()
+            currentRawFile?.let { WatchCryptoManager.zeroWipeFile(it) }
             currentRawFile = null
         }
         val summary = repository.revokeRecent(forceRevoke = forceRevoke)
@@ -242,7 +283,11 @@ class WearAudioRecorderService : LifecycleService() {
     private fun triggerSyncNow() {
         lifecycleScope.launch(Dispatchers.IO) {
             val sent = dataLayerSync.syncPendingChunks()
-            refreshCounts("폰 전송 시도 완료 (${sent}건)")
+            val reachable = dataLayerSync.isPhoneReachable()
+            refreshCounts(
+                if (reachable) "폰 전송 시도 완료 (${sent}건)"
+                else "폰 미연결 — 로컬 암호화 큐 보관 중",
+            )
         }
     }
 
@@ -254,6 +299,7 @@ class WearAudioRecorderService : LifecycleService() {
                 isRecording = false,
                 isMuted = false,
                 amplitudeLevel = 0f,
+                isSpeechActive = false,
             )
         }
         refreshCounts(statusMessage)
@@ -269,26 +315,32 @@ class WearAudioRecorderService : LifecycleService() {
         tickerJob?.cancel()
         tickerJob = lifecycleScope.launch {
             while (_snapshot.value.isRecording) {
-                delay(500L)
+                delay(VadSpeechDetector.SAMPLE_INTERVAL_MS)
                 val now = System.currentTimeMillis()
                 if (!isMuted && now - currentChunkStartedAtMs >= CHUNK_DURATION_MS) {
                     finalizeCurrentChunk()
                     startNextChunk()
-                    refreshCounts("60초 청크 봉인 완료")
+                    refreshCounts("60초 청크 처리 완료")
                 }
-                val amp = if (isMuted) {
-                    0f
+                val rawAmp = if (isMuted) {
+                    0
                 } else {
                     try {
-                        ((mediaRecorder?.maxAmplitude ?: 0) / 32767f).coerceIn(0f, 1f)
+                        mediaRecorder?.maxAmplitude ?: 0
                     } catch (_: Exception) {
-                        0f
+                        0
                     }
+                }
+                val speechActive = if (!isMuted && currentMode == VoiceCaptureMode.VAD) {
+                    vadDetector.onAmplitudeSample(rawAmp, now)
+                } else {
+                    !isMuted && rawAmp > 0
                 }
                 updateSnapshot {
                     copy(
                         elapsedMs = now - sessionStartedAtMs,
-                        amplitudeLevel = amp,
+                        amplitudeLevel = (rawAmp / 32767f).coerceIn(0f, 1f),
+                        isSpeechActive = speechActive,
                     )
                 }
             }
@@ -299,7 +351,6 @@ class WearAudioRecorderService : LifecycleService() {
         try {
             mediaRecorder?.stop()
         } catch (_: Exception) {
-            // Ignore stop failure when no frames were captured
         }
         try {
             mediaRecorder?.release()
@@ -318,6 +369,7 @@ class WearAudioRecorderService : LifecycleService() {
                 pendingBytes = repository.getPendingBytes(),
                 ackLeaseCount = list.count { !it.tombstoned && it.ackLeaseExpiresAtUtcMs != null && it.transcribedAtUtcMs == null },
                 transcribedCount = list.count { it.transcribedAtUtcMs != null && it.integrityVerified },
+                phoneReachable = WatchDataLayerSync.phoneReachableFlow.value,
                 lastStatusMessage = statusMessage,
             )
         }
@@ -369,7 +421,9 @@ class WearAudioRecorderService : LifecycleService() {
     }
 
     companion object {
+        private const val TAG = "WearAudioRecorder"
         const val ACTION_START = "com.byhadong.tday.wear.action.START"
+        const val ACTION_TOGGLE_VAD = "com.byhadong.tday.wear.action.TOGGLE_VAD"
         const val ACTION_STOP = "com.byhadong.tday.wear.action.STOP"
         const val ACTION_TOGGLE_MUTE = "com.byhadong.tday.wear.action.TOGGLE_MUTE"
         const val ACTION_REVOKE_RECENT = "com.byhadong.tday.wear.action.REVOKE_RECENT"
@@ -388,10 +442,17 @@ class WearAudioRecorderService : LifecycleService() {
             _snapshot.value = _snapshot.value.transform()
         }
 
-        fun startFromUserTap(context: Context, mode: VoiceCaptureMode) {
+        fun startFromUserTap(context: Context, mode: VoiceCaptureMode = VoiceCaptureMode.VAD) {
             val intent = Intent(context, WearAudioRecorderService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_MODE, mode.wireName)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun toggleVadFromUserTap(context: Context) {
+            val intent = Intent(context, WearAudioRecorderService::class.java).apply {
+                action = ACTION_TOGGLE_VAD
             }
             ContextCompat.startForegroundService(context, intent)
         }

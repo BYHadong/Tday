@@ -1,7 +1,7 @@
 # Tday Wear OS & Multimodal Voice Lifelog Developer Guide (`DEV_README`)
 
 > **Branch**: `watch-app` (branched from `v0.2.3` `9f37c16`)  
-> **Versions**: Watch `:wear` `0.1.0` (`versionCode = 20001`) · Mobile/Desktop `:app` `0.2.4` (`versionCode` `1xxxx` band)  
+> **Versions**: Watch `:wear` `0.1.0` (`versionCode = 20002`) · Mobile/Desktop `:app` `0.2.4` (`versionCode` `1xxxx` band)  
 > **Primary Spec**: [WATCH_VOICE_LIFELOG_PLAN.md](docs/WATCH_VOICE_LIFELOG_PLAN.md)
 
 ---
@@ -10,7 +10,7 @@
 
 | Target | Gradle Module | `applicationId` | `versionName` | `versionCode` Band | Signing Key |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Wear OS Watch** | `:wear` (`android/wear`) | `com.byhadong.tday` | `0.1.0` | `2xxxx` (`20001`) | Shared `android/key.properties` |
+| **Wear OS Watch** | `:wear` (`android/wear`) | `com.byhadong.tday` | `0.1.0` | `2xxxx` (`20002`) | Shared `android/key.properties` |
 | **Android Mobile** | `:app` (`android/app`) | `com.byhadong.tday` | `0.2.4` | `1xxxx` | Shared `android/key.properties` |
 | **Windows Desktop** | Flutter Desktop | — | `0.2.4` | — | — |
 
@@ -23,7 +23,7 @@
 
 | Component | Endpoint / Port | Purpose | Security |
 | :--- | :--- | :--- | :--- |
-| **Watch → Phone** | Wearable Data Layer (`/voice/chunk`, `/voice/ack`, `/voice/transcribed`, `/voice/revoke_recent`) | 60s rolling `.opus.enc` streaming, lease ACK, transcription confirmation, 5-min revoke | Shared `applicationId` + signing key + SHA-256 |
+| **Watch → Phone** | Wearable Data Layer (`/voice/chunk`, `/voice/ack`, `/voice/transcribed`, `/voice/revoke_recent`) | In-memory unseal (`unsealBytes`, zero plaintext on disk) -> `[4B headerLen][UTF-8 headerJson][raw Ogg/Opus]` (`audioByteSize`, `audioSha256`, `sha256`), `600000ms` `ackLease`, `ConnectivityManager` + `CapabilityClient` auto-flush | Shared `applicationId` + signing key + SHA-256 |
 | **Phone → PC LAN** | `IoLanSyncService` (`:42817`) | `POST /audio/chunks/missing`, `POST /audio/chunks/{chunkId}` raw binary stream | `LanHostGuard` (RFC1918) + `Bearer <token>` + `X-Chunk-Sha256` |
 | **PC Local STT** | `whisper-server` (`127.0.0.1:42818`) | Local `whisper.cpp` HTTP server + Silero VAD + Korean hallucination filter | Localhost loopback only |
 | **Drive Relay (Opt-in)** | `Tday Backups/audio_inbox/*.opus.enc` | Fallback E2EE relay when away from home LAN | Client `AES-256-GCM` (`PBKDF2-HMAC-SHA256`), auto-deleted after PC STT |
@@ -31,10 +31,10 @@
 ### `TdayRoute` & Wear OS Screen Mapping
 
 - **Wear OS (`:wear`)**:
-  - `W-01`: `TdayRecordTileService` — Quick Recording Tile (one-tap start/stop, today count/status).
-  - `W-02`: `WearMainActivity` — Recording Control (`VoiceCaptureMode`: `oneTap`, `session`, `vad`, elapsed timer, live level, one-tap `Mute`, `최근 5분 삭제` with `forceRevoke` option, `저장 후 종료`).
-  - `W-03`: `TdayStatusComplicationService` — Watchface Complication (`IDLE` / `REC` / `MUTE` + tap shortcut).
-  - `W-04`: Sync Queue & Storage Screen (pending chunk count, `256 MB` cap gauge, `ackLease` / `transcribedAt` status, `지금 폰으로 전송`).
+  - `W-01`: `TdayRecordTileService` — Quick Recording Tile (one-tap `EXTRA_TOGGLE_VAD = true` VAD toggle, today count/status).
+  - `W-02`: `WearMainActivity` — Recording Control (`VoiceCaptureMode.VAD` default with `250ms` energy + `4000ms` hangover silence skip, top `VAD 수집 켜기` / `VAD 수집 끄기` toggle, elapsed timer, live level, one-tap `Mute`, `최근 5분 삭제` with `forceRevoke` option).
+  - `W-03`: `TdayStatusComplicationService` — Watchface Complication (`IDLE` / `REC` / `MUTE` + `EXTRA_TOGGLE_VAD = true` tap shortcut).
+  - `W-04`: Sync Queue & Storage Screen (pending chunk count, `256 MB` cap gauge, `ackLease` / `transcribedAt` status, `지금 폰으로 전송`, standalone Wi-Fi `WATCH_QUEUED` fallback & auto-flush).
 - **Mobile & Desktop (`TdayRoute`)**:
   - `/home`: Today's voice count/duration, `DailyDiary` auto-synthesis & merge badge.
   - `/timeline`: Linked `VoiceTranscriptSegment` snippets, location badges, residual audio playback sheet.

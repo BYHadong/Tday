@@ -89,9 +89,9 @@ flowchart TD
   - Android 14(API 34) 이상에서는 백그라운드에서 `microphone` 타입 FGS를 임의로 시작할 수 없습니다(`ForegroundServiceStartNotAllowedException`).
   - 따라서 모든 녹음 모드는 **워치 타일(`W-01`), 컴플리케이션(`W-03`), 또는 앱 화면(`W-02`)의 사용자 명시적 탭**으로만 FGS를 시작하며, 녹음 중에는 상시 Ongoing Notification과 화면 인디케이터를 유지합니다.
 - **3가지 녹음 모드 (`VoiceCaptureMode`)**:
-  1. `VoiceCaptureMode.oneTap` **(기본)**: 10초~5분 길이의 빠른 보이스 노트 녹음.
-  2. `VoiceCaptureMode.session`: 회의·강의·외출 등 시작/종료를 수동 제어하는 연속 세션 녹음.
-  3. `VoiceCaptureMode.vad` **(Opt-in)**: 사용자 시작 후 경량 VAD로 발화 구간만 선별 기록하고 무음 스킵.
+  1. `VoiceCaptureMode.vad` **(기본 — 원토글 VAD)**: 사용자 명시적 탭 1회(`VAD 수집 켜기`/`끄기`, 타일/컴플리케이션 `toggle_vad`)로 시작·종료하며, `250ms` 에너지 샘플링 + `4000ms` 행오버로 발화가 없는 60초 청크는 무음으로 간주해 제로 와이프 스킵합니다.
+  2. `VoiceCaptureMode.oneTap`: 10초~5분 길이의 빠른 보이스 노트 녹음.
+  3. `VoiceCaptureMode.session`: 회의·강의·외출 등 시작/종료를 수동 제어하는 연속 세션 녹음.
 - **60초 롤링 마이크로 청크 & 개별 암호화**:
   - 오디오 스펙: `Ogg Opus`, 16 kHz, Mono, 16 kbps (분당 약 `120 KB`, 시간당 약 `7.2 MB`).
   - 장시간 녹음 중 파일 손상·메모리 급증을 막기 위해 **60초마다 `chunkSeq`를 회전**하고, deprecated된 Jetpack `EncryptedFile` 대신 `AndroidKeyStore` 마스터 키 기반 `AES/GCM/NoPadding`(12-byte 랜덤 IV + 암호문 + 16-byte 태그)으로 청크 파일을 즉시 봉인합니다.
@@ -105,9 +105,9 @@ flowchart TD
 
 ### `[WF-02]` 워치 → 폰 → PC LAN / Google Drive 이중 동기화 파이프라인
 - **1단계: 워치 → 폰 (`Wearable Data Layer`)**:
-  - `ChannelClient`로 `.opus.enc` 청크를 스트리밍 전송하고 메타데이터(`chunkId`, `sessionId`, `chunkSeq`, `startedAtUtc`, `durationMs`, `sha256`)를 함께 전달합니다.
-  - 폰이 `audio_vault/`에 저장 및 SHA-256 무결성 검증을 마친 뒤 `MessageClient` `/voice/ack`를 반환하면 워치 원본을 즉시 삭제합니다.
-  - 충전 중·Wi-Fi 연결 시 우선 배치 전송하며, 일반 상태에서는 5개 청크 누적 또는 세션 종료 시 전송합니다.
+  - `ChannelClient`(`/voice/chunk`)로 전송 시 워치의 `AndroidKeyStore` `.opus.enc`를 **메모리 내에서만 복호화(`unsealBytes`, 디스크 평문 저장 0건)**하여 `[4B headerLen][UTF-8 headerJson][raw Ogg/Opus]`(`audioByteSize`, `audioSha256`, `sha256` 포함)를 스트리밍합니다.
+  - `ConnectivityManager.NetworkCallback` 및 `CapabilityClient` (`tday_phone_collector`) 리스너로 폰/Wi-Fi 연결 복구 시 자동 플러시(`syncPendingChunks`)하며, 단독 Wi-Fi 환경에서는 로컬 암호화 큐(`WATCH_QUEUED`)에 안전하게 보관합니다.
+  - 폰이 `PhoneAudioVault` 저장 및 SHA-256 무결성 검증을 마친 뒤 `MessageClient` `/voice/ack` (`leaseDurationMs: 600000`)를 반환하면 워치에 임시 `ackLease`가 부여됩니다.
 - **2단계 경로 A (1순위): 폰 → PC LAN (`IoLanSyncService` 확장, 포트 `42817`)**:
   - 기존 `IoLanSyncService._route()`(`lib/core/platform/lan_sync_service_io.dart`)는 `GET /health` 외 `POST` JSON(`maxBodyBytes = 32 MB`)만 처리하므로, 오디오는 메모리 버퍼링을 거치지 않는 **바이너리 스트리밍 라우트**로 분리합니다.
     - `POST /audio/chunks/missing`: 폰이 보유한 `chunkId` 목록(JSON)을 보내면 PC에 없는 `missingChunkIds`만 회신.
@@ -288,7 +288,7 @@ v2.0 교차 점검에서 식별된 배포·키 관리·삭제 레이스 컨디�
 - `:app`(모바일)과 `:wear`(워치)는 `Wearable Data Layer` 통신을 위해 **동일 `applicationId = "com.byhadong.tday"`와 동일 릴리스 서명 키(`android/key.properties`)**를 유지합니다.
 - Play Console 및 사이드로드 배포 충돌을 방지하기 위해 `versionCode` 대역을 엄격히 분리합니다.
   - 모바일/데스크톱(`0.2.4` 등): `1xxxx` 대역
-  - 워치(`0.1.0`): `2xxxx` 대역 (`versionCode = 20001`, `versionName = "0.1.0"`)
+  - 워치(`0.1.0`): `2xxxx` 대역 (`versionCode = 20002`, `versionName = "0.1.0"`)
 - Google Play Console 등록 시 **멀티 폼팩터(Wear OS) 트랙 호환성 사전 점검**을 수행하고, 독립형 앱이 아닌 컴패니언 앱 기준으로 릴리스 트랙·메타데이터·스크린샷을 구성합니다.
 
 ### 10.2 E2EE 암호화 키 관리·회전·복구 규칙 (Override Rule 2)

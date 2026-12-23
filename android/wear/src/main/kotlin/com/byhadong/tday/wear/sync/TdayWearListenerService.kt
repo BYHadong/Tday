@@ -24,8 +24,9 @@ class TdayWearListenerService : WearableListenerService() {
         when (messageEvent.path) {
             WatchDataLayerSync.PATH_ACK -> {
                 val chunkId = json.optString("chunkId")
+                val leaseDurationMs = json.optLong("leaseDurationMs", 600_000L)
                 if (chunkId.isNotEmpty()) {
-                    repository.grantAckLease(chunkId)
+                    repository.grantAckLease(chunkId, leaseDurationMs = leaseDurationMs)
                 }
             }
             WatchDataLayerSync.PATH_TRANSCRIBED -> {

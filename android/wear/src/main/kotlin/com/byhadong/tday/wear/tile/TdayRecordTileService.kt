@@ -36,6 +36,10 @@ class TdayRecordTileService : TileService() {
                 ActionBuilders.AndroidActivity.Builder()
                     .setPackageName(packageName)
                     .setClassName(WearMainActivity::class.java.name)
+                    .addKeyToExtraMapping(
+                        WearMainActivity.EXTRA_TOGGLE_VAD,
+                        ActionBuilders.booleanExtra(true),
+                    )
                     .build(),
             )
             .build()
@@ -51,7 +55,7 @@ class TdayRecordTileService : TileService() {
             else -> "대기 · 오늘 ${todayCount}건"
         }
 
-        val buttonText = if (snapshot.isRecording) "중지/열기" else "원탭 녹음"
+        val buttonText = if (snapshot.isRecording) "VAD 끄기" else "VAD 켜기"
         val buttonColor = if (snapshot.isRecording) 0xFFEF5350.toInt() else 0xFF38BDF8.toInt()
 
         val actionButton = Button.Builder(this, clickable)

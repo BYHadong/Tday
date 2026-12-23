@@ -60,37 +60,67 @@ private enum class WearTab { RECORD_W02, SYNC_W04 }
  */
 class WearMainActivity : ComponentActivity() {
 
+    private var pendingToggleOnPermission = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val autoStart = intent?.getBooleanExtra(EXTRA_AUTO_START_ONETAP, false) == true
-        if (autoStart &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-            !WearAudioRecorderService.snapshot.value.isRecording
-        ) {
-            WearAudioRecorderService.startFromUserTap(this, VoiceCaptureMode.ONE_TAP)
-        }
+        WatchDataLayerSync.ensureConnectivityAutoFlush(applicationContext)
+        handleLaunchIntent(intent)
 
         setContent {
             MaterialTheme {
-                TdayWearApp()
+                TdayWearApp(
+                    initialPendingToggle = pendingToggleOnPermission,
+                    onConsumedPendingToggle = { pendingToggleOnPermission = false },
+                )
             }
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(launchIntent: android.content.Intent?) {
+        val toggleVad = launchIntent?.getBooleanExtra(EXTRA_TOGGLE_VAD, false) == true
+        val legacyAutoStart = launchIntent?.getBooleanExtra(EXTRA_AUTO_START_ONETAP, false) == true
+        if (!toggleVad && !legacyAutoStart) return
+
+        val hasMic = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
+            if (toggleVad) {
+                WearAudioRecorderService.toggleVadFromUserTap(this)
+            } else if (!WearAudioRecorderService.snapshot.value.isRecording) {
+                WearAudioRecorderService.startFromUserTap(this, VoiceCaptureMode.VAD)
+            }
+        } else {
+            pendingToggleOnPermission = true
+        }
+    }
+
     companion object {
+        const val EXTRA_TOGGLE_VAD = "toggle_vad"
         const val EXTRA_AUTO_START_ONETAP = "auto_start_onetap"
     }
 }
 
 @Composable
-private fun TdayWearApp() {
+private fun TdayWearApp(
+    initialPendingToggle: Boolean = false,
+    onConsumedPendingToggle: () -> Unit = {},
+) {
     val context = LocalContext.current
     val snapshot by WearAudioRecorderService.snapshot.collectAsState()
     val repository = remember { ChunkRepository.getInstance(context) }
     val chunks by repository.chunksFlow.collectAsState()
     val listState = rememberScalingLazyListState()
     var activeTab by remember { mutableStateOf(WearTab.RECORD_W02) }
-    var selectedMode by remember { mutableStateOf(VoiceCaptureMode.ONE_TAP) }
+    var selectedMode by remember { mutableStateOf(VoiceCaptureMode.VAD) }
     var confirmForceRevoke by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -99,6 +129,18 @@ private fun TdayWearApp() {
     ) { grants ->
         if (grants[Manifest.permission.RECORD_AUDIO] == true) {
             WearAudioRecorderService.startFromUserTap(context, selectedMode)
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(initialPendingToggle) {
+        if (initialPendingToggle) {
+            onConsumedPendingToggle()
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ),
+            )
         }
     }
 
@@ -168,12 +210,35 @@ private fun TdayWearApp() {
                                     )
                                 }
                             },
-                            label = { Text("녹음 시작 (${selectedMode.labelKo})") },
+                            label = {
+                                Text(
+                                    if (selectedMode == VoiceCaptureMode.VAD) "VAD 수집 켜기"
+                                    else "녹음 시작 (${selectedMode.labelKo})",
+                                )
+                            },
                             colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF0284C7)),
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
                     }
                 } else {
+                    item {
+                        Chip(
+                            onClick = {
+                                WearAudioRecorderService.sendAction(
+                                    context,
+                                    WearAudioRecorderService.ACTION_STOP,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    if (snapshot.mode == VoiceCaptureMode.VAD) "VAD 수집 끄기"
+                                    else "저장 후 종료",
+                                )
+                            },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFFDC2626)),
+                            modifier = Modifier.fillMaxWidth(0.9f),
+                        )
+                    }
                     item {
                         Chip(
                             onClick = {
@@ -186,19 +251,6 @@ private fun TdayWearApp() {
                             colors = ChipDefaults.secondaryChipColors(
                                 backgroundColor = if (snapshot.isMuted) Color(0xFFD97706) else Color(0xFF334155),
                             ),
-                            modifier = Modifier.fillMaxWidth(0.9f),
-                        )
-                    }
-                    item {
-                        Chip(
-                            onClick = {
-                                WearAudioRecorderService.sendAction(
-                                    context,
-                                    WearAudioRecorderService.ACTION_STOP,
-                                )
-                            },
-                            label = { Text("저장 후 종료") },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF0D9488)),
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
                     }
@@ -348,10 +400,18 @@ private fun StatusHeaderCard(snapshot: RecorderSnapshot) {
             color = if (snapshot.isRecording) Color(0xFF38BDF8) else Color.White,
         )
         Text(
-            text = "${snapshot.complicationStatus.shortLabel} · BAT ${snapshot.batteryPercent}%",
+            text = "${snapshot.complicationStatus.shortLabel} · ${snapshot.mode.labelKo} · BAT ${snapshot.batteryPercent}%",
             fontSize = 10.sp,
             color = Color(0xFFCBD5E1),
         )
+        if (snapshot.skippedSilentCount > 0 || snapshot.isSpeechActive) {
+            Text(
+                text = if (snapshot.isSpeechActive) "음성 감지됨 · 무음 스킵 ${snapshot.skippedSilentCount}"
+                else "무음 스킵 ${snapshot.skippedSilentCount}건",
+                fontSize = 9.sp,
+                color = if (snapshot.isSpeechActive) Color(0xFF34D399) else Color(0xFF94A3B8),
+            )
+        }
         Spacer(modifier = Modifier.height(4.dp))
         Box(
             modifier = Modifier

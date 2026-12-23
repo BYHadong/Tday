@@ -41,7 +41,7 @@ class TdayStatusComplicationService : SuspendingComplicationDataSourceService() 
             this,
             0,
             Intent(this, WearMainActivity::class.java).apply {
-                putExtra(WearMainActivity.EXTRA_AUTO_START_ONETAP, true)
+                putExtra(WearMainActivity.EXTRA_TOGGLE_VAD, true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

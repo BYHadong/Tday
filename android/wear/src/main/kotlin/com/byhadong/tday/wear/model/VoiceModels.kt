@@ -4,14 +4,14 @@ package com.byhadong.tday.wear.model
  * Matches Dart VoiceCaptureMode enum in WATCH_VOICE_LIFELOG_PLAN.md.
  */
 enum class VoiceCaptureMode(val wireName: String, val labelKo: String) {
+    VAD("vad", "VAD"),
     ONE_TAP("oneTap", "원탭"),
     SESSION("session", "세션"),
-    VAD("vad", "VAD"),
     ;
 
     companion object {
         fun fromWireName(value: String?): VoiceCaptureMode =
-            entries.firstOrNull { it.wireName == value } ?: ONE_TAP
+            entries.firstOrNull { it.wireName == value } ?: VAD
     }
 }
 
@@ -68,7 +68,9 @@ data class VoiceChunkRecord(
     val startedAtUtcMs: Long,
     val durationMs: Long,
     val byteSize: Long,
+    val audioByteSize: Long = 0L,
     val sha256: String,
+    val audioSha256: String = "",
     val keyVersion: Int,
     val syncState: VoiceSyncState = VoiceSyncState.WATCH_QUEUED,
     val epoch: Long = 1L,
@@ -83,15 +85,18 @@ data class VoiceChunkRecord(
 data class RecorderSnapshot(
     val isRecording: Boolean = false,
     val isMuted: Boolean = false,
-    val mode: VoiceCaptureMode = VoiceCaptureMode.ONE_TAP,
+    val mode: VoiceCaptureMode = VoiceCaptureMode.VAD,
     val elapsedMs: Long = 0L,
     val amplitudeLevel: Float = 0f,
+    val isSpeechActive: Boolean = false,
+    val skippedSilentCount: Int = 0,
     val todayCount: Int = 0,
     val pendingCount: Int = 0,
     val pendingBytes: Long = 0L,
     val ackLeaseCount: Int = 0,
     val transcribedCount: Int = 0,
     val batteryPercent: Int = 100,
+    val phoneReachable: Boolean = false,
     val lastStatusMessage: String? = null,
 ) {
     val complicationStatus: ComplicationStatus

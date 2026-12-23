@@ -43,6 +43,12 @@ data class ParsedChunkEnvelope(
     val ciphertextWithTag: ByteArray,
 )
 
+data class SealedChunkInfo(
+    val envelopeSha256: String,
+    val audioSha256: String,
+    val audioByteSize: Long,
+)
+
 /**
  * Pure JVM envelope codec + AndroidKeyStore AES/GCM/NoPadding (256-bit) sealer.
  * Versioned alias pattern: tday_watch_audio_master_v{keyVersion}.
@@ -75,13 +81,23 @@ class WatchCryptoManager(
         return cipher.doFinal(parsed.ciphertextWithTag)
     }
 
-    fun sealFile(rawInputFile: File, encryptedOutputFile: File): String {
+    fun sealFile(rawInputFile: File, encryptedOutputFile: File): String =
+        sealFileWithMetadata(rawInputFile, encryptedOutputFile).envelopeSha256
+
+    fun sealFileWithMetadata(rawInputFile: File, encryptedOutputFile: File): SealedChunkInfo {
         val plaintext = rawInputFile.readBytes()
+        val audioSha256 = sha256Hex(plaintext)
+        val audioByteSize = plaintext.size.toLong()
         val sealed = sealBytes(plaintext)
+        plaintext.fill(0)
         encryptedOutputFile.parentFile?.mkdirs()
         encryptedOutputFile.writeBytes(sealed)
         zeroWipeFile(rawInputFile)
-        return sha256Hex(sealed)
+        return SealedChunkInfo(
+            envelopeSha256 = sha256Hex(sealed),
+            audioSha256 = audioSha256,
+            audioByteSize = audioByteSize,
+        )
     }
 
     private fun getOrCreateMasterKey(keyVersion: Int): SecretKey {
