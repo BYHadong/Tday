@@ -7,6 +7,8 @@ class DailyDiary {
     required this.model,
     required this.createdAtUtc,
     this.isUserEdited = false,
+    this.sourceFingerprint,
+    this.pendingAiDraftText,
   });
 
   /// Local calendar date key in `yyyy-MM-dd` format.
@@ -16,6 +18,8 @@ class DailyDiary {
   final String model;
   final DateTime createdAtUtc;
   final bool isUserEdited;
+  final String? sourceFingerprint;
+  final String? pendingAiDraftText;
 
   DailyDiary copyWith({
     String? dateKey,
@@ -24,6 +28,9 @@ class DailyDiary {
     String? model,
     DateTime? createdAtUtc,
     bool? isUserEdited,
+    String? sourceFingerprint,
+    String? pendingAiDraftText,
+    bool clearPendingAiDraft = false,
   }) {
     return DailyDiary(
       dateKey: dateKey ?? this.dateKey,
@@ -32,6 +39,10 @@ class DailyDiary {
       model: model ?? this.model,
       createdAtUtc: createdAtUtc ?? this.createdAtUtc,
       isUserEdited: isUserEdited ?? this.isUserEdited,
+      sourceFingerprint: sourceFingerprint ?? this.sourceFingerprint,
+      pendingAiDraftText: clearPendingAiDraft
+          ? null
+          : (pendingAiDraftText ?? this.pendingAiDraftText),
     );
   }
 
@@ -42,6 +53,8 @@ class DailyDiary {
     'model': model,
     'createdAtUtc': createdAtUtc.toUtc().toIso8601String(),
     'isUserEdited': isUserEdited,
+    if (sourceFingerprint != null) 'sourceFingerprint': sourceFingerprint,
+    if (pendingAiDraftText != null) 'pendingAiDraftText': pendingAiDraftText,
   };
 
   factory DailyDiary.fromJson(Map<String, Object?> json) => DailyDiary(
@@ -53,5 +66,7 @@ class DailyDiary {
         DateTime.tryParse(json['createdAtUtc'] as String? ?? '')?.toUtc() ??
         DateTime.now().toUtc(),
     isUserEdited: json['isUserEdited'] as bool? ?? false,
+    sourceFingerprint: json['sourceFingerprint'] as String?,
+    pendingAiDraftText: json['pendingAiDraftText'] as String?,
   );
 }

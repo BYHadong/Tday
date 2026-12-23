@@ -244,4 +244,23 @@ class _FakeHandler implements LanRequestHandler {
     if (authToken != 'token-1') return null;
     return {'received': payload.length};
   }
+
+  @override
+  List<String>? onMissingAudioChunks({
+    required String authToken,
+    required List<String> chunkIds,
+    required String remoteHost,
+  }) => authToken == 'token-1' ? chunkIds : null;
+
+  @override
+  Map<String, Object?>? onAudioChunkUpload({
+    required String authToken,
+    required String chunkId,
+    required String? expectedSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
+    required String remoteHost,
+  }) => authToken == 'token-1'
+      ? {'chunkId': chunkId, 'bytes': bytes.length}
+      : null;
 }

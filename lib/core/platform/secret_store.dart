@@ -24,6 +24,7 @@ abstract final class SecretKeys {
   static const String cloudBackupPassphrase = 'cloud_backup_passphrase';
   static const String googleDesktopClientSecret =
       'google_desktop_client_secret';
+  static const String pcAudioVaultKey = 'pc_audio_vault_key';
 }
 
 /// [SecretStore] backed by `flutter_secure_storage`, isolated by profile.

@@ -97,16 +97,17 @@ class LanClientController extends Notifier<bool> {
       final hub = pairedHub;
       if (hub == null) return const LanNoHub();
       try {
+        final hubUri = Uri(scheme: 'http', host: hub.host, port: hub.port);
         final intNotifier = ref.read(integrationSettingsProvider.notifier);
         final intSettings = await intNotifier.ensureLoaded();
         final reply = await _service.sendSyncPayload(
-          hubUri: Uri(scheme: 'http', host: hub.host, port: hub.port),
+          hubUri: hubUri,
           authToken: hub.authToken,
           payload: _store.buildSyncPayload(
             integrationSettings: intSettings.toJson(),
           ),
         );
-        final merged = _store.mergeSyncPayload(reply);
+        var merged = _store.mergeSyncPayload(reply);
         final remoteInt = TdayStoreSyncHelper.extractIntegrationSettings(reply);
         if (remoteInt != null) {
           final changed = await intNotifier.mergeRemoteJson(remoteInt);
@@ -129,6 +130,25 @@ class LanClientController extends Notifier<bool> {
             }
           }
         }
+
+        final uploadedCount = await _uploadPendingVoiceChunks(
+          hubUri: hubUri,
+          authToken: hub.authToken,
+        );
+        if (uploadedCount > 0) {
+          final followUp = await _service.sendSyncPayload(
+            hubUri: hubUri,
+            authToken: hub.authToken,
+            payload: _store.buildSyncPayload(),
+          );
+          final followUpMerged = _store.mergeSyncPayload(followUp);
+          merged = (
+            acceptedCount: merged.acceptedCount + followUpMerged.acceptedCount,
+            protectedCount:
+                merged.protectedCount + followUpMerged.protectedCount,
+          );
+        }
+
         _markHub(hub, connected: true);
         return LanSynced(received: merged.acceptedCount);
       } on LanSyncException {
@@ -136,6 +156,61 @@ class LanClientController extends Notifier<bool> {
         rethrow;
       }
     });
+  }
+
+  Future<int> _uploadPendingVoiceChunks({
+    required Uri hubUri,
+    required String authToken,
+  }) async {
+    final bridge = ref.read(collectorBridgeProvider);
+    final rawChunks = await bridge.listVoiceChunks();
+    if (rawChunks.isEmpty) return 0;
+    final candidates = <String, Map<String, Object?>>{};
+    for (final raw in rawChunks) {
+      final chunk = VoiceCaptureChunk.fromJson(raw);
+      if (chunk.id.isEmpty || chunk.isDeleted || chunk.isTranscribed) continue;
+      if (chunk.syncState == VoiceSyncState.audioPurged ||
+          chunk.syncState == VoiceSyncState.revoked) {
+        continue;
+      }
+      candidates[chunk.id] = raw;
+    }
+    if (candidates.isEmpty) return 0;
+    final missingIds = await _service.findMissingAudioChunks(
+      hubUri: hubUri,
+      authToken: authToken,
+      chunkIds: candidates.keys.toList(growable: false),
+    );
+    var uploaded = 0;
+    for (final id in missingIds) {
+      final meta = candidates[id];
+      if (meta == null) continue;
+      final bytes = await bridge.readVoiceChunkBytes(id);
+      if (bytes == null || bytes.isEmpty) continue;
+      final sha =
+          (meta['audioSha256'] as String?) ??
+          VoiceDeletionPolicy.sha256Hex(bytes);
+      final reply = await _service.uploadAudioChunk(
+        hubUri: hubUri,
+        authToken: authToken,
+        chunkId: id,
+        audioSha256: sha,
+        meta: meta,
+        bytes: bytes,
+      );
+      uploaded++;
+      final transcribedStr = reply['transcribedAtUtc'] as String?;
+      final transcribedAt = transcribedStr != null
+          ? DateTime.tryParse(transcribedStr)?.toUtc()
+          : null;
+      if (transcribedAt != null) {
+        await bridge.markVoiceChunkTranscribed(
+          id,
+          transcribedAt.millisecondsSinceEpoch,
+        );
+      }
+    }
+    return uploaded;
   }
 
   /// Forgets the paired hub; the PC keeps its entry until removed there.

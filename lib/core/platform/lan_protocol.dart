@@ -9,8 +9,13 @@ abstract final class LanProtocol {
   static const String healthPath = '/health';
   static const String pairPath = '/pair';
   static const String syncPath = '/sync';
+  static const String audioChunksMissingPath = '/audio/chunks/missing';
+  static const String audioChunksPath = '/audio/chunks';
   static const String authorizationHeader = 'authorization';
   static const String bearerPrefix = 'Bearer ';
+  static const String chunkIdHeader = 'x-chunk-id';
+  static const String chunkSha256Header = 'x-chunk-sha256';
+  static const String chunkMetaHeader = 'x-chunk-meta';
 
   /// Largest request body the hub accepts (a full store export is far smaller).
   static const int maxBodyBytes = 32 * 1024 * 1024;
@@ -130,6 +135,23 @@ abstract interface class LanRequestHandler {
   FutureOr<Map<String, Object?>?> onSync({
     required String authToken,
     required Map<String, Object?> payload,
+    required String remoteHost,
+  });
+
+  /// Handles `POST /audio/chunks/missing`; `null` means unauthorized (HTTP 401).
+  FutureOr<List<String>?> onMissingAudioChunks({
+    required String authToken,
+    required List<String> chunkIds,
+    required String remoteHost,
+  });
+
+  /// Handles `POST /audio/chunks`; `null` means unauthorized (HTTP 401).
+  FutureOr<Map<String, Object?>?> onAudioChunkUpload({
+    required String authToken,
+    required String chunkId,
+    required String? expectedSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
     required String remoteHost,
   });
 }

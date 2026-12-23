@@ -1,8 +1,8 @@
 # Tday Developer Architecture & Release Guide
 
 > **Current Releases**
-> - **Mobile / Desktop (`dev` branch)**: `0.2.4` (`versionCode` band `1xxxx`, e.g. `10055`)
-> - **Wear OS Companion (`watch-app` branch, `:wear`)**: `0.1.0` (`versionCode` band `2xxxx`, e.g. `20001`)
+> - **Mobile / Desktop (`dev` branch)**: `0.2.4` (`versionCode` band `1xxxx`, e.g. `10056`)
+> - **Wear OS Companion (`watch-app` branch, `:wear`)**: `0.1.0` (`versionCode` band `2xxxx`, e.g. `20002`)
 
 This document summarizes the engineering architecture, branch/release topology, local network protocols, key management, deletion priority rules, and router paths for Tday.
 
@@ -13,7 +13,7 @@ This document summarizes the engineering architecture, branch/release topology, 
 | Component | Branch | Version / `versionCode` | `applicationId` | Role |
 | :--- | :--- | :--- | :--- | :--- |
 | **Android Mobile & Windows Desktop (`:app`, `windows/`)** | `dev` | `0.2.4` / `1xxxx` (`10000 + commitCount`) | `com.byhadong.tday` | Edge collector (phone), local AI hub (Windows PC), full Flutter UI |
-| **Wear OS Companion (`:wear`)** | `watch-app` | `0.1.0` / `2xxxx` (`20001`) | `com.byhadong.tday` | 60s rolling Ogg Opus voice capture (`W-01`~`W-04`), `ChannelClient` transfer |
+| **Wear OS Companion (`:wear`)** | `watch-app` | `0.1.0` / `2xxxx` (`20002`) | `com.byhadong.tday` | One-Toggle VAD & 60s rolling Ogg Opus voice capture (`W-01`~`W-04`), `ChannelClient` transfer |
 
 ### Shared Signing & `versionCode` Separation
 - `:app` and `:wear` **must** share the exact same `applicationId` (`com.byhadong.tday`) and upload/release signing certificate so `Wearable Data Layer` (`ChannelClient`, `MessageClient`, `CapabilityClient`) can pair and transfer chunks between watch and phone.
@@ -33,7 +33,8 @@ Implemented in `lib/core/platform/lan_sync_service_io.dart` (`kTdayDefaultLanPor
   - `GET /health` — hub liveness and capability check.
   - `POST /sync` — JSON vault delta sync (`SourceVersion` conflict protection, `32 MB` max JSON body).
   - `POST /audio/chunks/missing` — phone sends `{ chunkIds: [...] }`, PC returns `missingChunkIds`.
-  - `POST /audio/chunks/{chunkId}` — binary streaming (`application/octet-stream` + `X-Chunk-Sha256` header) written to a temp file, SHA-256 verified, and atomically renamed into `audio_vault/yyyy-MM/<chunkId>.opus.enc`.
+  - `POST /audio/chunks` — binary streaming (`application/octet-stream`, `X-Chunk-Id`, `X-Chunk-Sha256`, `X-Chunk-Meta`) sealed into `%APPDATA%\Tday\audio_vault\<chunkId>.opus.enc` via `TdayCrypto` (`SecretStore` DPAPI key), auto-triggering `:42818` STT + `DailyDiary` synthesis.
+  - Watch ↔ Phone Wearable Data Layer (`tday_watch_recorder` ↔ `tday_phone_collector`): `ChannelClient` `/voice/chunk` (`[4B len][headerJson][raw Ogg/Opus]`) → `PhoneAudioVault` (`AndroidKeyStore`) → `MessageClient` `/voice/ack`, `/voice/transcribed`, and `/voice/revoke_recent`.
 
 ### Local STT (`:42818`) & Local LLM (`:11434`)
 - **Local STT (`127.0.0.1:42818`)**: Single-binary `whisper.cpp` HTTP server (`whisper-server`) with Silero VAD pre-segmentation and hallucination filtering (`no_speech_prob > 0.6`, `compression_ratio > 2.4`, Korean boilerplate filter).

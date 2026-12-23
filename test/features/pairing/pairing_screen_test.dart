@@ -56,6 +56,23 @@ class _FakeLanService implements LanSyncService {
   }
 
   @override
+  Future<List<String>> findMissingAudioChunks({
+    required Uri hubUri,
+    required String authToken,
+    required List<String> chunkIds,
+  }) async => const [];
+
+  @override
+  Future<Map<String, Object?>> uploadAudioChunk({
+    required Uri hubUri,
+    required String authToken,
+    required String chunkId,
+    required String audioSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
+  }) async => const {};
+
+  @override
   Future<List<String>> listLanAddresses() async => const [
     '192.168.0.12',
     '10.0.0.5',

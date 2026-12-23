@@ -52,6 +52,26 @@ abstract interface class CollectorPlatformBridge {
     required String title,
     required String body,
   });
+
+  /// Lists encrypted voice chunks stored in Android `PhoneAudioVault`.
+  Future<List<Map<String, Object?>>> listVoiceChunks();
+
+  /// Unseals a voice chunk into memory for LAN/Drive upload (never written plaintext to disk).
+  Future<Uint8List?> readVoiceChunkBytes(String chunkId);
+
+  /// Marks [chunkId] as transcribed on phone, notifies Watch, and runs Priority 2 cleanup.
+  Future<bool> markVoiceChunkTranscribed(
+    String chunkId,
+    int transcribedAtUtcMs,
+  );
+
+  /// Revokes recent voice chunks (`chunkId:epoch` idempotency + Priority 1 guard).
+  Future<Map<String, String>> revokeVoiceChunks({
+    required int cutoffUtcMs,
+    required int epoch,
+    required bool forceRevoke,
+    List<String> chunkIds = const [],
+  });
 }
 
 /// MethodChannel-backed [CollectorPlatformBridge] for Android.
@@ -251,6 +271,82 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
     }
   }
 
+  @override
+  Future<List<Map<String, Object?>>> listVoiceChunks() async {
+    try {
+      final raw = await _channel.invokeListMethod<Map<Object?, Object?>>(
+        'listVoiceChunks',
+      );
+      if (raw == null) return const [];
+      return raw.map(_stringKeyMap).toList(growable: false);
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  @override
+  Future<Uint8List?> readVoiceChunkBytes(String chunkId) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('readVoiceChunkBytes', {
+        'chunkId': chunkId,
+      });
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> markVoiceChunkTranscribed(
+    String chunkId,
+    int transcribedAtUtcMs,
+  ) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'markVoiceChunkTranscribed',
+        {'chunkId': chunkId, 'transcribedAtUtcMs': transcribedAtUtcMs},
+      );
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Future<Map<String, String>> revokeVoiceChunks({
+    required int cutoffUtcMs,
+    required int epoch,
+    required bool forceRevoke,
+    List<String> chunkIds = const [],
+  }) async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'revokeVoiceChunks',
+        {
+          'cutoffUtcMs': cutoffUtcMs,
+          'epoch': epoch,
+          'forceRevoke': forceRevoke,
+          'chunkIds': chunkIds,
+        },
+      );
+      if (raw == null) return const {};
+      return {
+        for (final entry in raw.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key as String: entry.value as String,
+      };
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
   Future<bool> _invokeBool(String method) async {
     try {
       final result = await _channel.invokeMethod<bool>(method);
@@ -407,4 +503,85 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
     required String title,
     required String body,
   }) async => _postNotificationsGranted;
+
+  final List<Map<String, Object?>> _voiceChunks = [];
+  final Map<String, Uint8List> _voiceChunkBytes = {};
+  final Set<String> _processedRevokes = {};
+
+  void seedVoiceChunk(Map<String, Object?> meta, Uint8List audioBytes) {
+    final id = (meta['chunkId'] ?? meta['id']) as String? ?? '';
+    if (id.isEmpty) return;
+    _voiceChunks.removeWhere((c) => (c['chunkId'] ?? c['id']) == id);
+    _voiceChunks.add(Map<String, Object?>.from(meta));
+    _voiceChunkBytes[id] = Uint8List.fromList(audioBytes);
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> listVoiceChunks() async =>
+      List<Map<String, Object?>>.unmodifiable(_voiceChunks);
+
+  @override
+  Future<Uint8List?> readVoiceChunkBytes(String chunkId) async =>
+      _voiceChunkBytes[chunkId];
+
+  @override
+  Future<bool> markVoiceChunkTranscribed(
+    String chunkId,
+    int transcribedAtUtcMs,
+  ) async {
+    final idx = _voiceChunks.indexWhere(
+      (c) => (c['chunkId'] ?? c['id']) == chunkId,
+    );
+    if (idx < 0) return false;
+    final next = Map<String, Object?>.from(_voiceChunks[idx]);
+    next['transcribedAtUtcMs'] ??= transcribedAtUtcMs;
+    next['syncState'] = 'transcribed';
+    _voiceChunks[idx] = next;
+    return true;
+  }
+
+  @override
+  Future<Map<String, String>> revokeVoiceChunks({
+    required int cutoffUtcMs,
+    required int epoch,
+    required bool forceRevoke,
+    List<String> chunkIds = const [],
+  }) async {
+    final out = <String, String>{};
+    final targets = chunkIds.isNotEmpty
+        ? chunkIds
+        : _voiceChunks
+              .where(
+                (c) =>
+                    ((c['startedAtUtcMs'] as num?)?.toInt() ?? 0) >=
+                    cutoffUtcMs,
+              )
+              .map((c) => (c['chunkId'] ?? c['id']) as String? ?? '')
+              .where((id) => id.isNotEmpty)
+              .toList();
+    for (final id in targets) {
+      final key = '$id:$epoch';
+      if (_processedRevokes.contains(key)) {
+        out[id] = 'ALREADY_PROCESSED';
+        continue;
+      }
+      final idx = _voiceChunks.indexWhere(
+        (c) => (c['chunkId'] ?? c['id']) == id,
+      );
+      if (idx < 0) {
+        out[id] = 'NOT_FOUND';
+        continue;
+      }
+      final rec = _voiceChunks[idx];
+      if (rec['transcribedAtUtcMs'] == null && !forceRevoke) {
+        out[id] = 'GUARD_BLOCKED_UNTRANSCRIBED';
+        continue;
+      }
+      _voiceChunkBytes.remove(id);
+      _voiceChunks[idx] = {...rec, 'syncState': 'revoked', 'isRevoked': true};
+      _processedRevokes.add(key);
+      out[id] = 'FORCE_REVOKED_WIPED';
+    }
+    return out;
+  }
 }

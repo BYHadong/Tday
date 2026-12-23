@@ -483,6 +483,8 @@ class TdayStore extends ChangeNotifier {
     _reminderEnabled.clear();
     _tombstones.clear();
     _dailyDiaries.clear();
+    _voiceChunks.clear();
+    _voiceTranscripts.clear();
     _calendarSelectionUpdatedAtUtc = null;
     _categories
       ..clear()
@@ -1273,6 +1275,30 @@ class TdayStore extends ChangeNotifier {
         ),
       );
     }
+    for (final v in _voiceTranscripts.where((s) => !s.isDeleted)) {
+      seen.add('voice_transcript:${v.id}');
+      chunks.add(
+        RagChunk(
+          id: 'live_voice_${v.id}',
+          sourceType: 'voice_transcript',
+          sourceId: v.id,
+          dateKey: v.dateKey,
+          text: v.text,
+        ),
+      );
+    }
+    for (final d in _dailyDiaries) {
+      seen.add('daily_diary:${d.dateKey}');
+      chunks.add(
+        RagChunk(
+          id: 'live_diary_${d.dateKey}',
+          sourceType: 'daily_diary',
+          sourceId: d.dateKey,
+          dateKey: d.dateKey,
+          text: d.text,
+        ),
+      );
+    }
     for (final c in _ragChunks) {
       if (!seen.contains('${c.sourceType}:${c.sourceId}')) {
         chunks.add(c);
@@ -1689,6 +1715,8 @@ class TdayStore extends ChangeNotifier {
     'quickNotes': _quickNotes.map((n) => n.toJson()).toList(),
     'routineTemplates': _routineTemplates.map((r) => r.toJson()).toList(),
     'dailyDiaries': _dailyDiaries.map((d) => d.toJson()).toList(),
+    'voiceChunks': _voiceChunks.map((c) => c.toJson()).toList(),
+    'voiceTranscripts': _voiceTranscripts.map((s) => s.toJson()).toList(),
     'rawNotifications': _rawNotifications.map((n) => n.toJson()).toList(),
     'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
     'reminderEnabled': _reminderEnabled,
@@ -1836,6 +1864,14 @@ class TdayStore extends ChangeNotifier {
       raw: payload['dailyDiaries'],
       tombstones: _tombstones,
     );
+    acceptedCount += TdayStoreSyncHelper.mergeVoiceChunks(
+      local: _voiceChunks,
+      raw: payload['voiceChunks'],
+    );
+    acceptedCount += TdayStoreSyncHelper.mergeVoiceTranscripts(
+      local: _voiceTranscripts,
+      raw: payload['voiceTranscripts'],
+    );
     acceptedCount += TdayStoreSyncHelper.mergeKnownGoogleCalendars(
       local: _knownGoogleCalendars,
       raw: payload['knownGoogleCalendars'],
@@ -1958,6 +1994,8 @@ class TdayStore extends ChangeNotifier {
     'reservations': _reservations.map((r) => r.toJson()).toList(),
     'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
     'dailyDiaries': _dailyDiaries.map((d) => d.toJson()).toList(),
+    'voiceChunks': _voiceChunks.map((c) => c.toJson()).toList(),
+    'voiceTranscripts': _voiceTranscripts.map((s) => s.toJson()).toList(),
     'reminderEnabled': _reminderEnabled,
     // --- Google sync ---
     'processedGmailIds': _processedGmailIds.toList(),
@@ -2148,6 +2186,26 @@ class TdayStore extends ChangeNotifier {
           diariesRaw.whereType<Map<String, Object?>>().map(DailyDiary.fromJson),
         );
     }
+    final voiceChunksRaw = json['voiceChunks'];
+    if (voiceChunksRaw is List) {
+      _voiceChunks
+        ..clear()
+        ..addAll(
+          voiceChunksRaw.whereType<Map<String, Object?>>().map(
+            VoiceCaptureChunk.fromJson,
+          ),
+        );
+    }
+    final voiceTranscriptsRaw = json['voiceTranscripts'];
+    if (voiceTranscriptsRaw is List) {
+      _voiceTranscripts
+        ..clear()
+        ..addAll(
+          voiceTranscriptsRaw.whereType<Map<String, Object?>>().map(
+            VoiceTranscriptSegment.fromJson,
+          ),
+        );
+    }
     final remRaw = json['reminderEnabled'];
     if (remRaw is Map) {
       _reminderEnabled
@@ -2272,7 +2330,15 @@ class TdayStore extends ChangeNotifier {
     _tombstones.remove('diary:${diary.dateKey}');
     final idx = _dailyDiaries.indexWhere((d) => d.dateKey == diary.dateKey);
     if (idx >= 0) {
-      _dailyDiaries[idx] = diary;
+      final existing = _dailyDiaries[idx];
+      if (existing.isUserEdited && !diary.isUserEdited) {
+        _dailyDiaries[idx] = existing.copyWith(
+          pendingAiDraftText: diary.text,
+          sourceFingerprint: diary.sourceFingerprint,
+        );
+      } else {
+        _dailyDiaries[idx] = diary;
+      }
     } else {
       _dailyDiaries.insert(0, diary);
     }
@@ -2283,5 +2349,84 @@ class TdayStore extends ChangeNotifier {
     _dailyDiaries.removeWhere((d) => d.dateKey == dateKey);
     _tombstones['diary:$dateKey'] = _clock();
     _commit();
+  }
+
+  // --- Voice lifelog chunks & transcripts ---
+  final List<VoiceCaptureChunk> _voiceChunks = [];
+  final List<VoiceTranscriptSegment> _voiceTranscripts = [];
+
+  List<VoiceCaptureChunk> get voiceChunks =>
+      List.unmodifiable(_voiceChunks.where((c) => !c.isDeleted));
+
+  List<VoiceCaptureChunk> get allVoiceChunks => List.unmodifiable(_voiceChunks);
+
+  List<VoiceTranscriptSegment> get voiceTranscripts =>
+      List.unmodifiable(_voiceTranscripts.where((s) => !s.isDeleted));
+
+  void upsertVoiceChunk(VoiceCaptureChunk chunk) {
+    final idx = _voiceChunks.indexWhere((c) => c.id == chunk.id);
+    if (idx >= 0) {
+      _voiceChunks[idx] = chunk;
+    } else {
+      _voiceChunks.add(chunk);
+    }
+    _commit();
+  }
+
+  void upsertVoiceTranscript(VoiceTranscriptSegment segment) {
+    final idx = _voiceTranscripts.indexWhere((s) => s.id == segment.id);
+    if (idx >= 0) {
+      _voiceTranscripts[idx] = segment;
+    } else {
+      _voiceTranscripts.add(segment);
+    }
+    _commit();
+  }
+
+  void markVoiceChunkTranscribed(String chunkId, DateTime transcribedAtUtc) {
+    final idx = _voiceChunks.indexWhere((c) => c.id == chunkId);
+    if (idx < 0) return;
+    final existing = _voiceChunks[idx];
+    _voiceChunks[idx] = existing.copyWith(
+      transcribedAtUtc: existing.transcribedAtUtc ?? transcribedAtUtc.toUtc(),
+      syncState: existing.isDeleted
+          ? VoiceSyncState.revoked
+          : VoiceSyncState.transcribed,
+      updatedAtUtc: _clock(),
+    );
+    _commit();
+  }
+
+  void revokeVoiceChunks(List<String> chunkIds) {
+    final now = _clock();
+    var changed = false;
+    for (var i = 0; i < _voiceChunks.length; i++) {
+      if (chunkIds.contains(_voiceChunks[i].id)) {
+        _voiceChunks[i] = _voiceChunks[i].copyWith(
+          isDeleted: true,
+          syncState: VoiceSyncState.revoked,
+          updatedAtUtc: now,
+        );
+        changed = true;
+      }
+    }
+    for (var i = 0; i < _voiceTranscripts.length; i++) {
+      if (chunkIds.contains(_voiceTranscripts[i].chunkId)) {
+        _voiceTranscripts[i] = VoiceTranscriptSegment(
+          id: _voiceTranscripts[i].id,
+          chunkId: _voiceTranscripts[i].chunkId,
+          dateKey: _voiceTranscripts[i].dateKey,
+          startedAtUtc: _voiceTranscripts[i].startedAtUtc,
+          endedAtUtc: _voiceTranscripts[i].endedAtUtc,
+          startOffsetMs: _voiceTranscripts[i].startOffsetMs,
+          endOffsetMs: _voiceTranscripts[i].endOffsetMs,
+          text: '',
+          isDeleted: true,
+          updatedAtUtc: now,
+        );
+        changed = true;
+      }
+    }
+    if (changed) _commit();
   }
 }

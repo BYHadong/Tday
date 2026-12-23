@@ -478,6 +478,71 @@ abstract final class TdayStoreSyncHelper {
     return accepted;
   }
 
+  /// Merges incoming [VoiceCaptureChunk] list (protecting `transcribedAtUtc` & `isDeleted`).
+  static int mergeVoiceChunks({
+    required List<VoiceCaptureChunk> local,
+    required Object? raw,
+  }) {
+    if (raw is! List) return 0;
+    var accepted = 0;
+    for (final item in raw.whereType<Map<String, Object?>>()) {
+      final incoming = VoiceCaptureChunk.fromJson(item);
+      if (incoming.id.isEmpty) continue;
+      final idx = local.indexWhere((c) => c.id == incoming.id);
+      if (idx < 0) {
+        local.add(incoming);
+        accepted++;
+        continue;
+      }
+      final existing = local[idx];
+      final incomingTranscribed = incoming.transcribedAtUtc;
+      final existingTranscribed = existing.transcribedAtUtc;
+      final mergedTranscribed = existingTranscribed ?? incomingTranscribed;
+      final shouldUpdate =
+          (incoming.isDeleted && !existing.isDeleted) ||
+          (incomingTranscribed != null && existingTranscribed == null) ||
+          _isIncomingNewer(incoming.updatedAtUtc, existing.updatedAtUtc);
+      if (shouldUpdate) {
+        local[idx] = incoming.copyWith(
+          transcribedAtUtc: mergedTranscribed,
+          syncState: mergedTranscribed != null && !incoming.isDeleted
+              ? (incoming.syncState == VoiceSyncState.audioPurged
+                    ? VoiceSyncState.audioPurged
+                    : VoiceSyncState.transcribed)
+              : incoming.syncState,
+        );
+        accepted++;
+      }
+    }
+    return accepted;
+  }
+
+  /// Merges incoming [VoiceTranscriptSegment] list.
+  static int mergeVoiceTranscripts({
+    required List<VoiceTranscriptSegment> local,
+    required Object? raw,
+  }) {
+    if (raw is! List) return 0;
+    var accepted = 0;
+    for (final item in raw.whereType<Map<String, Object?>>()) {
+      final incoming = VoiceTranscriptSegment.fromJson(item);
+      if (incoming.id.isEmpty) continue;
+      final idx = local.indexWhere((s) => s.id == incoming.id);
+      if (idx < 0) {
+        local.add(incoming);
+        accepted++;
+        continue;
+      }
+      final existing = local[idx];
+      if ((incoming.isDeleted && !existing.isDeleted) ||
+          _isIncomingNewer(incoming.updatedAtUtc, existing.updatedAtUtc)) {
+        local[idx] = incoming;
+        accepted++;
+      }
+    }
+    return accepted;
+  }
+
   static bool _isIncomingNewer(DateTime? incoming, DateTime? existing) {
     if (incoming == null) return false;
     if (existing == null) return true;

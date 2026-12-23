@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,7 +9,9 @@ import '../../../core/domain/domain.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/oauth/oauth_config.dart';
+import '../../../core/platform/pc_audio_vault.dart';
 import '../../../core/platform/platform.dart';
+import '../../home/data/voice_lifelog_coordinator.dart';
 import '../../integrations/data/integration_settings.dart';
 import '../domain/pairing_secrets.dart';
 import 'lan_device_identity.dart';
@@ -225,19 +228,23 @@ class LanHubController extends Notifier<LanHubState>
     );
   }
 
-  @override
-  FutureOr<Map<String, Object?>?> onSync({
-    required String authToken,
-    required Map<String, Object?> payload,
-    required String remoteHost,
-  }) {
-    final device = _store.pairedDevices
+  PairedDevice? _authenticateDevice(String authToken) {
+    return _store.pairedDevices
         .where(
           (d) =>
               d.authToken.isNotEmpty &&
               PairingSecrets.constantTimeEquals(d.authToken, authToken),
         )
         .firstOrNull;
+  }
+
+  @override
+  FutureOr<Map<String, Object?>?> onSync({
+    required String authToken,
+    required Map<String, Object?> payload,
+    required String remoteHost,
+  }) {
+    final device = _authenticateDevice(authToken);
     if (device == null) return null;
     final merged = _store.mergeSyncPayload(payload);
     final remoteInt = TdayStoreSyncHelper.extractIntegrationSettings(payload);
@@ -261,6 +268,46 @@ class LanHubController extends Notifier<LanHubState>
       ),
       'acceptedCount': merged.acceptedCount,
       'protectedCount': merged.protectedCount,
+    };
+  }
+
+  @override
+  FutureOr<List<String>?> onMissingAudioChunks({
+    required String authToken,
+    required List<String> chunkIds,
+    required String remoteHost,
+  }) async {
+    if (_authenticateDevice(authToken) == null) return null;
+    return ref.read(pcAudioVaultProvider).missingChunkIds(chunkIds);
+  }
+
+  @override
+  FutureOr<Map<String, Object?>?> onAudioChunkUpload({
+    required String authToken,
+    required String chunkId,
+    required String? expectedSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
+    required String remoteHost,
+  }) async {
+    if (_authenticateDevice(authToken) == null) return null;
+    final chunk = VoiceCaptureChunk.fromJson({
+      ...meta,
+      'chunkId': chunkId,
+      if (expectedSha256 != null && expectedSha256.isNotEmpty)
+        'audioSha256': expectedSha256,
+    });
+    final updated = await ref
+        .read(voiceLifelogCoordinatorProvider)
+        .processIncomingChunk(
+          chunk: chunk,
+          rawAudioBytes: Uint8List.fromList(bytes),
+        );
+    return {
+      'chunkId': updated.id,
+      'syncState': updated.syncState.name,
+      if (updated.transcribedAtUtc != null)
+        'transcribedAtUtc': updated.transcribedAtUtc!.toUtc().toIso8601String(),
     };
   }
 

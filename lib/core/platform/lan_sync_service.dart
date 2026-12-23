@@ -273,6 +273,23 @@ abstract interface class LanSyncService {
     required Map<String, Object?> payload,
   });
 
+  /// Queries which [chunkIds] are missing on the PC hub (`POST /audio/chunks/missing`).
+  Future<List<String>> findMissingAudioChunks({
+    required Uri hubUri,
+    required String authToken,
+    required List<String> chunkIds,
+  });
+
+  /// Streams raw encrypted/unsealed audio bytes to `POST /audio/chunks`.
+  Future<Map<String, Object?>> uploadAudioChunk({
+    required Uri hubUri,
+    required String authToken,
+    required String chunkId,
+    required String audioSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
+  });
+
   /// Private IPv4 addresses of this machine, best LAN candidate first.
   Future<List<String>> listLanAddresses();
 

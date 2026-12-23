@@ -90,6 +90,46 @@ class IoLanSyncService implements LanSyncService {
       if (reply == null) return (HttpStatus.unauthorized, _empty);
       return (HttpStatus.ok, reply);
     }
+    if (path == LanProtocol.audioChunksMissingPath) {
+      final token = _bearerToken(request);
+      if (token == null) return (HttpStatus.unauthorized, _empty);
+      final body = await _readJson(request);
+      final rawIds = body['chunkIds'];
+      final ids = rawIds is List
+          ? rawIds.whereType<String>().toList()
+          : <String>[];
+      final missing = await handler.onMissingAudioChunks(
+        authToken: token,
+        chunkIds: ids,
+        remoteHost: remoteHost,
+      );
+      if (missing == null) return (HttpStatus.unauthorized, _empty);
+      return (HttpStatus.ok, {'missingChunkIds': missing});
+    }
+    if (path == LanProtocol.audioChunksPath) {
+      final token = _bearerToken(request);
+      if (token == null) return (HttpStatus.unauthorized, _empty);
+      final chunkId = request.headers.value(LanProtocol.chunkIdHeader) ?? '';
+      if (chunkId.isEmpty) return (HttpStatus.badRequest, _empty);
+      final expectedSha = request.headers.value(LanProtocol.chunkSha256Header);
+      final rawMeta = request.headers.value(LanProtocol.chunkMetaHeader);
+      var meta = const <String, Object?>{};
+      if (rawMeta != null && rawMeta.isNotEmpty) {
+        final decoded = jsonDecode(rawMeta);
+        if (decoded is Map<String, Object?>) meta = decoded;
+      }
+      final bytes = await _readBytes(request);
+      final reply = await handler.onAudioChunkUpload(
+        authToken: token,
+        chunkId: chunkId,
+        expectedSha256: expectedSha,
+        meta: meta,
+        bytes: bytes,
+        remoteHost: remoteHost,
+      );
+      if (reply == null) return (HttpStatus.unauthorized, _empty);
+      return (HttpStatus.ok, reply);
+    }
     return (HttpStatus.notFound, _empty);
   }
 
@@ -100,7 +140,7 @@ class IoLanSyncService implements LanSyncService {
     return token.isEmpty ? null : token;
   }
 
-  static Future<Map<String, Object?>> _readJson(HttpRequest request) async {
+  static Future<Uint8List> _readBytes(HttpRequest request) async {
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in request) {
       bytes.add(chunk);
@@ -108,7 +148,12 @@ class IoLanSyncService implements LanSyncService {
         throw const LanSyncException('Request body too large');
       }
     }
-    final decoded = jsonDecode(utf8.decode(bytes.takeBytes()));
+    return bytes.takeBytes();
+  }
+
+  static Future<Map<String, Object?>> _readJson(HttpRequest request) async {
+    final raw = await _readBytes(request);
+    final decoded = jsonDecode(utf8.decode(raw));
     if (decoded is Map<String, Object?>) return decoded;
     throw const FormatException('Request body is not a JSON object');
   }
@@ -142,6 +187,73 @@ class IoLanSyncService implements LanSyncService {
       payload,
       authToken: authToken,
     );
+  }
+
+  @override
+  Future<List<String>> findMissingAudioChunks({
+    required Uri hubUri,
+    required String authToken,
+    required List<String> chunkIds,
+  }) async {
+    if (chunkIds.isEmpty) return const [];
+    final reply = await _postJson(
+      hubUri.replace(path: LanProtocol.audioChunksMissingPath),
+      {'chunkIds': chunkIds},
+      authToken: authToken,
+    );
+    final raw = reply['missingChunkIds'];
+    if (raw is List) {
+      return raw.whereType<String>().toList(growable: false);
+    }
+    return const [];
+  }
+
+  @override
+  Future<Map<String, Object?>> uploadAudioChunk({
+    required Uri hubUri,
+    required String authToken,
+    required String chunkId,
+    required String audioSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
+  }) async {
+    final uri = hubUri.replace(path: LanProtocol.audioChunksPath);
+    LanHostGuard.assertAllowedUri(uri);
+    final client = HttpClient()..connectionTimeout = _connectTimeout;
+    try {
+      final request = await client.postUrl(uri).timeout(_requestTimeout);
+      request.headers.contentType = ContentType.binary;
+      request.headers.set(
+        LanProtocol.authorizationHeader,
+        '${LanProtocol.bearerPrefix}$authToken',
+      );
+      request.headers.set(LanProtocol.chunkIdHeader, chunkId);
+      request.headers.set(LanProtocol.chunkSha256Header, audioSha256);
+      request.headers.set(LanProtocol.chunkMetaHeader, jsonEncode(meta));
+      request.add(bytes);
+      final response = await request.close().timeout(_requestTimeout);
+      final text = await utf8.decoder.bind(response).join();
+      _throwForStatus(response.statusCode);
+      final decoded = jsonDecode(text);
+      if (decoded is Map<String, Object?>) return decoded;
+      return const {};
+    } on SocketException catch (e) {
+      throw LanSyncException(
+        e.osError?.message ?? e.message,
+        kind: LanFailureKind.unreachable,
+      );
+    } on TimeoutException {
+      throw const LanSyncException(
+        'Timed out',
+        kind: LanFailureKind.unreachable,
+      );
+    } on HttpException catch (e) {
+      throw LanSyncException(e.message, kind: LanFailureKind.unreachable);
+    } on FormatException {
+      throw const LanSyncException('Reply is not valid JSON');
+    } finally {
+      client.close(force: true);
+    }
   }
 
   Future<Map<String, Object?>> _postJson(

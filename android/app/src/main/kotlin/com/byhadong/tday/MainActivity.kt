@@ -319,6 +319,68 @@ class MainActivity : FlutterActivity() {
                     result.success(postLocalReminderNotification(id, title, body))
                 }
 
+                "listVoiceChunks" -> {
+                    val list = PhoneAudioVault(applicationContext).listChunks().map { it.toMap() }
+                    result.success(list)
+                }
+
+                "readVoiceChunkBytes" -> {
+                    val chunkId = call.argument<String>("chunkId") ?: ""
+                    if (chunkId.isEmpty()) {
+                        result.success(null)
+                    } else {
+                        result.success(PhoneAudioVault(applicationContext).unsealChunkBytes(chunkId))
+                    }
+                }
+
+                "markVoiceChunkTranscribed" -> {
+                    val chunkId = call.argument<String>("chunkId") ?: ""
+                    val transcribedAtUtcMs = call.argument<Number>("transcribedAtUtcMs")?.toLong()
+                        ?: System.currentTimeMillis()
+                    val rec = if (chunkId.isNotEmpty()) {
+                        PhoneAudioVault(applicationContext).markTranscribed(chunkId, transcribedAtUtcMs)
+                    } else {
+                        null
+                    }
+                    if (rec != null) {
+                        java.util.concurrent.Executors.newSingleThreadExecutor().execute {
+                            TdayPhoneWearListenerService.sendTranscribedToWatches(
+                                applicationContext,
+                                rec.chunkId,
+                                rec.sha256,
+                                rec.audioSha256,
+                                transcribedAtUtcMs,
+                            )
+                        }
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+
+                "revokeVoiceChunks" -> {
+                    val cutoffUtcMs = call.argument<Number>("cutoffUtcMs")?.toLong() ?: 0L
+                    val epoch = call.argument<Number>("epoch")?.toLong() ?: 0L
+                    val forceRevoke = call.argument<Boolean>("forceRevoke") ?: false
+                    val chunkIds = call.argument<List<String>>("chunkIds") ?: emptyList()
+                    val outcomes = PhoneAudioVault(applicationContext).revokeRecent(
+                        cutoffUtcMs = cutoffUtcMs,
+                        epoch = epoch,
+                        forceRevoke = forceRevoke,
+                        chunkIds = chunkIds,
+                    )
+                    result.success(
+                        outcomes.mapValues { (_, v) ->
+                            when (v) {
+                                PhoneAudioVault.RevokeOutcome.ForceRevokedWiped -> "FORCE_REVOKED_WIPED"
+                                PhoneAudioVault.RevokeOutcome.GuardBlockedUntranscribed -> "GUARD_BLOCKED_UNTRANSCRIBED"
+                                PhoneAudioVault.RevokeOutcome.AlreadyProcessed -> "ALREADY_PROCESSED"
+                                PhoneAudioVault.RevokeOutcome.NotFound -> "NOT_FOUND"
+                            }
+                        }
+                    )
+                }
+
                 else -> result.notImplemented()
             }
         }

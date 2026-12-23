@@ -47,6 +47,29 @@ class WebLanSyncService implements LanSyncService {
   }
 
   @override
+  Future<List<String>> findMissingAudioChunks({
+    required Uri hubUri,
+    required String authToken,
+    required List<String> chunkIds,
+  }) async {
+    LanHostGuard.assertAllowedUri(hubUri);
+    throw _unsupported;
+  }
+
+  @override
+  Future<Map<String, Object?>> uploadAudioChunk({
+    required Uri hubUri,
+    required String authToken,
+    required String chunkId,
+    required String audioSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
+  }) async {
+    LanHostGuard.assertAllowedUri(hubUri);
+    throw _unsupported;
+  }
+
+  @override
   Future<List<String>> listLanAddresses() async => const [];
 
   @override

@@ -46,6 +46,32 @@ class _LoopbackLanService implements LanSyncService {
     payload: payload,
   );
   @override
+  Future<List<String>> findMissingAudioChunks({
+    required Uri hubUri,
+    required String authToken,
+    required List<String> chunkIds,
+  }) => _inner.findMissingAudioChunks(
+    hubUri: hubUri,
+    authToken: authToken,
+    chunkIds: chunkIds,
+  );
+  @override
+  Future<Map<String, Object?>> uploadAudioChunk({
+    required Uri hubUri,
+    required String authToken,
+    required String chunkId,
+    required String audioSha256,
+    required Map<String, Object?> meta,
+    required List<int> bytes,
+  }) => _inner.uploadAudioChunk(
+    hubUri: hubUri,
+    authToken: authToken,
+    chunkId: chunkId,
+    audioSha256: audioSha256,
+    meta: meta,
+    bytes: bytes,
+  );
+  @override
   Future<List<String>> listLanAddresses() async => const ['127.0.0.1'];
   @override
   Future<String> localDeviceName() async => name;
