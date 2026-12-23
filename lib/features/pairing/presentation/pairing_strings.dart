@@ -22,6 +22,15 @@ abstract final class PairingStrings {
   static const String address = 'PC 주소';
   static const String firewallHint =
       'Windows 방화벽 창이 뜨면 "개인 네트워크"에서 Tday를 허용해 주세요.';
+  static const String firewallBlockedTitle =
+      'Windows 방화벽이 현재 Wi-Fi 연결을 차단 중입니다';
+  static String firewallBlockedBody(String profile) => profile.isEmpty
+      ? '개인/공용 네트워크에서 휴대폰 연결이 차단되어 있습니다. 아래 버튼으로 방화벽을 허용해 주세요.'
+      : '현재 네트워크($profile)에서 휴대폰 연결이 차단되어 있습니다. 아래 버튼으로 방화벽을 허용해 주세요.';
+  static const String allowFirewall = 'Windows 방화벽 허용하기';
+  static const String firewallAllowedSuccess = 'Windows 방화벽에서 Tday 연결을 허용했습니다.';
+  static const String firewallAllowedFailed =
+      '방화벽 허용이 취소되었거나 실패했습니다. 관리자 권한 승인 후 다시 시도해 주세요.';
   static const String qrSemantics = '페어링 QR 코드';
   static const String connectedDevices = '연결된 기기';
   static const String noDevices = '아직 연결된 휴대폰이 없습니다';

@@ -605,11 +605,35 @@ class _MobileTimeline3CardState extends State<MobileTimeline3Card> {
   ];
 
   late int _selectedIdx = _initialIndex();
+  final List<GlobalKey> _slotKeys = List.generate(
+    _slots.length,
+    (_) => GlobalKey(),
+  );
 
   int _initialIndex() {
     final h = widget.nowLocal.hour;
     final idx = _slots.indexWhere((s) => h >= s.min && h < s.max);
     return idx >= 0 ? idx : 0;
+  }
+
+  void _selectSlot(int idx) {
+    if (idx == _selectedIdx || idx < 0 || idx >= _slots.length) return;
+    setState(() => _selectedIdx = idx);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _slotKeys[idx].currentContext;
+      if (ctx != null) {
+        final disableAnim = MediaQuery.disableAnimationsOf(context);
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: disableAnim
+              ? Duration.zero
+              : const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
 
   @override
@@ -659,180 +683,242 @@ class _MobileTimeline3CardState extends State<MobileTimeline3Card> {
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: TdaySpace.s8),
-            Row(
-              children: [
-                for (var i = 0; i < _slots.length; i++)
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => setState(() => _selectedIdx = i),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              color: i == _selectedIdx
-                                  ? cs.primary
-                                  : cs.outlineVariant,
-                              width: i == _selectedIdx ? 3 : 1.5,
-                            ),
-                          ),
-                        ),
-                        child: Text(
-                          _slots[i].chip,
-                          style: tt.labelMedium?.tabular.copyWith(
-                            color: i == _selectedIdx
-                                ? cs.primary
-                                : cs.onSurfaceVariant,
-                            fontWeight: i == _selectedIdx
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                final minSlotW = (44.0 * textScale).clamp(44.0, 80.0);
+                final needsScroll =
+                    constraints.maxWidth < minSlotW * _slots.length;
+                final slotW = needsScroll
+                    ? minSlotW
+                    : constraints.maxWidth / _slots.length;
+                final totalW = slotW * _slots.length;
+                final barRow = SizedBox(
+                  width: totalW,
+                  height: 48,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Container(height: 1.5, color: cs.outlineVariant),
                       ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: TdaySpace.s12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(TdayRadius.lg),
-              child: SizedBox(
-                height: 88,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    CustomPaint(
-                      painter: _HorizonBannerPainter(
-                        progress: _selectedIdx / (_slots.length - 1),
-                        startColor: cs.primaryContainer,
-                        endColor: cs.tertiaryContainer,
-                        sunColor: cs.primary,
-                        mountainFar: cs.primary.withValues(alpha: 0.16),
-                        mountainNear: cs.primary.withValues(alpha: 0.28),
+                      AnimatedPositioned(
+                        duration: disableAnim
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        left: _selectedIdx * slotW,
+                        bottom: 0,
+                        width: slotW,
+                        height: 3,
+                        child: Container(color: cs.primary),
                       ),
-                    ),
-                    Positioned(
-                      top: 8,
-                      right: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: TdaySpace.s8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.onSurface.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(TdayRadius.full),
-                        ),
-                        child: Text(
-                          '활동 ${formatDurationMinutes(slotMins)} · 지출 ${formatKrw(slotSpend)}',
-                          style: tt.labelSmall?.tabular.copyWith(
-                            color: cs.surface,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(TdaySpace.s12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                      Row(
                         children: [
-                          Text(
-                            slot.display,
-                            style: TdayTypography.numberLarge.copyWith(
-                              fontSize: 32,
-                              color: cs.onPrimaryContainer,
-                            ),
-                          ),
-                          const SizedBox(width: TdaySpace.s12),
-                          Expanded(
-                            child: AnimatedSwitcher(
-                              duration: disableAnim
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 180),
-                              child: Align(
-                                alignment: Alignment.bottomLeft,
-                                child: Text(
-                                  slot.theme,
-                                  key: ValueKey(slot.chip),
-                                  style: tt.titleSmall?.copyWith(
-                                    color: cs.onPrimaryContainer,
-                                    fontWeight: FontWeight.w700,
+                          for (var i = 0; i < _slots.length; i++)
+                            SizedBox(
+                              key: _slotKeys[i],
+                              width: slotW,
+                              height: 48,
+                              child: InkWell(
+                                onTap: () => _selectSlot(i),
+                                child: Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        _slots[i].chip,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: tt.labelMedium?.tabular.copyWith(
+                                          color: i == _selectedIdx
+                                              ? cs.primary
+                                              : cs.onSurfaceVariant,
+                                          fontWeight: i == _selectedIdx
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+                if (!needsScroll) return barRow;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  child: barRow,
+                );
+              },
+            ),
+            const SizedBox(height: TdaySpace.s12),
+            TdaySwipeTabView(
+              selectedIndex: _selectedIdx,
+              tabCount: _slots.length,
+              onSelectIndex: _selectSlot,
+              child: Column(
+                key: ValueKey('timeline3_slot_${slot.chip}'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(TdayRadius.lg),
+                    child: SizedBox(
+                      height: 88,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                              end: _selectedIdx / (_slots.length - 1),
+                            ),
+                            duration: disableAnim
+                                ? Duration.zero
+                                : const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, progress, _) => CustomPaint(
+                              painter: _HorizonBannerPainter(
+                                progress: progress,
+                                startColor: cs.primaryContainer,
+                                endColor: cs.tertiaryContainer,
+                                sunColor: cs.primary,
+                                mountainFar: cs.primary.withValues(alpha: 0.16),
+                                mountainNear: cs.primary.withValues(
+                                  alpha: 0.28,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            right: 10,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TdaySpace.s8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.onSurface.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(
+                                  TdayRadius.full,
+                                ),
+                              ),
+                              child: Text(
+                                '활동 ${formatDurationMinutes(slotMins)} · 지출 ${formatKrw(slotSpend)}',
+                                style: tt.labelSmall?.tabular.copyWith(
+                                  color: cs.surface,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(TdaySpace.s12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  slot.display,
+                                  style: TdayTypography.numberLarge.copyWith(
+                                    fontSize: 32,
+                                    color: cs.onPrimaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(width: TdaySpace.s12),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.bottomLeft,
+                                    child: Text(
+                                      slot.theme,
+                                      style: tt.titleSmall?.copyWith(
+                                        color: cs.onPrimaryContainer,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: TdaySpace.s12),
-            Container(
-              padding: const EdgeInsets.all(TdaySpace.s12),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(TdayRadius.lg),
-              ),
-              child: Column(
-                children: [
-                  _DlRow(
-                    label: '시간 구간',
-                    value: '${slot.min}:00–${slot.max}:00',
                   ),
-                  const SizedBox(height: TdaySpace.s4),
-                  _DlRow(label: '기록된 일과', value: '${slotBlocks.length}건'),
-                  const SizedBox(height: TdaySpace.s4),
-                  _DlRow(
-                    label: '활동 · 지출',
-                    value:
-                        '${formatDurationMinutes(slotMins)} · ${formatKrw(slotSpend)}',
-                  ),
-                  if (slotPayments.isNotEmpty &&
-                      (widget.onEditPayment != null ||
-                          widget.onDeletePayment != null)) ...[
-                    const SizedBox(height: TdaySpace.s8),
-                    for (final p in slotPayments)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${p.merchant} ${formatKrw(p.amount)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: tt.labelSmall?.tabular,
+                  const SizedBox(height: TdaySpace.s12),
+                  Container(
+                    padding: const EdgeInsets.all(TdaySpace.s12),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(TdayRadius.lg),
+                    ),
+                    child: Column(
+                      children: [
+                        _DlRow(
+                          label: '시간 구간',
+                          value: '${slot.min}:00–${slot.max}:00',
+                        ),
+                        const SizedBox(height: TdaySpace.s4),
+                        _DlRow(label: '기록된 일과', value: '${slotBlocks.length}건'),
+                        const SizedBox(height: TdaySpace.s4),
+                        _DlRow(
+                          label: '활동 · 지출',
+                          value:
+                              '${formatDurationMinutes(slotMins)} · ${formatKrw(slotSpend)}',
+                        ),
+                        if (slotPayments.isNotEmpty &&
+                            (widget.onEditPayment != null ||
+                                widget.onDeletePayment != null)) ...[
+                          const SizedBox(height: TdaySpace.s8),
+                          for (final p in slotPayments)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${p.merchant} ${formatKrw(p.amount)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: tt.labelSmall?.tabular,
+                                    ),
+                                  ),
+                                  if (widget.onEditPayment != null) ...[
+                                    _CrudPillChip(
+                                      icon: Icons.edit_outlined,
+                                      label: '지출 수정',
+                                      bg: cs.primaryContainer,
+                                      fg: cs.onPrimaryContainer,
+                                      onTap: () => widget.onEditPayment!(p),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  if (widget.onDeletePayment != null)
+                                    _CrudPillChip(
+                                      icon: Icons.delete_outline,
+                                      label: '지출 삭제',
+                                      bg: context.tdayColors.destructiveBg,
+                                      fg: context.tdayColors.destructiveFg,
+                                      onTap: () => widget.onDeletePayment!(p),
+                                    ),
+                                ],
                               ),
                             ),
-                            if (widget.onEditPayment != null) ...[
-                              _CrudPillChip(
-                                icon: Icons.edit_outlined,
-                                label: '지출 수정',
-                                bg: cs.primaryContainer,
-                                fg: cs.onPrimaryContainer,
-                                onTap: () => widget.onEditPayment!(p),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            if (widget.onDeletePayment != null)
-                              _CrudPillChip(
-                                icon: Icons.delete_outline,
-                                label: '지출 삭제',
-                                bg: context.tdayColors.destructiveBg,
-                                fg: context.tdayColors.destructiveFg,
-                                onTap: () => widget.onDeletePayment!(p),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
+                        ],
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),

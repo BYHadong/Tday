@@ -174,4 +174,65 @@ void main() {
       expect(find.text('18:00'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'TimelineScreen at 360x840 fits all 6 time slots inside viewport without clipping',
+    (tester) async {
+      const size = Size(360, 840);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = TdayStore(clock: () => fixedNow);
+      await tester.pumpTday(
+        store: store,
+        wrap(TimelineScreen(clock: () => fixedNow)),
+      );
+      await tester.pumpAndSettle();
+
+      for (final slot in ['07시', '10시', '12시', '15시', '18시', '21시']) {
+        final finder = find.text(slot);
+        expect(finder, findsOneWidget);
+        final rect = tester.getRect(finder);
+        expect(rect.left, greaterThanOrEqualTo(0));
+        expect(rect.right, lessThanOrEqualTo(360));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TimelineScreen header date opens DatePickerDialog and updates selected day',
+    (tester) async {
+      const size = Size(390, 844);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = TdayStore(clock: () => fixedNow);
+      await tester.pumpTday(
+        store: store,
+        wrap(TimelineScreen(clock: () => fixedNow)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('timeline_header_date_picker_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+
+      await tester.tap(find.text('15'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('15일'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

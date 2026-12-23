@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/data/data.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/google/google_sync_controller.dart';
+import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
@@ -14,6 +18,7 @@ import 'calendar_profile_palette.dart';
 import 'calendar_shell_state.dart';
 import 'calendar_widgets.dart';
 import 'google_sync_bar.dart';
+import 'mobile_calendar_profile_sheet.dart';
 import 'todo_authoring_modal.dart';
 
 /// SCR-006: 캘린더 & 리마인드 (Mobile + PC).
@@ -33,6 +38,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   late DateTime _selectedDate;
   bool _isWeekly = false;
   bool _mobileProfileMenuOpen = false;
+  bool _reauthBusy = false;
   CalendarDetailTab _selectedTab = CalendarDetailTab.todo;
   late List<Reservation> _reservations;
 
@@ -71,6 +77,78 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     });
   }
 
+  void _changeWeek(int delta) {
+    setState(() {
+      _selectedDate = _selectedDate.add(Duration(days: delta * 7));
+      _focusedMonth = DateTime(_selectedDate.year, _selectedDate.month, 1);
+    });
+  }
+
+  Future<void> _pickCalendarDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked == null || !mounted) return;
+    final normalized = DateTime(picked.year, picked.month, picked.day);
+    final month = DateTime(picked.year, picked.month, 1);
+    setState(() {
+      _selectedDate = normalized;
+      _focusedMonth = month;
+    });
+    ref.read(calendarShellProvider.notifier).selectDate(normalized);
+  }
+
+  Future<void> _handleGoogleReauth() async {
+    if (_reauthBusy) return;
+    setState(() => _reauthBusy = true);
+    try {
+      final settings = ref.read(integrationSettingsProvider);
+      final scopes = <String>{
+        if (settings.googleCalendarEnabled) ...OAuthScopes.googleCalendarEvents,
+        if (settings.googleTasksEnabled) ...OAuthScopes.googleTasks,
+        if (settings.googleDriveBackupEnabled) ...OAuthScopes.googleDrive,
+        if (settings.gmailSuggestionsEnabled) ...OAuthScopes.gmailReadonly,
+      };
+      if (scopes.isEmpty) {
+        scopes.addAll(OAuthScopes.googleCalendarEvents);
+      }
+      await ref.read(googleOAuthSessionProvider).signIn(scopes: scopes);
+      if (!mounted) return;
+      await ref
+          .read(googleSyncControllerProvider.notifier)
+          .syncAll(
+            calendarEnabled: settings.googleCalendarEnabled,
+            tasksEnabled: settings.googleTasksEnabled,
+          );
+      if (settings.googleDriveBackupEnabled) {
+        unawaited(ref.read(googleDriveLiveSyncProvider.notifier).syncNow());
+      }
+    } on OAuthException catch (e) {
+      if (e.cancelled || !mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            action: SnackBarAction(
+              label: '계정 연동',
+              onPressed: () => context.push(TdayRoute.integrations),
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Google 로그인 실패: $e')));
+    } finally {
+      if (mounted) setState(() => _reauthBusy = false);
+    }
+  }
+
   void _approveReservation(Reservation r) {
     if (widget.reservations == null) {
       _store.approveReservation(r.id);
@@ -95,27 +173,32 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   Future<void> _openTodoDialog([TodoSchedule? existing]) async {
-    final result =
-        await showTdayAuthoringModal<({String action, TodoSchedule item})>(
-          context: context,
-          builder: (ctx) => TodoAuthoringModal(
-            store: _store,
-            initialDate: _selectedDate,
-            initialTab: _selectedTab,
-            existing: existing,
-          ),
-        );
+    final result = await showTdayAuthoringModal<TodoAuthoringResult>(
+      context: context,
+      builder: (ctx) => TodoAuthoringModal(
+        store: _store,
+        initialDate: _selectedDate,
+        initialTab: _selectedTab,
+        existing: existing,
+      ),
+    );
     if (result == null || !mounted) return;
     final settings = ref.read(integrationSettingsProvider);
+    final sync = ref.read(googleSyncControllerProvider.notifier);
+    if (result.movedFromRemote != null && settings.googleCalendarEnabled) {
+      await sync.pushDelete(result.movedFromRemote!, enabled: true);
+    }
     final enabled = switch (result.item.type) {
       TodoType.schedule => settings.googleCalendarEnabled,
       TodoType.todo => settings.googleTasksEnabled,
       TodoType.habit => false,
     };
     if (!enabled) return;
-    final sync = ref.read(googleSyncControllerProvider.notifier);
     if (result.action == 'delete') {
       await sync.pushDelete(result.item, enabled: true);
+    } else if (result.item.type == TodoType.schedule &&
+        result.item.externalCalendarId == null) {
+      return;
     } else {
       await sync.pushCreateOrUpdate(result.item, enabled: true);
     }
@@ -195,35 +278,150 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     }
 
     final inDesktopShell = isDesktop && TdayDesktopShellScope.isActive(context);
+    final settings = ref.watch(integrationSettingsProvider);
+    final showGoogleReauthBanner =
+        (settings.googleCalendarEnabled || settings.googleTasksEnabled) &&
+        syncState.needsReauth;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     final shellCalState = inDesktopShell
         ? ref.watch(calendarShellProvider)
         : null;
     final effectiveFocusedMonth = shellCalState?.focusedMonth ?? _focusedMonth;
     final effectiveIsWeekly = shellCalState?.isWeekly ?? _isWeekly;
+    final effectiveSelectedDate = shellCalState?.pickedDate ?? _selectedDate;
+    final visibleTodos = _store.todos
+        .where(
+          (t) =>
+              t.type != TodoType.schedule ||
+              _store.isCalendarProfileVisible(t.externalCalendarId),
+        )
+        .toList();
+    final availableProfileIds =
+        (calendars.isEmpty ? extraCalendarIds : calendars.map((c) => c.id))
+            .toSet();
+    final totalProfiles = availableProfileIds.length;
+    final selectedProfilesCount = !_store.hasExplicitGoogleCalendarSelection
+        ? totalProfiles
+        : _store.selectedGoogleCalendarIds
+              .intersection(availableProfileIds)
+              .length;
+    final profileButtonLabel = totalProfiles == 0
+        ? '프로필'
+        : '프로필 $selectedProfilesCount/$totalProfiles';
 
     final calendarPane = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!inDesktopShell) ...[
-          GoogleSyncBar(
-            onHeaderTapOverride: () => setState(
-              () => _mobileProfileMenuOpen = !_mobileProfileMenuOpen,
+        if (showGoogleReauthBanner) ...[
+          Container(
+            key: const ValueKey('calendar_google_reauth_banner'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: TdaySpace.s12,
+              vertical: TdaySpace.s8,
             ),
+            decoration: BoxDecoration(
+              color: cs.errorContainer.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(TdayRadius.md),
+              border: Border.all(color: cs.error.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.account_circle_outlined,
+                  size: 18,
+                  color: cs.onErrorContainer,
+                ),
+                const SizedBox(width: TdaySpace.s8),
+                Expanded(
+                  child: Text(
+                    syncState.lastError ?? '이 기기에서 Google 계정 다시 로그인이 필요합니다.',
+                    style: tt.bodySmall?.copyWith(
+                      color: cs.onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: TdaySpace.s8),
+                FilledButton.tonal(
+                  key: const ValueKey('calendar_google_reauth_button'),
+                  onPressed: _reauthBusy ? null : _handleGoogleReauth,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TdaySpace.s12,
+                      vertical: TdaySpace.s4,
+                    ),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: _reauthBusy
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Google 로그인'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: TdaySpace.s8),
+        ],
+        if (!inDesktopShell) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              OutlinedButton(
+                key: const ValueKey('mobile_calendar_today_button'),
+                onPressed: () {
+                  setState(() {
+                    _focusedMonth = DateTime(today.year, today.month, 1);
+                    _selectedDate = today;
+                  });
+                },
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                    vertical: TdaySpace.s4,
+                  ),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('오늘'),
+              ),
+              const SizedBox(width: TdaySpace.s8),
+              OutlinedButton.icon(
+                key: const ValueKey('mobile_calendar_profile_button'),
+                onPressed: () => showMobileCalendarProfileSheet(context),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                    vertical: TdaySpace.s4,
+                  ),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.tune_rounded, size: 16),
+                label: Text(profileButtonLabel),
+              ),
+            ],
           ),
           const SizedBox(height: TdaySpace.s8),
         ],
         CalendarMonthGrid(
           focusedMonth: effectiveFocusedMonth,
-          selectedDate: _selectedDate,
+          selectedDate: effectiveSelectedDate,
           today: today,
           isWeekly: effectiveIsWeekly,
           showHeader: !inDesktopShell,
-          todos: _store.todos,
+          todos: visibleTodos,
           reservations: reservations,
           habitLogs: _store.habitLogs,
           routineDateKeys: routineDates,
           expenseDateKeys: expenseDates,
           profileColors: profileColors,
+          onPickDate: _pickCalendarDate,
+          onChangeWeek: inDesktopShell ? null : _changeWeek,
           bottomLegend: inDesktopShell
               ? CalendarLegendRow(
                   profileStyles: activeProfileStyles,
@@ -244,7 +442,12 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               _changeMonth(delta);
             }
           },
-          onSelectDate: (d) => setState(() => _selectedDate = d),
+          onSelectDate: (d) {
+            setState(() => _selectedDate = d);
+            if (inDesktopShell) {
+              ref.read(calendarShellProvider.notifier).selectDate(d);
+            }
+          },
           onJumpToday: () {
             if (inDesktopShell) {
               ref.read(calendarShellProvider.notifier).jumpToday(today);
@@ -260,8 +463,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         ),
         const SizedBox(height: TdaySpace.s12),
         SelectedDateScheduleCard(
-          selectedDate: _selectedDate,
-          todos: _store.todos,
+          selectedDate: effectiveSelectedDate,
+          todos: visibleTodos,
           reservations: reservations,
           habitLogs: _store.habitLogs,
           profileColors: profileColors,
@@ -272,14 +475,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         ),
         if (!inDesktopShell) ...[
           const SizedBox(height: TdaySpace.s8),
-          CalendarLegendRow(profileStyles: activeProfileStyles),
+          CalendarLegendRow(
+            profileStyles: activeProfileStyles,
+            onTapManageProfiles: () => showMobileCalendarProfileSheet(context),
+          ),
         ],
       ],
     );
     final detailPane = CalendarDetailPanel(
       store: _store,
       selectedTab: _selectedTab,
-      selectedDate: _selectedDate,
+      selectedDate: effectiveSelectedDate,
       nowLocal: now,
       reservations: reservations,
       reminderEnabled: _store.reminderOverrides,
@@ -408,7 +614,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                                       child: CalendarDetailPanel(
                                         store: _store,
                                         selectedTab: _selectedTab,
-                                        selectedDate: _selectedDate,
+                                        selectedDate: effectiveSelectedDate,
                                         nowLocal: now,
                                         reservations: reservations,
                                         reminderEnabled:

@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -87,6 +89,9 @@ class InMemorySecretStore implements SecretStore {
 }
 
 final secretStoreProvider = Provider<SecretStore>((ref) {
+  if (Platform.environment.containsKey('FLUTTER_TEST')) {
+    return InMemorySecretStore();
+  }
   final profile = ref.watch(tdayProfileProvider);
   return FlutterSecureSecretStore(profile: profile);
 });

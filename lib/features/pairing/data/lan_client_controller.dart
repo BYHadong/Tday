@@ -2,7 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
+import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/platform.dart';
+import '../../integrations/data/integration_settings.dart';
 import 'collected_data_ingest.dart';
 import 'lan_device_identity.dart';
 import 'lan_providers.dart';
@@ -94,12 +97,38 @@ class LanClientController extends Notifier<bool> {
       final hub = pairedHub;
       if (hub == null) return const LanNoHub();
       try {
+        final intNotifier = ref.read(integrationSettingsProvider.notifier);
+        final intSettings = await intNotifier.ensureLoaded();
         final reply = await _service.sendSyncPayload(
           hubUri: Uri(scheme: 'http', host: hub.host, port: hub.port),
           authToken: hub.authToken,
-          payload: _store.buildSyncPayload(),
+          payload: _store.buildSyncPayload(
+            integrationSettings: intSettings.toJson(),
+          ),
         );
         final merged = _store.mergeSyncPayload(reply);
+        final remoteInt = TdayStoreSyncHelper.extractIntegrationSettings(reply);
+        if (remoteInt != null) {
+          final changed = await intNotifier.mergeRemoteJson(remoteInt);
+          if (changed) {
+            try {
+              final updated = ref.read(integrationSettingsProvider);
+              final scheduler = ref.read(cloudBackupSchedulerProvider.notifier);
+              await scheduler.setTargetEnabled(
+                CloudBackupTargetId.googleDrive,
+                updated.googleDriveBackupEnabled,
+                syncSettings: false,
+              );
+              await scheduler.setTargetEnabled(
+                CloudBackupTargetId.oneDrive,
+                updated.oneDriveBackupEnabled,
+                syncSettings: false,
+              );
+            } catch (_) {
+              // Ignore missing secretStore binding in headless unit tests.
+            }
+          }
+        }
         _markHub(hub, connected: true);
         return LanSynced(received: merged.acceptedCount);
       } on LanSyncException {

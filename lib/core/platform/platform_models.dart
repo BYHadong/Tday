@@ -1,6 +1,80 @@
 /// Typed models and value objects for Tday platform services.
 library;
 
+/// Snapshot of Android/platform collector & notification permissions.
+class MobilePermissionStatus {
+  const MobilePermissionStatus({
+    this.notificationListenerEnabled = false,
+    this.postNotificationsGranted = false,
+    this.foregroundLocationGranted = false,
+    this.backgroundLocationGranted = false,
+    this.locationTrackingEnabled = true,
+    this.batteryOptimizationIgnored = false,
+  });
+
+  final bool notificationListenerEnabled;
+  final bool postNotificationsGranted;
+  final bool foregroundLocationGranted;
+  final bool backgroundLocationGranted;
+  final bool locationTrackingEnabled;
+  final bool batteryOptimizationIgnored;
+
+  factory MobilePermissionStatus.fromMap(Map<String, Object?> map) {
+    return MobilePermissionStatus(
+      notificationListenerEnabled:
+          map['notificationListenerEnabled'] as bool? ?? false,
+      postNotificationsGranted:
+          map['postNotificationsGranted'] as bool? ?? false,
+      foregroundLocationGranted:
+          map['foregroundLocationGranted'] as bool? ?? false,
+      backgroundLocationGranted:
+          map['backgroundLocationGranted'] as bool? ?? false,
+      locationTrackingEnabled: map['locationTrackingEnabled'] as bool? ?? true,
+      batteryOptimizationIgnored:
+          map['batteryOptimizationIgnored'] as bool? ?? false,
+    );
+  }
+}
+
+/// Per-channel toggles for payment notification collection.
+class NotificationCollectionPrefs {
+  const NotificationCollectionPrefs({
+    this.financeAppsEnabled = true,
+    this.smsEnabled = true,
+    this.kakaoAlimtalkEnabled = true,
+  });
+
+  final bool financeAppsEnabled;
+  final bool smsEnabled;
+  final bool kakaoAlimtalkEnabled;
+
+  NotificationCollectionPrefs copyWith({
+    bool? financeAppsEnabled,
+    bool? smsEnabled,
+    bool? kakaoAlimtalkEnabled,
+  }) {
+    return NotificationCollectionPrefs(
+      financeAppsEnabled: financeAppsEnabled ?? this.financeAppsEnabled,
+      smsEnabled: smsEnabled ?? this.smsEnabled,
+      kakaoAlimtalkEnabled: kakaoAlimtalkEnabled ?? this.kakaoAlimtalkEnabled,
+    );
+  }
+
+  factory NotificationCollectionPrefs.fromMap(Map<String, Object?> map) {
+    return NotificationCollectionPrefs(
+      financeAppsEnabled: map['financeAppsEnabled'] as bool? ?? true,
+      smsEnabled: map['smsEnabled'] as bool? ?? true,
+      kakaoAlimtalkEnabled: map['kakaoAlimtalkEnabled'] as bool? ?? true,
+    );
+  }
+
+  Map<String, Object?> toMap() => {
+    'financeAppsEnabled': financeAppsEnabled,
+    'smsEnabled': smsEnabled,
+    'kakaoAlimtalkEnabled': kakaoAlimtalkEnabled,
+  };
+}
+
 /// A raw notification captured by the Android NotificationListenerService.
 class CapturedNotification {
   const CapturedNotification({

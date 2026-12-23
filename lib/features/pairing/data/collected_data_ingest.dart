@@ -11,8 +11,23 @@ Future<void> ingestCollectedData(
 ) async {
   final notifications = await bridge.drainQueuedNotifications();
   final visits = await bridge.drainGeofenceVisits();
+  final prefs = await bridge.getNotificationFilterPrefs();
+
+  final financialNotifications = <CapturedNotification>[];
+  for (final n in notifications) {
+    final parsed = PaymentNotificationParser.parse(
+      packageName: n.packageName,
+      title: n.title,
+      text: n.text,
+      prefs: prefs,
+    );
+    if (parsed != null) {
+      financialNotifications.add(n);
+    }
+  }
+
   store.ingestRawNotifications(
-    notifications.map(
+    financialNotifications.map(
       (n) => RawNotificationItem(
         id: n.id,
         packageName: n.packageName,
@@ -34,34 +49,97 @@ Future<void> ingestCollectedData(
       ),
     ),
   );
-  _draftPaymentsFromNotifications(store);
+  _draftPaymentsFromNotifications(store, prefs);
   store.markAllNotificationsParsed();
   await bridge.clearQueuedNotifications();
 }
 
-void _draftPaymentsFromNotifications(TdayStore store) {
+void _draftPaymentsFromNotifications(
+  TdayStore store,
+  NotificationCollectionPrefs prefs,
+) {
+  const dedupWindow = Duration(minutes: 3);
+
   for (final n in store.rawNotifications.where((n) => !n.isParsed)) {
-    final extracted = LlmExtractionResult.fallbackFromNotification(
-      '${n.title} ${n.body}',
+    final parsed = PaymentNotificationParser.parse(
+      packageName: n.packageName,
+      title: n.title,
+      text: n.body,
+      prefs: prefs,
     );
-    if (extracted.amountMinor <= 0) continue;
+    if (parsed == null || parsed.amount <= 0) continue;
+
+    if (parsed.isCancellation) {
+      final matched = _findMatchingPaymentForCancellation(
+        store.payments,
+        amount: parsed.amount,
+        merchant: parsed.merchant,
+        timestampUtc: n.receivedAtUtc,
+      );
+      if (matched != null) {
+        store.upsertPayment(
+          matched.copyWith(
+            isCancelled: true,
+            updatedAtUtc: DateTime.now().toUtc(),
+          ),
+        );
+        continue;
+      }
+    }
+
+    // Stage 4: 3-minute cross-app dedup (e.g. Samsung Pay + Card app + Toss).
+    final hasDuplicate = store.payments.any(
+      (p) =>
+          !p.isDeleted &&
+          p.amount == parsed.amount &&
+          p.isIncome == parsed.isIncome &&
+          p.isCancelled == parsed.isCancellation &&
+          p.timestampUtc.difference(n.receivedAtUtc).abs() <= dedupWindow,
+    );
+    if (hasDuplicate) continue;
+
     final categoryId = store.categories
         .firstWhere(
-          (c) => c.name == extracted.category,
+          (c) => c.name == parsed.category,
           orElse: () => store.categories.first,
         )
         .id;
     store.upsertPayment(
       PaymentLog(
         id: 'pay_notif_${n.id}',
-        amount: extracted.amountMinor,
-        merchant: extracted.merchant,
+        amount: parsed.amount,
+        merchant: parsed.merchant,
         categoryId: categoryId,
         timestampUtc: n.receivedAtUtc,
-        isCancelled: extracted.isCancellation,
+        isCancelled: parsed.isCancellation,
+        isIncome: parsed.isIncome,
+        memo: parsed.sourceLabel.isNotEmpty ? '${parsed.sourceLabel} 자동수집' : '',
         sourceVersion: SourceVersion.aiDraft,
-        lowConfidenceReview: true,
+        lowConfidenceReview: parsed.needsUserReview,
       ),
     );
   }
+}
+
+PaymentLog? _findMatchingPaymentForCancellation(
+  List<PaymentLog> payments, {
+  required int amount,
+  required String merchant,
+  required DateTime timestampUtc,
+}) {
+  final lowerMerchant = merchant.toLowerCase();
+  for (final p in payments.reversed) {
+    if (p.isDeleted || p.isCancelled || p.isIncome) continue;
+    if (p.amount != amount) continue;
+    if (timestampUtc.difference(p.timestampUtc).abs() >
+        const Duration(hours: 24)) {
+      continue;
+    }
+    if (lowerMerchant.isEmpty ||
+        p.merchant.toLowerCase().contains(lowerMerchant) ||
+        lowerMerchant.contains(p.merchant.toLowerCase())) {
+      return p;
+    }
+  }
+  return null;
 }

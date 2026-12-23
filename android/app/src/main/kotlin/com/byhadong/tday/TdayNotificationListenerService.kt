@@ -14,15 +14,39 @@ import java.util.UUID
  */
 class TdayNotificationListenerService : NotificationListenerService() {
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        TdayLocationDwellTracker.startIfPermitted(applicationContext)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
 
-        val extras = sbn.notification?.extras ?: return
+        val notification = sbn.notification ?: return
+        if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+        if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+
+        val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val rawText = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT))
+            ?.toString()?.trim().orEmpty()
+        val text = if (rawText.isNotEmpty()) {
+            rawText
+        } else {
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.mapNotNull { it?.toString()?.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.joinToString("\n")
+                .orEmpty()
+        }
         if (title.isEmpty() && text.isEmpty()) return
+
+        if (!TdayNotificationFilter.shouldCapture(applicationContext, pkg, title, text)) {
+            return
+        }
 
         val entry = JSONObject().apply {
             put("id", "${sbn.key}_${sbn.postTime}")
@@ -76,6 +100,46 @@ class TdayNotificationListenerService : NotificationListenerService() {
 
         fun drainGeofenceVisits(context: Context): List<Map<String, Any?>> {
             return drainQueue(context, KEY_VISITS)
+        }
+
+        fun upsertGeofenceVisit(context: Context, entry: JSONObject) {
+            val id = entry.optString("id", "")
+            if (id.isEmpty()) {
+                appendToQueue(context, KEY_VISITS, entry)
+                return
+            }
+            synchronized(queueLock) {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val raw = prefs.getString(KEY_VISITS, "[]") ?: "[]"
+                val array = try {
+                    JSONArray(raw)
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                var replaced = false
+                for (i in 0 until array.length()) {
+                    val existing = array.optJSONObject(i) ?: continue
+                    if (existing.optString("id", "") == id) {
+                        array.put(i, entry)
+                        replaced = true
+                        break
+                    }
+                }
+                if (!replaced) {
+                    array.put(entry)
+                }
+                val trimmed = if (array.length() > MAX_QUEUE_SIZE) {
+                    val start = array.length() - MAX_QUEUE_SIZE
+                    JSONArray().apply {
+                        for (i in start until array.length()) {
+                            put(array.get(i))
+                        }
+                    }
+                } else {
+                    array
+                }
+                prefs.edit().putString(KEY_VISITS, trimmed.toString()).apply()
+            }
         }
 
         private fun appendToQueue(context: Context, key: String, entry: JSONObject) {

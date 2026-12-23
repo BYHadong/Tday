@@ -2,13 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
-import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/navigation/navigation.dart';
+import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import '../../calendar/presentation/calendar_widgets.dart';
 import '../../calendar/presentation/todo_authoring_modal.dart';
+import '../../integrations/data/integration_settings.dart';
 import '../../ledger/presentation/ledger_dialogs.dart';
 import 'block_editor_modal.dart';
 import 'timeline_authoring_hub.dart';
@@ -48,6 +50,19 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     });
   }
 
+  Future<void> _pickHeaderDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDayStart,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedDayStart = DateTime(picked.year, picked.month, picked.day);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer(
@@ -61,24 +76,68 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
 
         return Scaffold(
           appBar: AppBar(
+            titleSpacing: TdaySpace.s8,
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
                   onPressed: () => _shiftDay(-1),
                   tooltip: '이전 날',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  padding: EdgeInsets.zero,
                   icon: const Icon(Icons.chevron_left),
                 ),
                 Flexible(
-                  child: Text(
-                    _formatHeaderDate(_selectedDayStart),
-                    style: Theme.of(context).textTheme.titleMedium?.tabular,
-                    overflow: TextOverflow.ellipsis,
+                  child: InkWell(
+                    key: const ValueKey('timeline_header_date_picker_button'),
+                    onTap: _pickHeaderDate,
+                    borderRadius: BorderRadius.circular(TdayRadius.sm),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _formatHeaderDate(_selectedDayStart),
+                                maxLines: 1,
+                                softWrap: false,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.tabular
+                                    .copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 IconButton(
                   onPressed: () => _shiftDay(1),
                   tooltip: '다음 날',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  padding: EdgeInsets.zero,
                   icon: const Icon(Icons.chevron_right),
                 ),
               ],
@@ -363,26 +422,29 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(TdaySpace.s16),
-        child: NotificationLinkTray(
-          unlinkedPayments: unlinked,
-          onTapLink: (p) {
-            Navigator.of(context).pop();
-            _linkToBlockWithPicker(p, dayBlocks);
-          },
-          onAddManualPayment: () {
-            Navigator.of(context).pop();
-            _addManualPayment(dayBlocks);
-          },
-          onEditPayment: (p) {
-            Navigator.of(context).pop();
-            _editPayment(p);
-          },
-          onDeletePayment: (p) {
-            Navigator.of(context).pop();
-            _deletePaymentWithUndo(p);
-          },
+      builder: (context) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(TdaySpace.s16),
+          child: NotificationLinkTray(
+            unlinkedPayments: unlinked,
+            onTapLink: (p) {
+              Navigator.of(context).pop();
+              _linkToBlockWithPicker(p, dayBlocks);
+            },
+            onAddManualPayment: () {
+              Navigator.of(context).pop();
+              _addManualPayment(dayBlocks);
+            },
+            onEditPayment: (p) {
+              Navigator.of(context).pop();
+              _editPayment(p);
+            },
+            onDeletePayment: (p) {
+              Navigator.of(context).pop();
+              _deletePaymentWithUndo(p);
+            },
+          ),
         ),
       ),
     );
@@ -445,8 +507,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     );
   }
 
-  void _openTodoModal(CalendarDetailTab tab) {
-    showTdayAuthoringModal<({String action, TodoSchedule item})>(
+  Future<void> _openTodoModal(CalendarDetailTab tab) async {
+    final result = await showTdayAuthoringModal<TodoAuthoringResult>(
       context: context,
       builder: (_) => TodoAuthoringModal(
         store: _store,
@@ -454,6 +516,26 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
         initialTab: tab,
       ),
     );
+    if (result == null || !mounted) return;
+    final settings = ref.read(integrationSettingsProvider);
+    final sync = ref.read(googleSyncControllerProvider.notifier);
+    if (result.movedFromRemote != null && settings.googleCalendarEnabled) {
+      await sync.pushDelete(result.movedFromRemote!, enabled: true);
+    }
+    final enabled = switch (result.item.type) {
+      TodoType.schedule => settings.googleCalendarEnabled,
+      TodoType.todo => settings.googleTasksEnabled,
+      TodoType.habit => false,
+    };
+    if (!enabled) return;
+    if (result.action == 'delete') {
+      await sync.pushDelete(result.item, enabled: true);
+    } else if (result.item.type == TodoType.schedule &&
+        result.item.externalCalendarId == null) {
+      return;
+    } else {
+      await sync.pushCreateOrUpdate(result.item, enabled: true);
+    }
   }
 
   void _openQuickCaptureModal() {
@@ -602,24 +684,31 @@ class _MobileTrayBar extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: TdaySpace.s16,
-        vertical: TdaySpace.s12,
-      ),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
         border: Border(top: BorderSide(color: cs.outlineVariant)),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '수집된 결제 알림 ($count건)',
-              style: Theme.of(context).textTheme.titleSmall?.tabular,
-            ),
+      child: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: TdaySpace.s16,
+            vertical: TdaySpace.s12,
           ),
-          FilledButton.tonal(onPressed: onOpen, child: const Text('연결하기')),
-        ],
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '수집된 결제 알림 ($count건)',
+                  style: Theme.of(context).textTheme.titleSmall?.tabular,
+                ),
+              ),
+              FilledButton.tonal(onPressed: onOpen, child: const Text('연결하기')),
+            ],
+          ),
+        ),
       ),
     );
   }

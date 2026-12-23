@@ -10,6 +10,7 @@ import '../cloud_endpoints.dart';
 import '../google/google_calendar_service.dart';
 import '../oauth/oauth_session.dart';
 import 'cloud_backup_target.dart';
+import 'google_drive_live_sync.dart';
 
 /// Google Drive implementation of [CloudBackupTarget] using `drive.file` scope.
 class GoogleDriveBackupTarget implements CloudBackupTarget {
@@ -66,7 +67,9 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
     for (final item in files) {
       if (item is Map<String, Object?>) {
         final snap = _parseSnapshot(item);
-        if (snap != null) snapshots.add(snap);
+        if (snap != null && snap.name != kTdayDriveLiveSyncFileName) {
+          snapshots.add(snap);
+        }
       }
     }
     snapshots.sort((a, b) => b.createdAtUtc.compareTo(a.createdAtUtc));

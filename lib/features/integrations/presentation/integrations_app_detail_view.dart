@@ -440,15 +440,28 @@ class _IntegrationAppDetailViewState
               ),
             ),
             const SizedBox(height: TdaySpace.s16),
-            switch (_tab) {
-              _DetailTab.manage => _buildManageTab(context, store, isEnabled),
-              _DetailTab.overview => _buildOverviewTab(context, spec),
-              _DetailTab.permissions => _buildPermissionsTab(
-                context,
-                spec,
-                missingScope,
+            TdaySwipeTabView(
+              selectedIndex: _tab.index,
+              tabCount: _DetailTab.values.length,
+              onSelectIndex: (idx) =>
+                  setState(() => _tab = _DetailTab.values[idx]),
+              child: KeyedSubtree(
+                key: ValueKey('integration_detail_tab_${_tab.name}'),
+                child: switch (_tab) {
+                  _DetailTab.manage => _buildManageTab(
+                    context,
+                    store,
+                    isEnabled,
+                  ),
+                  _DetailTab.overview => _buildOverviewTab(context, spec),
+                  _DetailTab.permissions => _buildPermissionsTab(
+                    context,
+                    spec,
+                    missingScope,
+                  ),
+                },
               ),
-            },
+            ),
           ],
         ),
       ),

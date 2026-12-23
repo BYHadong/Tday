@@ -17,6 +17,9 @@ void main() {
   testWidgets(
     'IntegrationsScreen hides 연동 항목 선택 and toggles Google Drive via 2-item ⋮ menu (mobile 390x844)',
     (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final google = FakeOAuthSession(provider: OAuthProviderId.google);
@@ -82,6 +85,9 @@ void main() {
   testWidgets(
     'Desktop 1440x900 opens Image-7 Google Drive detail view with unified Cloud Backup settings',
     (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.binding.setSurfaceSize(const Size(1440, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final google = FakeOAuthSession(provider: OAuthProviderId.google);
@@ -151,6 +157,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('기록이 아직 없습니다'), findsOneWidget);
   });
+
+  testWidgets(
+    'IntegrationsScreen hides Gemini API and Local AI Engine on mobile/fold (< 1024) and shows them on desktop (>= 1024)',
+    (tester) async {
+      for (final size in const [Size(390, 844), Size(768, 900)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tdayStoreSourceProvider.overrideWithValue(TdayStore(seed: false)),
+              googleOAuthSessionProvider.overrideWithValue(
+                FakeOAuthSession(provider: OAuthProviderId.google),
+              ),
+              microsoftOAuthSessionProvider.overrideWithValue(
+                FakeOAuthSession(provider: OAuthProviderId.microsoft),
+              ),
+              secretStoreProvider.overrideWithValue(InMemorySecretStore()),
+            ],
+            child: MaterialApp(
+              theme: TdayTheme.light,
+              home: const IntegrationsScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Gemini API'), findsNothing);
+        expect(find.text('Local AI Engine'), findsNothing);
+      }
+
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tdayStoreSourceProvider.overrideWithValue(TdayStore(seed: false)),
+            googleOAuthSessionProvider.overrideWithValue(
+              FakeOAuthSession(provider: OAuthProviderId.google),
+            ),
+            microsoftOAuthSessionProvider.overrideWithValue(
+              FakeOAuthSession(provider: OAuthProviderId.microsoft),
+            ),
+            secretStoreProvider.overrideWithValue(InMemorySecretStore()),
+          ],
+          child: MaterialApp(
+            theme: TdayTheme.light,
+            home: const IntegrationsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gemini API'), findsOneWidget);
+      expect(find.text('Local AI Engine'), findsOneWidget);
+    },
+  );
 }
 
 class _FixedUiStateModeNotifier extends UiStateModeNotifier {

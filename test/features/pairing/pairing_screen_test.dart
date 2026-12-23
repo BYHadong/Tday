@@ -6,7 +6,9 @@ import 'package:tday/core/data/data.dart';
 import 'package:tday/core/domain/domain.dart';
 import 'package:tday/core/navigation/navigation.dart';
 import 'package:tday/core/platform/platform.dart';
+import 'package:tday/features/pairing/data/lan_hub_controller.dart';
 import 'package:tday/features/pairing/data/lan_providers.dart';
+import 'package:tday/features/pairing/presentation/hub_qr_card.dart';
 import 'package:tday/features/pairing/presentation/pairing_screen.dart';
 import 'package:tday/features/pairing/presentation/pairing_strings.dart';
 import 'package:tday/theme/tday_theme.dart';
@@ -217,5 +219,42 @@ void main() {
   testWidgets('error state shows the shared error view', (tester) async {
     await _pump(tester, role: LanRole.client, mode: UiStateMode.error);
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
+  });
+
+  testWidgets('HubQrCard shows Windows firewall allow button when blocked', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: TdayTheme.light,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: HubQrCard(
+                state: const LanHubState(
+                  status: LanHubStatus.running,
+                  port: kTdayDefaultLanPort,
+                  addresses: ['192.168.55.141'],
+                  selectedHost: '192.168.55.141',
+                  pairingCode: '123456',
+                  hubId: 'hub1',
+                  hubName: 'DESKTOP-PC',
+                  firewallBlocked: true,
+                  firewallProfileLabel: 'Private',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('hub_firewall_warning_card')),
+      findsOneWidget,
+    );
+    expect(find.text(PairingStrings.allowFirewall), findsOneWidget);
+    expect(find.textContaining('Private'), findsOneWidget);
   });
 }

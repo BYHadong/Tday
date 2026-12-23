@@ -16,12 +16,14 @@ Future<T?> showTdayAuthoringModal<T>({
     return showDialog<T>(
       context: context,
       useRootNavigator: true,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(TdaySpace.s24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600, maxHeight: 760),
-          child: builder(ctx),
+      builder: (ctx) => SafeArea(
+        child: Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.all(TdaySpace.s24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600, maxHeight: 760),
+            child: builder(ctx),
+          ),
         ),
       ),
     );
@@ -140,43 +142,50 @@ class TdayAuthoringShell extends StatelessWidget {
                         top: BorderSide(color: tday.authoringCardBorder),
                       ),
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TdaySpace.s16,
-                      vertical: TdaySpace.s12,
-                    ),
-                    child: Row(
-                      children: [
-                        if (leadingFooterAction != null) ...[
-                          leadingFooterAction!,
-                          const SizedBox(width: TdaySpace.s8),
-                        ],
-                        const Spacer(),
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(80, 42),
-                            foregroundColor: cs.onSurface,
-                            side: BorderSide(color: cs.outlineVariant),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                TdayRadius.lg,
+                    child: SafeArea(
+                      top: false,
+                      left: false,
+                      right: false,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TdaySpace.s16,
+                          vertical: TdaySpace.s12,
+                        ),
+                        child: Row(
+                          children: [
+                            if (leadingFooterAction != null) ...[
+                              leadingFooterAction!,
+                              const SizedBox(width: TdaySpace.s8),
+                            ],
+                            const Spacer(),
+                            OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(80, 42),
+                                foregroundColor: cs.onSurface,
+                                side: BorderSide(color: cs.outlineVariant),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    TdayRadius.lg,
+                                  ),
+                                ),
+                              ),
+                              onPressed: closeAction,
+                              child: Text(
+                                cancelLabel,
+                                style: tt.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                          ),
-                          onPressed: closeAction,
-                          child: Text(
-                            cancelLabel,
-                            style: tt.labelLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
+                            const SizedBox(width: TdaySpace.s8),
+                            _LuminousPrimaryCtaButton(
+                              label: submitLabel,
+                              onHero: onHero,
+                              onPressed: onSubmit,
                             ),
-                          ),
+                          ],
                         ),
-                        const SizedBox(width: TdaySpace.s8),
-                        _LuminousPrimaryCtaButton(
-                          label: submitLabel,
-                          onHero: onHero,
-                          onPressed: onSubmit,
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ],

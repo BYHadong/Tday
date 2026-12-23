@@ -151,38 +151,54 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                         onAxisChanged: (a) => setState(() => _axis = a),
                       ),
                       const SizedBox(height: TdaySpace.s16),
-                      if (insights.isNotEmpty) ...[
-                        _LeakInsightSection(insights: insights),
-                        const SizedBox(height: TdaySpace.s16),
-                      ],
-                      WeeklyThreeAxisCorrelationCard(
-                        store: _store,
-                        nowLocal: nowLocal,
-                      ),
-                      const SizedBox(height: TdaySpace.s16),
-                      if (isWide)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      TdaySwipeTabView(
+                        selectedIndex: _period.index,
+                        tabCount: StatsPeriod.values.length,
+                        enabled: !isWide,
+                        onSelectIndex: (idx) =>
+                            _selectPeriod(StatsPeriod.values[idx]),
+                        child: Column(
+                          key: ValueKey('stats_period_${_period.name}'),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              flex: 3,
-                              child: _CategoryComparisonCard(
+                            if (insights.isNotEmpty) ...[
+                              _LeakInsightSection(insights: insights),
+                              const SizedBox(height: TdaySpace.s16),
+                            ],
+                            WeeklyThreeAxisCorrelationCard(
+                              store: _store,
+                              nowLocal: nowLocal,
+                            ),
+                            const SizedBox(height: TdaySpace.s16),
+                            if (isWide)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    flex: 3,
+                                    child: _CategoryComparisonCard(
+                                      stats: stats,
+                                      axis: _axis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: TdaySpace.s16),
+                                  Expanded(
+                                    flex: 2,
+                                    child: _DayHourHeatmapCard(cells: heatmap),
+                                  ),
+                                ],
+                              )
+                            else ...[
+                              _CategoryComparisonCard(
                                 stats: stats,
                                 axis: _axis,
                               ),
-                            ),
-                            const SizedBox(width: TdaySpace.s16),
-                            Expanded(
-                              flex: 2,
-                              child: _DayHourHeatmapCard(cells: heatmap),
-                            ),
+                              const SizedBox(height: TdaySpace.s16),
+                              _DayHourHeatmapCard(cells: heatmap),
+                            ],
                           ],
-                        )
-                      else ...[
-                        _CategoryComparisonCard(stats: stats, axis: _axis),
-                        const SizedBox(height: TdaySpace.s16),
-                        _DayHourHeatmapCard(cells: heatmap),
-                      ],
+                        ),
+                      ),
                     ],
                   ),
                 );
@@ -212,29 +228,23 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final periodBtn = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 360),
-      child: TdayPillTabBar<StatsPeriod>(
-        compact: true,
-        items: [
-          for (final p in StatsPeriod.values)
-            TdayPillTabItem(value: p, label: p.label),
-        ],
-        selected: period,
-        onChanged: onPeriodChanged,
-      ),
+    final periodBar = TdayPillTabBar<StatsPeriod>(
+      compact: true,
+      items: [
+        for (final p in StatsPeriod.values)
+          TdayPillTabItem(value: p, label: p.label),
+      ],
+      selected: period,
+      onChanged: onPeriodChanged,
     );
-    final axisBtn = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 280),
-      child: TdayPillTabBar<StatsAxis>(
-        compact: true,
-        items: [
-          for (final a in StatsAxis.values)
-            TdayPillTabItem(value: a, label: a.label),
-        ],
-        selected: axis,
-        onChanged: onAxisChanged,
-      ),
+    final axisBar = TdayPillTabBar<StatsAxis>(
+      compact: true,
+      items: [
+        for (final a in StatsAxis.values)
+          TdayPillTabItem(value: a, label: a.label),
+      ],
+      selected: axis,
+      onChanged: onAxisChanged,
     );
 
     if (isWide) {
@@ -242,15 +252,24 @@ class _FilterBar extends StatelessWidget {
         spacing: TdaySpace.s12,
         runSpacing: TdaySpace.s8,
         alignment: WrapAlignment.spaceBetween,
-        children: [periodBtn, axisBtn],
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: periodBar,
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 280),
+            child: axisBar,
+          ),
+        ],
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        periodBtn,
+        periodBar,
         const SizedBox(height: TdaySpace.s8),
-        axisBtn,
+        axisBar,
       ],
     );
   }

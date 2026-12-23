@@ -5,11 +5,13 @@ import 'package:tday/app/tday_shell.dart';
 import 'package:tday/core/data/data.dart';
 import 'package:tday/core/domain/domain.dart';
 import 'package:tday/core/platform/google/google_sync_controller.dart';
+import 'package:tday/core/platform/oauth/oauth_session.dart';
 import 'package:tday/features/calendar/presentation/calendar_screen.dart';
 import 'package:tday/features/calendar/presentation/calendar_widgets.dart';
 import 'package:tday/features/integrations/data/integration_settings.dart';
 import 'package:tday/theme/tday_theme.dart';
 
+import '../../helpers/fake_oauth_session.dart';
 import '../../helpers/tday_test_app.dart';
 
 Widget _wrap(Widget child, {Size size = const Size(390, 844)}) {
@@ -189,87 +191,86 @@ void main() {
   );
 
   testWidgets(
-    'GoogleSyncBar expands all Google Calendar profiles inline and applies multi-selection on mobile and desktop',
+    'Mobile hides GoogleSyncBar, shows 오늘 and 프로필 3/3 above calendar without chevrons, and opens DatePicker + swipe',
     (tester) async {
-      for (final size in const [Size(390, 844), Size(1440, 900)]) {
-        await tester.binding.setSurfaceSize(size);
-        final store = TdayStore();
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              tdayStoreSourceProvider.overrideWithValue(store),
-              integrationSettingsProvider.overrideWith(
-                () => _FixedCalIntegrationSettingsNotifier(
-                  const IntegrationSettings(googleCalendarEnabled: true),
+      const size = Size(390, 844);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = TdayStore();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tdayStoreSourceProvider.overrideWithValue(store),
+            integrationSettingsProvider.overrideWith(
+              () => _FixedCalIntegrationSettingsNotifier(
+                const IntegrationSettings(googleCalendarEnabled: true),
+              ),
+            ),
+            googleSyncControllerProvider.overrideWith(
+              () => _PreloadedCalSyncController(
+                const GoogleSyncState(
+                  calendars: [
+                    GoogleCalendarInfo(
+                      id: 'byou0070@gmail.com',
+                      summary: 'byou0070@gmail.com',
+                      primary: true,
+                    ),
+                    GoogleCalendarInfo(id: 'family', summary: '가족'),
+                    GoogleCalendarInfo(
+                      id: 'holidays',
+                      summary: '대한민국의 휴일',
+                      accessRole: 'reader',
+                    ),
+                  ],
                 ),
               ),
-              googleSyncControllerProvider.overrideWith(
-                () => _PreloadedCalSyncController(
-                  const GoogleSyncState(
-                    calendars: [
-                      GoogleCalendarInfo(
-                        id: 'byou0070@gmail.com',
-                        summary: 'byou0070@gmail.com',
-                        primary: true,
-                      ),
-                      GoogleCalendarInfo(id: 'family', summary: '가족'),
-                      GoogleCalendarInfo(
-                        id: 'holidays',
-                        summary: '대한민국의 휴일',
-                        accessRole: 'reader',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            child: _wrap(CalendarScreen(), size: size),
+            ),
+          ],
+          child: _wrap(
+            CalendarScreen(clock: () => DateTime.utc(2026, 12, 23)),
+            size: size,
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final trigger = find.byKey(
-          const ValueKey('calendar_profile_expand_trigger'),
-        );
-        expect(trigger, findsOneWidget);
-        await tester.ensureVisible(trigger);
-        await tester.tap(trigger);
-        await tester.pumpAndSettle();
+      // GoogleSyncBar is removed from mobile/fold calendar.
+      expect(
+        find.byKey(const ValueKey('calendar_profile_expand_trigger')),
+        findsNothing,
+      );
 
-        expect(
-          find.byKey(
-            const ValueKey('calendar_profile_item_byou0070@gmail.com'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('calendar_profile_item_family')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('calendar_profile_item_holidays')),
-          findsOneWidget,
-        );
+      // 오늘 and 프로필 3/3 sit above the calendar card; no < > chevrons on mobile.
+      final todayBtn = find.byKey(
+        const ValueKey('mobile_calendar_today_button'),
+      );
+      final profileBtn = find.byKey(
+        const ValueKey('mobile_calendar_profile_button'),
+      );
+      expect(todayBtn, findsOneWidget);
+      expect(profileBtn, findsOneWidget);
+      expect(find.text('프로필 3/3'), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_left), findsNothing);
+      expect(find.byIcon(Icons.chevron_right), findsNothing);
 
-        await tester.ensureVisible(
-          find.byKey(const ValueKey('calendar_profile_item_family')),
-        );
-        await tester.tap(
-          find.byKey(const ValueKey('calendar_profile_item_family')),
-        );
-        await tester.pumpAndSettle();
+      final headerPicker = find.byKey(
+        const ValueKey('calendar_header_month_picker_button'),
+      );
+      expect(
+        tester.getTopLeft(profileBtn).dy,
+        lessThan(tester.getTopLeft(headerPicker).dy),
+      );
 
-        await tester.ensureVisible(
-          find.byKey(const ValueKey('calendar_profile_apply_button')),
-        );
-        await tester.tap(
-          find.byKey(const ValueKey('calendar_profile_apply_button')),
-        );
-        await tester.pumpAndSettle();
+      // Horizontal swipe on calendar grid navigates to next month.
+      await tester.drag(find.byType(CalendarMonthGrid), const Offset(-260, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('2027년 1월'), findsOneWidget);
 
-        expect(store.selectedGoogleCalendarIds.contains('family'), isTrue);
-      }
-      await tester.binding.setSurfaceSize(null);
+      // Tapping month header opens DatePickerDialog.
+      await tester.tap(headerPicker);
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
     },
   );
 
@@ -407,18 +408,72 @@ void main() {
           ),
           findsNothing,
         );
-        // Categories & bundled recurring series
-        expect(find.text('일반 예정'), findsOneWidget);
-        expect(find.text('매월 · 정기 반복'), findsOneWidget);
-        expect(find.text('생일'), findsOneWidget);
+        // No inline category ChoiceChips in 예정 tab; grouped by profile instead.
+        expect(
+          find.descendant(
+            of: find.byType(CalendarDetailPanel),
+            matching: find.byType(ChoiceChip),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('schedule_profile_section_primary_cal')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('schedule_profile_section_family_cal')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('schedule_profile_section_bday_cal')),
+          findsOneWidget,
+        );
         expect(find.text('4회'), findsOneWidget);
         expect(find.text('+3건'), findsOneWidget);
         expect(find.text('김건 생일'), findsOneWidget);
         expect(find.text('Minato Aqua'), findsWidgets);
 
-        // Sort button exists
+        // Filter & sort dialog button exists and opens detailed filter dialog.
+        final filterBtn = find.byKey(
+          const ValueKey('schedule_filter_dialog_button'),
+        );
+        expect(filterBtn, findsOneWidget);
+        await tester.ensureVisible(filterBtn);
+        await tester.tap(filterBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('예정 상세 필터 · 정렬'), findsOneWidget);
+
+        // Filter to family_cal only and sort by titleAsc.
+        final familyFilterFinder = find.byKey(
+          const ValueKey('schedule_filter_profile_family_cal'),
+        );
+        await tester.ensureVisible(familyFilterFinder);
+        await tester.tap(familyFilterFinder);
+        final sortTitleFinder = find.byKey(
+          const ValueKey('schedule_filter_sort_titleAsc'),
+        );
+        await tester.ensureVisible(sortTitleFinder);
+        await tester.tap(sortTitleFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('적용 ('));
+        await tester.pumpAndSettle();
+
         expect(
-          find.byKey(const ValueKey('schedule_sort_button')),
+          find.byKey(const ValueKey('schedule_profile_section_family_cal')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('schedule_profile_section_primary_cal')),
+          findsNothing,
+        );
+
+        // Inline reset restores all profiles.
+        await tester.tap(
+          find.byKey(const ValueKey('schedule_filter_inline_reset_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('schedule_profile_section_primary_cal')),
           findsOneWidget,
         );
       }
@@ -689,6 +744,297 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('계정 연동'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'MobileCalendarProfileSheet edits alias and toggles profile visibility non-destructively at 390x844 and 768x900',
+    (tester) async {
+      for (final size in const [Size(390, 844), Size(768, 900)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final store = TdayStore(seed: false);
+        const calId = 'lk274r70uroesej7p8a4@group.calendar.google.com';
+        store.upsertKnownGoogleCalendar(
+          const GoogleCalendarInfo(
+            id: calId,
+            summary: calId,
+            backgroundColor: '#0F9D58',
+          ),
+        );
+        store.setSelectedGoogleCalendarIds(const {calId});
+        store.upsertTodo(
+          TodoSchedule(
+            id: 'todo_profile_1',
+            title: '프로필 테스트 일정',
+            type: TodoType.schedule,
+            dueAtUtc: DateTime.now().toUtc(),
+            endAtUtc: DateTime.now().toUtc().add(const Duration(hours: 1)),
+            externalCalendarId: calId,
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tdayStoreSourceProvider.overrideWithValue(store),
+              integrationSettingsProvider.overrideWith(
+                () => _FixedCalIntegrationSettingsNotifier(
+                  const IntegrationSettings(googleCalendarEnabled: false),
+                ),
+              ),
+              googleSyncControllerProvider.overrideWith(
+                () => _PreloadedCalSyncController(const GoogleSyncState()),
+              ),
+            ],
+            child: MaterialApp(
+              theme: TdayTheme.light,
+              home: Scaffold(
+                body: MediaQuery(
+                  data: MediaQueryData(size: size),
+                  child: const CalendarScreen(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('프로필 테스트 일정'), findsWidgets);
+
+        await tester.tap(
+          find.byKey(const Key('mobile_calendar_profile_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('캘린더 프로필 설정'), findsOneWidget);
+
+        // Edit alias -> updates legend/badge to friendly alias.
+        await tester.tap(find.byIcon(Icons.edit_outlined).first);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, '오시 일정');
+        await tester.tap(find.text('저장'));
+        await tester.pumpAndSettle();
+        expect(
+          store.knownGoogleCalendars.firstWhere((c) => c.id == calId).summary,
+          '오시 일정',
+        );
+
+        // Toggle visibility off -> hides event without deleting it.
+        await tester.tap(find.byType(Checkbox).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('선택 프로필 적용'));
+        await tester.pumpAndSettle();
+
+        expect(store.todos.any((t) => t.id == 'todo_profile_1'), isTrue);
+        expect(store.isCalendarProfileVisible(calId), isFalse);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'Fold cover 360x840 renders all 2-digit day numbers cleanly at 1.3x text scale',
+    (tester) async {
+      const size = Size(360, 840);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = TdayStore(seed: false);
+      await tester.pumpTday(
+        store: store,
+        MediaQuery(
+          data: const MediaQueryData(
+            size: size,
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: _wrap(
+            CalendarScreen(clock: () => DateTime.utc(2026, 12, 23)),
+            size: size,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final day in ['10', '15', '23', '28', '31']) {
+        final finder = find.text(day);
+        expect(finder, findsWidgets);
+        final rect = tester.getRect(finder.first);
+        expect(rect.width, greaterThan(0));
+        expect(rect.height, greaterThan(0));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'CalendarScreen prompts Google re-login banner when enabled without local session and clears it on login',
+    (tester) async {
+      const size = Size(390, 844);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final fakeOAuth = FakeOAuthSession(provider: OAuthProviderId.google);
+      final store = TdayStore(seed: false);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            tdayStoreSourceProvider.overrideWithValue(store),
+            googleOAuthSessionProvider.overrideWithValue(fakeOAuth),
+            integrationSettingsProvider.overrideWith(
+              () => _FixedCalIntegrationSettingsNotifier(
+                const IntegrationSettings(
+                  googleCalendarEnabled: true,
+                  googleTasksEnabled: true,
+                ),
+              ),
+            ),
+          ],
+          child: _wrap(
+            CalendarScreen(clock: () => DateTime.utc(2026, 12, 23)),
+            size: size,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Single re-auth banner + Google 로그인 button (never duplicated).
+      expect(
+        find.byKey(const ValueKey('calendar_google_reauth_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('이 기기에서 Google 계정 다시 로그인이 필요합니다.'), findsOneWidget);
+      final loginBtn = find.byKey(
+        const ValueKey('calendar_google_reauth_button'),
+      );
+      expect(loginBtn, findsOneWidget);
+
+      await tester.tap(loginBtn);
+      await tester.pumpAndSettle();
+
+      await fakeOAuth.currentAccount();
+      expect(await fakeOAuth.currentAccount(), isNotNull);
+      expect(
+        find.byKey(const ValueKey('calendar_google_reauth_banner')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'TodoAuthoringModal lets user pick writable calendar profile on schedule save and renders cleanly across 360/768/1440',
+    (tester) async {
+      final store = TdayStore(seed: false)
+        ..upsertKnownGoogleCalendar(
+          const GoogleCalendarInfo(
+            id: 'byou0070@gmail.com',
+            summary: 'byou0070@gmail.com',
+            primary: true,
+            accessRole: 'owner',
+          ),
+        )
+        ..upsertKnownGoogleCalendar(
+          const GoogleCalendarInfo(
+            id: 'family',
+            summary: '가족',
+            accessRole: 'owner',
+          ),
+        )
+        ..upsertKnownGoogleCalendar(
+          const GoogleCalendarInfo(
+            id: 'holidays',
+            summary: '대한민국의 휴일',
+            accessRole: 'reader',
+          ),
+        )
+        ..setSelectedGoogleCalendarIds(const {
+          'byou0070@gmail.com',
+          'family',
+          'holidays',
+        }, primaryCalendarId: 'byou0070@gmail.com');
+
+      for (final size in const [
+        Size(360, 840),
+        Size(768, 900),
+        Size(1440, 900),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              tdayStoreSourceProvider.overrideWithValue(store),
+              integrationSettingsProvider.overrideWith(
+                () => _FixedCalIntegrationSettingsNotifier(
+                  const IntegrationSettings(googleCalendarEnabled: false),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: TdayTheme.light,
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: size,
+                  textScaler: size.width == 360
+                      ? const TextScaler.linear(1.3)
+                      : TextScaler.noScaling,
+                ),
+                child: Scaffold(
+                  body: CalendarScreen(
+                    key: ValueKey('profile_picker_$size'),
+                    clock: () => DateTime(2026, 12, 23, 10, 0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      // On 1440x900, open TodoAuthoringModal -> switch to 예정 -> select 가족 -> save.
+      await tester.tap(find.text('일정·루틴 작성').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('예정').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('저장할 캘린더 프로필'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('todo_authoring_profile_byou0070@gmail.com')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('todo_authoring_profile_family')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('todo_authoring_profile_holidays')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('todo_authoring_profile_family')),
+      );
+      await tester.enterText(find.widgetWithText(TextField, '제목'), '가족 저녁 외식');
+      await tester.tap(find.text('저장'));
+      await tester.pumpAndSettle();
+
+      final saved = store.todos.firstWhere((t) => t.title == '가족 저녁 외식');
+      expect(saved.type, TodoType.schedule);
+      expect(saved.externalCalendarId, 'family');
       expect(tester.takeException(), isNull);
     },
   );

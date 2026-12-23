@@ -177,6 +177,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const ValueKey('ledger_view_mode_table_btn')));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byType(Checkbox).at(1));
     await tester.pumpAndSettle();
     expect(find.text('선택 삭제 (1건)'), findsOneWidget);

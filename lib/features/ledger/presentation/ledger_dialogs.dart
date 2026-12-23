@@ -1964,3 +1964,339 @@ class _DuplicatePaymentMergeDialogState
     );
   }
 }
+
+/// Authoring modal for creating or editing a [DebtLoanRecord].
+class DebtLoanEditDialog extends StatefulWidget {
+  const DebtLoanEditDialog({super.key, required this.store, this.existing});
+
+  final TdayStore store;
+  final DebtLoanRecord? existing;
+
+  @override
+  State<DebtLoanEditDialog> createState() => _DebtLoanEditDialogState();
+}
+
+class _DebtLoanEditDialogState extends State<DebtLoanEditDialog> {
+  late DebtLoanKind _kind;
+  late TextEditingController _counterpartyController;
+  late TextEditingController _titleController;
+  late TextEditingController _amountController;
+  late TextEditingController _memoController;
+  DateTime? _dueDateLocal;
+  late bool _syncTodo;
+  late bool _recordAsExpenseWhenSettled;
+  late String _categoryId;
+  String? _validationError;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _kind = e?.kind ?? DebtLoanKind.payable;
+    _counterpartyController = TextEditingController(
+      text: e?.counterparty ?? '',
+    );
+    _titleController = TextEditingController(text: e?.title ?? '');
+    _amountController = TextEditingController(
+      text: e != null && e.amount > 0 ? '${e.amount}' : '',
+    );
+    _memoController = TextEditingController(text: e?.memo ?? '');
+    _dueDateLocal = e?.dueDateUtc?.toLocal();
+    _syncTodo = e?.linkedTodoId != null;
+    _recordAsExpenseWhenSettled = e?.recordAsExpenseWhenSettled ?? true;
+    _categoryId = e?.categoryId ?? 'cat_etc';
+  }
+
+  @override
+  void dispose() {
+    _counterpartyController.dispose();
+    _titleController.dispose();
+    _amountController.dispose();
+    _memoController.dispose();
+    super.dispose();
+  }
+
+  void _applyQuickAmount(String label) {
+    if (label == '초기화') {
+      setState(() => _amountController.text = '');
+      return;
+    }
+    final current = int.tryParse(_amountController.text.trim()) ?? 0;
+    final delta = switch (label) {
+      '+1만' => 10000,
+      '+5만' => 50000,
+      '+10만' => 100000,
+      _ => 0,
+    };
+    setState(() => _amountController.text = '${current + delta}');
+  }
+
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final initial = _dueDateLocal ?? now;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _dueDateLocal = DateTime(picked.year, picked.month, picked.day, 9);
+      _syncTodo = true;
+    });
+  }
+
+  void _submit() {
+    final counterparty = _counterpartyController.text.trim();
+    final title = _titleController.text.trim();
+    final amount = int.tryParse(_amountController.text.trim()) ?? 0;
+    if (counterparty.isEmpty) {
+      setState(() => _validationError = '상대방 이름을 입력해 주세요.');
+      return;
+    }
+    if (title.isEmpty) {
+      setState(() => _validationError = '내용을 입력해 주세요.');
+      return;
+    }
+    if (amount <= 0) {
+      setState(() => _validationError = '금액을 1원 이상 입력해 주세요.');
+      return;
+    }
+
+    final existing = widget.existing;
+    final now = DateTime.now().toUtc();
+    final record = DebtLoanRecord(
+      id: existing?.id ?? 'debt_${now.microsecondsSinceEpoch}',
+      kind: _kind,
+      counterparty: counterparty,
+      title: title,
+      amount: amount,
+      dueDateUtc: _dueDateLocal?.toUtc(),
+      isSettled: existing?.isSettled ?? false,
+      settledAtUtc: existing?.settledAtUtc,
+      memo: _memoController.text.trim().isEmpty
+          ? null
+          : _memoController.text.trim(),
+      linkedTodoId: existing?.linkedTodoId,
+      linkedPaymentId: existing?.linkedPaymentId,
+      recordAsExpenseWhenSettled: _kind == DebtLoanKind.payable
+          ? _recordAsExpenseWhenSettled
+          : false,
+      categoryId: _categoryId,
+      createdAtUtc: existing?.createdAtUtc ?? now,
+      updatedAtUtc: now,
+    );
+
+    widget.store.upsertDebtLoan(
+      record,
+      syncTodo: _dueDateLocal != null && _syncTodo,
+    );
+    Navigator.of(context).pop(true);
+  }
+
+  void _delete() {
+    final existing = widget.existing;
+    if (existing == null) return;
+    widget.store.deleteDebtLoan(existing.id);
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final expenseCategories = widget.store.categories
+        .where(
+          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
+        )
+        .toList();
+    final dueLabel = _dueDateLocal == null
+        ? '미지정'
+        : '${_dueDateLocal!.year}.${_dueDateLocal!.month.toString().padLeft(2, '0')}.${_dueDateLocal!.day.toString().padLeft(2, '0')}';
+
+    return TdayAuthoringShell(
+      heroIcon: Icons.handshake_outlined,
+      title: widget.existing == null ? '받을 돈 · 갚을 돈 추가' : '받을 돈 · 갚을 돈 수정',
+      subtitle: '지인 간 정산·대여 내역을 관리하고 선택적으로 캘린더 할 일과 연동합니다',
+      leadingFooterAction: widget.existing == null
+          ? null
+          : TdayAuthoringDestructiveButton(
+              label: '삭제',
+              tooltip: '삭제',
+              onPressed: _delete,
+            ),
+      submitLabel: widget.existing == null ? '추가하기' : '저장하기',
+      onSubmit: _submit,
+      children: [
+        TdayAuthoringSectionCard(
+          icon: Icons.swap_horiz_rounded,
+          title: '유형 선택',
+          child: TdayPillTabBar<DebtLoanKind>(
+            compact: true,
+            items: const [
+              TdayPillTabItem(value: DebtLoanKind.payable, label: '갚을 돈 (빌림)'),
+              TdayPillTabItem(
+                value: DebtLoanKind.receivable,
+                label: '받을 돈 (빌려줌)',
+              ),
+            ],
+            selected: _kind,
+            onChanged: (value) => setState(() => _kind = value),
+          ),
+        ),
+        const SizedBox(height: TdaySpace.s12),
+        TdayAuthoringSectionCard(
+          icon: Icons.person_outline_rounded,
+          title: '상대방 · 내용',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('debt_loan_counterparty_field'),
+                controller: _counterpartyController,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '상대방 (예: 레기, 루멘님)',
+                ),
+                onChanged: (_) => setState(() => _validationError = null),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TextField(
+                key: const ValueKey('debt_loan_title_field'),
+                controller: _titleController,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '내용 (예: 티켓값, 점심 더치)',
+                ),
+                onChanged: (_) => setState(() => _validationError = null),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: TdaySpace.s12),
+        TdayAuthoringSectionCard(
+          icon: Icons.payments_outlined,
+          title: '금액',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('debt_loan_amount_field'),
+                controller: _amountController,
+                keyboardType: TextInputType.number,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '예: 150000',
+                  suffixText: '원',
+                ),
+                onChanged: (_) => setState(() => _validationError = null),
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              TdayAuthoringQuickChips(
+                labels: const ['+1만', '+5만', '+10만', '초기화'],
+                onTap: _applyQuickAmount,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: TdaySpace.s12),
+        TdayAuthoringSectionCard(
+          icon: Icons.event_available_outlined,
+          title: '마감일 · 캘린더 연동',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: TdaySpace.s8,
+                runSpacing: TdaySpace.s8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('debt_loan_due_date_btn'),
+                    onPressed: _pickDueDate,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                    label: Text('마감일: $dueLabel'),
+                  ),
+                  if (_dueDateLocal != null)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _dueDateLocal = null;
+                        _syncTodo = false;
+                      }),
+                      child: const Text('마감일 지우기'),
+                    ),
+                ],
+              ),
+              if (_dueDateLocal != null) ...[
+                const SizedBox(height: TdaySpace.s8),
+                SwitchListTile.adaptive(
+                  key: const ValueKey('debt_loan_sync_todo_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('캘린더 할 일로도 함께 등록'),
+                  subtitle: const Text('완료 시 정산 상태와 양방향으로 동기화됩니다'),
+                  value: _syncTodo,
+                  onChanged: (v) => setState(() => _syncTodo = v),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (_kind == DebtLoanKind.payable) ...[
+          const SizedBox(height: TdaySpace.s12),
+          TdayAuthoringSectionCard(
+            icon: Icons.account_balance_wallet_outlined,
+            title: '가계부 지출 연동',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile.adaptive(
+                  key: const ValueKey('debt_loan_record_expense_switch'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('갚기 완료 시 가계부 지출로 자동 기록'),
+                  subtitle: const Text('정산 완료 전까지는 월 지출 합계에 포함되지 않습니다'),
+                  value: _recordAsExpenseWhenSettled,
+                  onChanged: (v) =>
+                      setState(() => _recordAsExpenseWhenSettled = v),
+                ),
+                if (_recordAsExpenseWhenSettled &&
+                    expenseCategories.isNotEmpty) ...[
+                  const SizedBox(height: TdaySpace.s8),
+                  TdayAuthoringCategoryPicker(
+                    categories: expenseCategories,
+                    selectedId: _categoryId,
+                    onSelected: (cat) => setState(() => _categoryId = cat.id),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: TdaySpace.s12),
+        TdayAuthoringSectionCard(
+          icon: Icons.notes_rounded,
+          title: '메모 (선택)',
+          child: TextField(
+            key: const ValueKey('debt_loan_memo_field'),
+            controller: _memoController,
+            maxLines: 2,
+            decoration: TdayAuthoringInputDecoration.of(
+              context,
+              hintText: '계좌번호, 정산 약속 등',
+            ),
+          ),
+        ),
+        if (_validationError != null) ...[
+          const SizedBox(height: TdaySpace.s8),
+          Text(
+            _validationError!,
+            style: tt.bodySmall?.copyWith(
+              color: cs.error,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

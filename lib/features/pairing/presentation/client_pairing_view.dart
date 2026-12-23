@@ -73,6 +73,16 @@ class _ClientActions {
   Future<void> _pair(LanPairingPayload payload) async {
     final outcome = await _client.pair(payload);
     if (!context.mounted) return;
+    if (outcome is LanPaired) {
+      final syncOutcome = await _client.syncNow();
+      if (!context.mounted) return;
+      _show(
+        syncOutcome is LanSynced && syncOutcome.received > 0
+            ? '${PairingStrings.outcome(outcome)} (${syncOutcome.received}건 동기화됨)'
+            : PairingStrings.outcome(outcome),
+      );
+      return;
+    }
     _show(PairingStrings.outcome(outcome));
   }
 

@@ -3,6 +3,7 @@ import 'llm_runtime_models.dart';
 import 'local_llm_service_web.dart'
     if (dart.library.io) 'local_llm_service_io.dart'
     as impl;
+import 'payment_notification_parser.dart';
 
 export 'llm_runtime_models.dart';
 
@@ -89,6 +90,23 @@ class LlmExtractionResult {
   factory LlmExtractionResult.fallbackFromNotification(
     String notificationText,
   ) {
+    final parsed = PaymentNotificationParser.parse(
+      packageName: 'com.samsung.android.spay',
+      title: '',
+      text: notificationText,
+    );
+    if (parsed != null) {
+      return LlmExtractionResult(
+        merchant: parsed.merchant,
+        amountMinor: parsed.amount,
+        currencyCode: 'KRW',
+        category: parsed.category,
+        isCancellation: parsed.isCancellation,
+        confidence: 0.55,
+        needsUserReview: true,
+      );
+    }
+
     final amountMatch = RegExp(r'(\d{1,3}(?:,\d{3})+|\d+)\s*원')
         .firstMatch(notificationText);
     final amountMinor = amountMatch != null

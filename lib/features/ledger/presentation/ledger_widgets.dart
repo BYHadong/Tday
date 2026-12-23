@@ -932,26 +932,41 @@ class _SubscriptionSubCard extends StatelessWidget {
   }
 }
 
-/// Budget & Dutch-pay settlement view matching Image 7 (`media_1797946610712_bcad7f6e.jpg`).
-class BudgetProgressListView extends StatelessWidget {
+enum _DebtLoanFilter { all, receivable, payable }
+
+/// Budget, debt/loan, & Dutch-pay settlement view.
+class BudgetProgressListView extends StatefulWidget {
   const BudgetProgressListView({
     super.key,
     required this.store,
     required this.monthKey,
     this.onTapCategoryBudget,
+    this.onTapAddDebtLoan,
+    this.onTapEditDebtLoan,
     this.expandHeight = false,
   });
 
   final TdayStore store;
   final String monthKey;
   final ValueChanged<String>? onTapCategoryBudget;
+  final VoidCallback? onTapAddDebtLoan;
+  final ValueChanged<DebtLoanRecord>? onTapEditDebtLoan;
   final bool expandHeight;
+
+  @override
+  State<BudgetProgressListView> createState() => _BudgetProgressListViewState();
+}
+
+class _BudgetProgressListViewState extends State<BudgetProgressListView> {
+  _DebtLoanFilter _filter = _DebtLoanFilter.all;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final tday = context.tdayColors;
+    final store = widget.store;
+    final monthKey = widget.monthKey;
     final monthNum = int.tryParse(monthKey.split('-').last) ?? 12;
 
     final totalProgress = store.monthlyTotalBudgetProgress(monthKey);
@@ -966,12 +981,48 @@ class BudgetProgressListView extends StatelessWidget {
     final unsettledDutch = dutchPayments
         .where((p) => !p.isDutchSettled)
         .toList();
-    final unsettledReceivable = unsettledDutch.fold<int>(
+    final unsettledDutchReceivable = unsettledDutch.fold<int>(
       0,
       (sum, p) =>
           sum +
           math.max(0, (p.originalTotalAmount ?? p.amount) - p.effectiveAmount),
     );
+
+    final allDebtLoans = List<DebtLoanRecord>.from(store.debtLoans)
+      ..sort((a, b) {
+        if (a.isSettled != b.isSettled) return a.isSettled ? 1 : -1;
+        final aDue = a.dueDateUtc ?? a.createdAtUtc;
+        final bDue = b.dueDateUtc ?? b.createdAtUtc;
+        return aDue.compareTo(bDue);
+      });
+
+    final unsettledReceivables = allDebtLoans
+        .where((d) => d.isReceivable && !d.isSettled)
+        .toList();
+    final unsettledPayables = allDebtLoans
+        .where((d) => d.isPayable && !d.isSettled)
+        .toList();
+
+    final unsettledReceivableTotal =
+        unsettledDutchReceivable +
+        unsettledReceivables.fold<int>(0, (sum, d) => sum + d.amount);
+    final unsettledReceivableCount =
+        unsettledDutch.length + unsettledReceivables.length;
+    final unsettledPayableTotal = unsettledPayables.fold<int>(
+      0,
+      (sum, d) => sum + d.amount,
+    );
+
+    final filteredDebtLoans = switch (_filter) {
+      _DebtLoanFilter.all => allDebtLoans,
+      _DebtLoanFilter.receivable =>
+        allDebtLoans.where((d) => d.isReceivable).toList(),
+      _DebtLoanFilter.payable =>
+        allDebtLoans.where((d) => d.isPayable).toList(),
+    };
+    final visibleDutchPayments = _filter == _DebtLoanFilter.payable
+        ? const <PaymentLog>[]
+        : dutchPayments;
 
     final expenseCats = store.categories
         .where(
@@ -1006,15 +1057,28 @@ class BudgetProgressListView extends StatelessWidget {
         borderColor: cs.outlineVariant,
       ),
       _AuroraKpiCard(
-        title: '더치페이 미정산 (${unsettledDutch.length}건)',
-        value: formatKrw(unsettledReceivable),
-        subtitle: unsettledDutch.isEmpty ? '미정산 항목 없음' : '받을 금액 · 송금 대기',
+        title: '받을 돈 미정산 ($unsettledReceivableCount건)',
+        value: formatKrw(unsettledReceivableTotal),
+        subtitle: unsettledReceivableCount == 0
+            ? '미정산 항목 없음'
+            : '더치페이 · 빌려준 돈 포함',
         valueColor: cs.tertiary,
         gradientColors: [
           tday.lavender.withValues(alpha: 0.55),
           cs.surfaceContainerLowest,
         ],
         borderColor: cs.tertiary.withValues(alpha: 0.45),
+      ),
+      _AuroraKpiCard(
+        title: '갚을 돈 미정산 (${unsettledPayables.length}건)',
+        value: formatKrw(unsettledPayableTotal),
+        subtitle: unsettledPayables.isEmpty ? '미정산 항목 없음' : '빌린 돈 · 상환 예정',
+        valueColor: cs.error,
+        gradientColors: [
+          cs.errorContainer.withValues(alpha: 0.38),
+          cs.surfaceContainerLowest,
+        ],
+        borderColor: cs.error.withValues(alpha: 0.35),
       ),
     ];
 
@@ -1033,9 +1097,9 @@ class BudgetProgressListView extends StatelessWidget {
                 itemBuilder: (context, i) => _BudgetSubCard(
                   category: expenseCats[i],
                   progress: store.budgetProgress(expenseCats[i].id, monthKey),
-                  onTap: onTapCategoryBudget == null
+                  onTap: widget.onTapCategoryBudget == null
                       ? null
-                      : () => onTapCategoryBudget!(expenseCats[i].id),
+                      : () => widget.onTapCategoryBudget!(expenseCats[i].id),
                 ),
               ),
             )
@@ -1047,9 +1111,9 @@ class BudgetProgressListView extends StatelessWidget {
                   _BudgetSubCard(
                     category: expenseCats[i],
                     progress: store.budgetProgress(expenseCats[i].id, monthKey),
-                    onTap: onTapCategoryBudget == null
+                    onTap: widget.onTapCategoryBudget == null
                         ? null
-                        : () => onTapCategoryBudget!(expenseCats[i].id),
+                        : () => widget.onTapCategoryBudget!(expenseCats[i].id),
                   ),
                 ],
               ],
@@ -1079,45 +1143,58 @@ class BudgetProgressListView extends StatelessWidget {
       );
     }
 
-    Widget buildDutchPanel({bool expandList = false}) {
-      final list = dutchPayments.isEmpty
+    Widget buildSettlementPanel({bool expandList = false}) {
+      final hasItems =
+          filteredDebtLoans.isNotEmpty || visibleDutchPayments.isNotEmpty;
+      final itemCount = filteredDebtLoans.length + visibleDutchPayments.length;
+
+      Widget buildItemAt(int index) {
+        if (index < filteredDebtLoans.length) {
+          final record = filteredDebtLoans[index];
+          return _DebtLoanSubCard(
+            record: record,
+            onToggleSettled: () => store.toggleDebtLoanSettled(record.id),
+            onTapEdit: widget.onTapEditDebtLoan == null
+                ? null
+                : () => widget.onTapEditDebtLoan!(record),
+          );
+        }
+        final payment = visibleDutchPayments[index - filteredDebtLoans.length];
+        return _DutchPaySubCard(
+          payment: payment,
+          onToggleSettled: () {
+            store.upsertPayment(
+              payment.copyWith(isDutchSettled: !payment.isDutchSettled),
+            );
+          },
+        );
+      }
+
+      final list = !hasItems
           ? const Padding(
               padding: EdgeInsets.symmetric(vertical: TdaySpace.s24),
               child: Center(
-                child: Text('더치페이로 지정된 지출이 없습니다. 지출 내역에서 설정할 수 있습니다.'),
+                child: Text(
+                  '등록된 받을 돈·갚을 돈이나 더치페이 내역이 없습니다.',
+                  textAlign: TextAlign.center,
+                ),
               ),
             )
           : expandList
           ? Scrollbar(
               child: ListView.separated(
-                itemCount: dutchPayments.length,
+                itemCount: itemCount,
                 separatorBuilder: (_, _) =>
                     const SizedBox(height: TdaySpace.s12),
-                itemBuilder: (context, i) => _DutchPaySubCard(
-                  payment: dutchPayments[i],
-                  onToggleSettled: () {
-                    final p = dutchPayments[i];
-                    store.upsertPayment(
-                      p.copyWith(isDutchSettled: !p.isDutchSettled),
-                    );
-                  },
-                ),
+                itemBuilder: (context, i) => buildItemAt(i),
               ),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (var i = 0; i < dutchPayments.length; i++) ...[
+                for (var i = 0; i < itemCount; i++) ...[
                   if (i > 0) const SizedBox(height: TdaySpace.s12),
-                  _DutchPaySubCard(
-                    payment: dutchPayments[i],
-                    onToggleSettled: () {
-                      final p = dutchPayments[i];
-                      store.upsertPayment(
-                        p.copyWith(isDutchSettled: !p.isDutchSettled),
-                      );
-                    },
-                  ),
+                  buildItemAt(i),
                 ],
               ],
             );
@@ -1132,15 +1209,76 @@ class BudgetProgressListView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '더치페이 · 공동 지출 정산 내역',
-              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            Wrap(
+              spacing: TdaySpace.s8,
+              runSpacing: TdaySpace.s8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '더치페이 · 공동 지출 정산 내역',
+                      style: tt.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '받을 돈 · 갚을 돈 및 더치페이 정산 관리',
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+                if (widget.onTapAddDebtLoan != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('debt_loan_panel_add_btn'),
+                    onPressed: widget.onTapAddDebtLoan,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('내역 추가'),
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TdayRadius.full),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TdaySpace.s12,
+                        vertical: TdaySpace.s8,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: TdaySpace.s12),
-            if (expandList && dutchPayments.isNotEmpty)
-              Expanded(child: list)
-            else
-              list,
+            Wrap(
+              spacing: TdaySpace.s8,
+              runSpacing: TdaySpace.s8,
+              children: [
+                ChoiceChip(
+                  key: const ValueKey('debt_filter_all'),
+                  label: const Text('전체'),
+                  selected: _filter == _DebtLoanFilter.all,
+                  onSelected: (_) =>
+                      setState(() => _filter = _DebtLoanFilter.all),
+                ),
+                ChoiceChip(
+                  key: const ValueKey('debt_filter_receivable'),
+                  label: const Text('받을 돈'),
+                  selected: _filter == _DebtLoanFilter.receivable,
+                  onSelected: (_) =>
+                      setState(() => _filter = _DebtLoanFilter.receivable),
+                ),
+                ChoiceChip(
+                  key: const ValueKey('debt_filter_payable'),
+                  label: const Text('갚을 돈'),
+                  selected: _filter == _DebtLoanFilter.payable,
+                  onSelected: (_) =>
+                      setState(() => _filter = _DebtLoanFilter.payable),
+                ),
+              ],
+            ),
+            const SizedBox(height: TdaySpace.s12),
+            if (expandList && hasItems) Expanded(child: list) else list,
           ],
         ),
       );
@@ -1151,7 +1289,7 @@ class BudgetProgressListView extends StatelessWidget {
       children: [
         LayoutBuilder(
           builder: (context, constraints) {
-            if (constraints.maxWidth >= 760) {
+            if (constraints.maxWidth >= 1120) {
               return IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1162,6 +1300,34 @@ class BudgetProgressListView extends StatelessWidget {
                     ],
                   ],
                 ),
+              );
+            }
+            if (constraints.maxWidth >= 560) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: kpiCards[0]),
+                        const SizedBox(width: TdaySpace.s12),
+                        Expanded(child: kpiCards[1]),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: TdaySpace.s12),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: kpiCards[2]),
+                        const SizedBox(width: TdaySpace.s12),
+                        Expanded(child: kpiCards[3]),
+                      ],
+                    ),
+                  ),
+                ],
               );
             }
             return Column(
@@ -1176,17 +1342,17 @@ class BudgetProgressListView extends StatelessWidget {
           },
         ),
         const SizedBox(height: TdaySpace.s16),
-        if (expandHeight)
+        if (widget.expandHeight)
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                if (constraints.maxWidth >= 900) {
+                if (constraints.maxWidth >= 960) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(child: buildCategoryPanel(expandList: true)),
                       const SizedBox(width: TdaySpace.s16),
-                      Expanded(child: buildDutchPanel(expandList: true)),
+                      Expanded(child: buildSettlementPanel(expandList: true)),
                     ],
                   );
                 }
@@ -1198,7 +1364,7 @@ class BudgetProgressListView extends StatelessWidget {
                     children: [
                       buildCategoryPanel(),
                       const SizedBox(height: TdaySpace.s16),
-                      buildDutchPanel(),
+                      buildSettlementPanel(),
                     ],
                   ),
                 );
@@ -1208,13 +1374,13 @@ class BudgetProgressListView extends StatelessWidget {
         else
           LayoutBuilder(
             builder: (context, constraints) {
-              if (constraints.maxWidth >= 900) {
+              if (constraints.maxWidth >= 960) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(child: buildCategoryPanel()),
                     const SizedBox(width: TdaySpace.s16),
-                    Expanded(child: buildDutchPanel()),
+                    Expanded(child: buildSettlementPanel()),
                   ],
                 );
               }
@@ -1223,7 +1389,7 @@ class BudgetProgressListView extends StatelessWidget {
                 children: [
                   buildCategoryPanel(),
                   const SizedBox(height: TdaySpace.s16),
-                  buildDutchPanel(),
+                  buildSettlementPanel(),
                 ],
               );
             },
@@ -1353,17 +1519,17 @@ class _BudgetSubCard extends StatelessWidget {
             border: Border.all(color: cs.outlineVariant),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                spacing: TdaySpace.s8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      category.name,
-                      style: tt.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                  Text(
+                    category.name,
+                    style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   Text(
                     hasLimit
@@ -1398,6 +1564,228 @@ class _BudgetSubCard extends StatelessWidget {
   }
 }
 
+class _DebtLoanSubCard extends StatelessWidget {
+  const _DebtLoanSubCard({
+    required this.record,
+    required this.onToggleSettled,
+    this.onTapEdit,
+  });
+
+  final DebtLoanRecord record;
+  final VoidCallback onToggleSettled;
+  final VoidCallback? onTapEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final tday = context.tdayColors;
+    final badgeBg = record.isReceivable
+        ? tday.lavender
+        : cs.errorContainer.withValues(alpha: 0.75);
+    final badgeFg = record.isReceivable ? tday.onPastel : cs.onErrorContainer;
+    final badgeLabel = record.isReceivable ? '받을 돈' : '갚을 돈';
+    final dueLocal = record.dueDateUtc?.toLocal();
+    final dueText = dueLocal == null
+        ? null
+        : '${dueLocal.year}.${dueLocal.month.toString().padLeft(2, '0')}.${dueLocal.day.toString().padLeft(2, '0')} 마감';
+
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: TdaySpace.s8,
+        vertical: 4,
+      ),
+      decoration: BoxDecoration(
+        color: badgeBg,
+        borderRadius: BorderRadius.circular(TdayRadius.full),
+      ),
+      child: Text(
+        badgeLabel,
+        style: tt.labelSmall?.copyWith(
+          color: badgeFg,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    final metaWrap = Wrap(
+      spacing: TdaySpace.s8,
+      runSpacing: 4,
+      children: [
+        if (dueText != null)
+          Text(
+            dueText,
+            style: tt.bodySmall?.tabular.copyWith(color: cs.onSurfaceVariant),
+          ),
+        if (record.linkedTodoId != null)
+          Text(
+            '· 할 일 연동',
+            style: tt.bodySmall?.copyWith(
+              color: cs.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        if (record.isPayable && record.recordAsExpenseWhenSettled)
+          Text(
+            '· 완료 시 지출 기록',
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        if (record.memo != null && record.memo!.isNotEmpty)
+          Text(
+            '· ${record.memo}',
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+      ],
+    );
+
+    final actionButton = record.isSettled
+        ? InkWell(
+            onTap: onToggleSettled,
+            borderRadius: BorderRadius.circular(TdayRadius.full),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TdaySpace.s12,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: tday.mint,
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+              child: Text(
+                '완료됨',
+                style: tt.labelMedium?.copyWith(
+                  color: tday.onPastel,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          )
+        : FilledButton(
+            onPressed: onToggleSettled,
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: TdaySpace.s16,
+                vertical: TdaySpace.s8,
+              ),
+            ),
+            child: const Text('정산 완료'),
+          );
+
+    return InkWell(
+      onTap: onTapEdit,
+      borderRadius: BorderRadius.circular(TdayRadius.md),
+      child: Container(
+        padding: const EdgeInsets.all(TdaySpace.s16),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(TdayRadius.md),
+          border: Border.all(color: cs.outlineVariant),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isNarrow = constraints.maxWidth < 440;
+            final titleStyle = tt.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              decoration: record.isSettled ? TextDecoration.lineThrough : null,
+              color: record.isSettled ? cs.onSurfaceVariant : cs.onSurface,
+            );
+            final amountText = Text(
+              formatKrw(record.amount),
+              style: tt.titleMedium?.tabular.copyWith(
+                fontWeight: FontWeight.w800,
+                color: record.isSettled
+                    ? cs.onSurfaceVariant
+                    : (record.isReceivable ? cs.primary : cs.error),
+              ),
+            );
+
+            if (isNarrow) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      badge,
+                      const SizedBox(width: TdaySpace.s8),
+                      Expanded(
+                        child: Text(
+                          '${record.counterparty} · ${record.title}',
+                          style: titleStyle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (dueText != null ||
+                      record.linkedTodoId != null ||
+                      (record.isPayable && record.recordAsExpenseWhenSettled) ||
+                      (record.memo != null && record.memo!.isNotEmpty)) ...[
+                    const SizedBox(height: TdaySpace.s8),
+                    metaWrap,
+                  ],
+                  const SizedBox(height: TdaySpace.s12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [amountText, actionButton],
+                  ),
+                ],
+              );
+            }
+
+            return Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          badge,
+                          const SizedBox(width: TdaySpace.s8),
+                          Expanded(
+                            child: Text(
+                              '${record.counterparty} · ${record.title}',
+                              style: titleStyle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (dueText != null ||
+                          record.linkedTodoId != null ||
+                          (record.isPayable &&
+                              record.recordAsExpenseWhenSettled) ||
+                          (record.memo != null && record.memo!.isNotEmpty)) ...[
+                        const SizedBox(height: 6),
+                        metaWrap,
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: TdaySpace.s12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    amountText,
+                    const SizedBox(height: TdaySpace.s8),
+                    actionButton,
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class _DutchPaySubCard extends StatelessWidget {
   const _DutchPaySubCard({
     required this.payment,
@@ -1416,6 +1804,60 @@ class _DutchPaySubCard extends StatelessWidget {
     final myShare = payment.effectiveAmount;
     final receivable = math.max(0, total - myShare);
 
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: TdaySpace.s8,
+        vertical: 4,
+      ),
+      decoration: BoxDecoration(
+        color: tday.sky,
+        borderRadius: BorderRadius.circular(TdayRadius.full),
+      ),
+      child: Text(
+        '더치페이',
+        style: tt.labelSmall?.copyWith(
+          color: cs.primary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+    final actionButton = payment.isDutchSettled
+        ? InkWell(
+            onTap: onToggleSettled,
+            borderRadius: BorderRadius.circular(TdayRadius.full),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: TdaySpace.s12,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: tday.mint,
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+              child: Text(
+                '완료됨',
+                style: tt.labelMedium?.copyWith(
+                  color: tday.onPastel,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          )
+        : FilledButton(
+            onPressed: onToggleSettled,
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: TdaySpace.s16,
+                vertical: TdaySpace.s8,
+              ),
+            ),
+            child: const Text('정산 완료'),
+          );
+
     return Container(
       padding: const EdgeInsets.all(TdaySpace.s16),
       decoration: BoxDecoration(
@@ -1423,68 +1865,63 @@ class _DutchPaySubCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(TdayRadius.md),
         border: Border.all(color: cs.outlineVariant),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 440;
+          final titleWidget = Text(
+            '${payment.merchant} (총 ${formatKrw(total)})',
+            style: tt.titleSmall?.tabular.copyWith(fontWeight: FontWeight.w700),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          );
+          final subtitleWidget = Text(
+            '내 부담 ${formatKrw(myShare)} · 받을 금액 ${formatKrw(receivable)}',
+            style: tt.bodySmall?.tabular.copyWith(color: cs.onSurfaceVariant),
+          );
+
+          if (isNarrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '${payment.merchant} (총 ${formatKrw(total)})',
-                  style: tt.titleSmall?.tabular.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    badge,
+                    const SizedBox(width: TdaySpace.s8),
+                    Expanded(child: titleWidget),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '내 부담 ${formatKrw(myShare)} · 받을 금액 ${formatKrw(receivable)}',
-                  style: tt.bodySmall?.tabular.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
+                const SizedBox(height: TdaySpace.s8),
+                subtitleWidget,
+                const SizedBox(height: TdaySpace.s12),
+                Align(alignment: Alignment.centerRight, child: actionButton),
               ],
-            ),
-          ),
-          const SizedBox(width: TdaySpace.s12),
-          if (payment.isDutchSettled)
-            InkWell(
-              onTap: onToggleSettled,
-              borderRadius: BorderRadius.circular(TdayRadius.full),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TdaySpace.s12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: tday.mint,
-                  borderRadius: BorderRadius.circular(TdayRadius.full),
-                ),
-                child: Text(
-                  '완료됨',
-                  style: tt.labelMedium?.copyWith(
-                    color: tday.onPastel,
-                    fontWeight: FontWeight.w700,
-                  ),
+            );
+          }
+
+          return Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        badge,
+                        const SizedBox(width: TdaySpace.s8),
+                        Expanded(child: titleWidget),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    subtitleWidget,
+                  ],
                 ),
               ),
-            )
-          else
-            FilledButton(
-              onPressed: onToggleSettled,
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(TdayRadius.full),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TdaySpace.s16,
-                  vertical: TdaySpace.s8,
-                ),
-              ),
-              child: const Text('정산 완료'),
-            ),
-        ],
+              const SizedBox(width: TdaySpace.s12),
+              actionButton,
+            ],
+          );
+        },
       ),
     );
   }

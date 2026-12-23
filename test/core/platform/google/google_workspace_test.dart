@@ -11,6 +11,19 @@ import 'package:tday/core/platform/google/gmail_suggestion_service.dart';
 import 'package:tday/core/platform/google/google_calendar_service.dart';
 import 'package:tday/core/platform/google/google_sync_controller.dart';
 import 'package:tday/core/platform/google/google_tasks_service.dart';
+import 'package:tday/core/platform/oauth/oauth_session.dart';
+
+import '../../../helpers/fake_oauth_session.dart';
+
+OAuthSession _signedInGoogle() => FakeOAuthSession(
+  provider: OAuthProviderId.google,
+  initialAccount: const OAuthAccount(
+    provider: OAuthProviderId.google,
+    email: 'user@example.com',
+    displayName: 'User',
+    grantedScopes: OAuthScopes.googleCalendarEvents,
+  ),
+);
 
 void main() {
   group('TodoSchedule Google fields', () {
@@ -214,6 +227,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           tdayStoreProvider.overrideWith((ref) => store),
+          googleOAuthSessionProvider.overrideWithValue(_signedInGoogle()),
           googleCalendarServiceProvider.overrideWithValue(
             _FakeCalendarService(
               events: [
@@ -245,6 +259,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           tdayStoreProvider.overrideWith((ref) => store),
+          googleOAuthSessionProvider.overrideWithValue(_signedInGoogle()),
           googleCalendarServiceProvider.overrideWithValue(
             _FakeCalendarService(
               events: [
@@ -324,6 +339,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           tdayStoreProvider.overrideWith((ref) => store),
+          googleOAuthSessionProvider.overrideWithValue(_signedInGoogle()),
           googleCalendarServiceProvider.overrideWithValue(
             _MultiProfileCalendarService(),
           ),
@@ -353,6 +369,27 @@ void main() {
       expect(store.todos.any((t) => t.externalId == 'evt_primary'), isTrue);
       expect(store.todos.any((t) => t.externalId == 'evt_family'), isTrue);
       expect(store.todos.any((t) => t.externalId == 'evt_holiday'), isFalse);
+    });
+
+    test('syncAll without signed-in account sets needsReauth with a single prompt message', () async {
+      final store = TdayStore(seed: false);
+      final container = ProviderContainer(
+        overrides: [
+          tdayStoreProvider.overrideWith((ref) => store),
+          googleOAuthSessionProvider.overrideWithValue(
+            FakeOAuthSession(provider: OAuthProviderId.google),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(googleSyncControllerProvider.notifier)
+          .syncAll(calendarEnabled: true, tasksEnabled: true);
+
+      final syncState = container.read(googleSyncControllerProvider);
+      expect(syncState.needsReauth, isTrue);
+      expect(syncState.lastError, '이 기기에서 Google 계정 다시 로그인이 필요합니다.');
     });
   });
 }

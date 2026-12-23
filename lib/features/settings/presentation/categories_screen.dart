@@ -216,63 +216,78 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                 constraints: BoxConstraints(
                   maxWidth: isDesktop ? 1120 : double.infinity,
                 ),
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        isDesktop ? TdaySpace.s24 : TdaySpace.s16,
-                        isDesktop ? TdaySpace.s24 : TdaySpace.s16,
-                        isDesktop ? TdaySpace.s24 : TdaySpace.s16,
-                        TdaySpace.s16,
-                      ),
-                      child: Row(
+                child: isDesktop
+                    ? Column(
                         children: [
-                          if (isDesktop)
-                            SizedBox(
-                              width: 300,
-                              child: _CategoryTypePillBar(
-                                selected: _selectedType,
-                                onChanged: (next) {
-                                  setState(() => _selectedType = next);
-                                  _syncSelectionForCurrentType();
-                                },
-                              ),
-                            )
-                          else
-                            Expanded(
-                              child: _CategoryTypePillBar(
-                                selected: _selectedType,
-                                onChanged: (next) {
-                                  setState(() => _selectedType = next);
-                                },
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              TdaySpace.s24,
+                              TdaySpace.s24,
+                              TdaySpace.s24,
+                              TdaySpace.s16,
+                            ),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 300,
+                                  child: _CategoryTypePillBar(
+                                    selected: _selectedType,
+                                    onChanged: (next) {
+                                      setState(() => _selectedType = next);
+                                      _syncSelectionForCurrentType();
+                                    },
+                                  ),
+                                ),
+                                const Spacer(),
+                                FilledButton.icon(
+                                  onPressed: () => _startCreateCategory(),
+                                  icon: const Icon(Icons.add, size: 18),
+                                  label: const Text('카테고리 추가'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: _buildDesktopMasterDetail(
+                              context,
+                              parents: parents,
+                              filtered: filtered,
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(
+                          TdaySpace.s16,
+                          TdaySpace.s16,
+                          TdaySpace.s16,
+                          TdaySpace.listBottom,
+                        ),
+                        children: [
+                          _CategoryTypePillBar(
+                            selected: _selectedType,
+                            onChanged: (next) {
+                              setState(() => _selectedType = next);
+                            },
+                          ),
+                          const SizedBox(height: TdaySpace.s16),
+                          TdaySwipeTabView(
+                            selectedIndex: _selectedType.index,
+                            tabCount: CategoryType.values.length,
+                            onSelectIndex: (idx) => setState(
+                              () => _selectedType = CategoryType.values[idx],
+                            ),
+                            child: KeyedSubtree(
+                              key: ValueKey('cat_mobile_${_selectedType.name}'),
+                              child: _buildMobileList(
+                                context,
+                                parents: parents,
+                                filtered: filtered,
                               ),
                             ),
-                          if (isDesktop) ...[
-                            const Spacer(),
-                            FilledButton.icon(
-                              onPressed: () => _startCreateCategory(),
-                              icon: const Icon(Icons.add, size: 18),
-                              label: const Text('카테고리 추가'),
-                            ),
-                          ],
+                          ),
                         ],
                       ),
-                    ),
-                    Expanded(
-                      child: isDesktop
-                          ? _buildDesktopMasterDetail(
-                              context,
-                              parents: parents,
-                              filtered: filtered,
-                            )
-                          : _buildMobileList(
-                              context,
-                              parents: parents,
-                              filtered: filtered,
-                            ),
-                    ),
-                  ],
-                ),
               ),
             );
           },
@@ -636,29 +651,25 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     required List<Category> filtered,
   }) {
     if (parents.isEmpty) {
-      return const Center(child: Text('등록된 카테고리가 없습니다.'));
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: TdaySpace.s32),
+        child: Center(child: Text('등록된 카테고리가 없습니다.')),
+      );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(
-        TdaySpace.s16,
-        0,
-        TdaySpace.s16,
-        TdaySpace.listBottom,
-      ),
-      itemCount: parents.length,
-      itemBuilder: (context, idx) {
-        final parent = parents[idx];
-        final children = filtered
-            .where((c) => c.parentCategoryId == parent.id)
-            .toList();
-        return _CategoryParentCard(
-          parent: parent,
-          children: children,
-          onEdit: (c) => _openCategoryDialog(existing: c),
-          onAddChild: () => _openCategoryDialog(parentId: parent.id),
-          onDelete: (id) => _store.deleteCategory(id),
-        );
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final parent in parents)
+          _CategoryParentCard(
+            parent: parent,
+            children: filtered
+                .where((c) => c.parentCategoryId == parent.id)
+                .toList(),
+            onEdit: (c) => _openCategoryDialog(existing: c),
+            onAddChild: () => _openCategoryDialog(parentId: parent.id),
+            onDelete: (id) => _store.deleteCategory(id),
+          ),
+      ],
     );
   }
 }

@@ -73,6 +73,81 @@ class _RunningHub extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(PairingStrings.hubGuide, style: text.bodyMedium),
+        if (state.firewallBlocked) ...[
+          const SizedBox(height: TdaySpace.s12),
+          Container(
+            key: const ValueKey('hub_firewall_warning_card'),
+            padding: const EdgeInsets.all(TdaySpace.s12),
+            decoration: BoxDecoration(
+              color: scheme.errorContainer,
+              borderRadius: BorderRadius.circular(TdayRadius.md),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.security_rounded,
+                      size: 18,
+                      color: scheme.onErrorContainer,
+                    ),
+                    const SizedBox(width: TdaySpace.s8),
+                    Expanded(
+                      child: Text(
+                        PairingStrings.firewallBlockedTitle,
+                        style: text.titleSmall?.copyWith(
+                          color: scheme.onErrorContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TdaySpace.s4),
+                Text(
+                  PairingStrings.firewallBlockedBody(
+                    state.firewallProfileLabel,
+                  ),
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+                const SizedBox(height: TdaySpace.s8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    onPressed: state.fixingFirewall
+                        ? null
+                        : () async {
+                            final ok = await hub.allowWindowsFirewall();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context)
+                              ..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? PairingStrings.firewallAllowedSuccess
+                                        : PairingStrings.firewallAllowedFailed,
+                                  ),
+                                ),
+                              );
+                          },
+                    icon: state.fixingFirewall
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.shield_outlined, size: 18),
+                    label: const Text(PairingStrings.allowFirewall),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: TdaySpace.s16),
         Center(child: _PairingQr(data: payload.encodeQr())),
         const SizedBox(height: TdaySpace.s16),

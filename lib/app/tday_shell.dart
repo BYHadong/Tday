@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -256,6 +258,12 @@ class _AdaptiveShell extends ConsumerWidget {
             icon: const Icon(Icons.search),
           );
 
+    final media = MediaQuery.of(context);
+    final gestureClearance = math.max(
+      0.0,
+      media.systemGestureInsets.bottom - media.viewInsets.bottom,
+    );
+
     if (isTablet) {
       return Scaffold(
         appBar: AppBar(
@@ -272,22 +280,28 @@ class _AdaptiveShell extends ConsumerWidget {
             searchAction,
           ],
         ),
-        body: Row(
-          children: [
-            NavigationRail(
-              selectedIndex: mobileIndex,
-              onDestinationSelected: (i) => context.go(mobileNavItems[i].path),
-              labelType: NavigationRailLabelType.all,
-              destinations: [
-                for (final item in mobileNavItems)
-                  NavigationRailDestination(
-                    icon: Icon(item.icon),
-                    label: Text(item.label),
-                  ),
-              ],
-            ),
-            Expanded(child: body),
-          ],
+        body: SafeArea(
+          top: false,
+          maintainBottomViewPadding: true,
+          minimum: EdgeInsets.only(bottom: gestureClearance),
+          child: Row(
+            children: [
+              NavigationRail(
+                selectedIndex: mobileIndex,
+                onDestinationSelected: (i) =>
+                    context.go(mobileNavItems[i].path),
+                labelType: NavigationRailLabelType.all,
+                destinations: [
+                  for (final item in mobileNavItems)
+                    NavigationRailDestination(
+                      icon: Icon(item.icon),
+                      label: Text(item.label),
+                    ),
+                ],
+              ),
+              Expanded(child: body),
+            ],
+          ),
         ),
       );
     }
@@ -539,10 +553,48 @@ class _DesktopCalendarHeaderTitle extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '${calState.focusedMonth.year}년 ${calState.focusedMonth.month}월',
-              style: tt.headlineSmall?.tabular.copyWith(
-                fontWeight: FontWeight.w700,
+            InkWell(
+              onTap: () async {
+                final initial =
+                    calState.pickedDate ??
+                    DateTime(
+                      calState.focusedMonth.year,
+                      calState.focusedMonth.month,
+                      1,
+                    );
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: initial,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2035),
+                );
+                if (picked != null) {
+                  ref.read(calendarShellProvider.notifier).selectDate(picked);
+                }
+              },
+              borderRadius: BorderRadius.circular(TdayRadius.sm),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s4,
+                  vertical: 2,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${calState.focusedMonth.year}년 ${calState.focusedMonth.month}월',
+                      style: tt.headlineSmall?.tabular.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: TdaySpace.s4),
@@ -631,6 +683,11 @@ class _UnselectedMobileNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final media = MediaQuery.of(context);
+    final gestureClearance = math.max(
+      0.0,
+      media.systemGestureInsets.bottom - media.viewInsets.bottom,
+    );
     return Material(
       color: cs.surfaceContainer,
       child: Container(
@@ -639,6 +696,8 @@ class _UnselectedMobileNavBar extends StatelessWidget {
         ),
         child: SafeArea(
           top: false,
+          maintainBottomViewPadding: true,
+          minimum: EdgeInsets.only(bottom: gestureClearance),
           child: SizedBox(
             height: 74,
             child: Row(

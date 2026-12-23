@@ -90,10 +90,10 @@ Tday/
 
 ## 3. 사용 방법
 
-### 일반 사용자 설치 및 실행 (`GitHub Releases v0.2.3`)
+### 일반 사용자 설치 및 실행 (`GitHub Releases v0.2.4`)
 
-#### Android (`Tday-android-v0.2.3.apk`)
-1. GitHub Releases에서 `Tday-android-v0.2.3.apk`를 다운로드하여 설치합니다.
+#### Android (`Tday-android-v0.2.4.apk`)
+1. GitHub Releases에서 `Tday-android-v0.2.4.apk`를 다운로드하여 설치합니다.
 2. 첫 실행 시 간단한 온보딩 가이드를 진행합니다.
 3. **(선택) 결제/일정 알림 자동 수집 설정**:  
    Android 13 이상에서 APK 사이드로드 설치 시 보안 정책상 알림 접근이 제한될 수 있습니다.  
@@ -101,8 +101,8 @@ Tday/
    - 앱 내 안내 또는 기기 `알림 접근 허용` 설정에서 Tday를 켜주세요.
 4. **(선택) 보안 잠금**: `설정 → 앱 잠금`에서 4자리 PIN을 설정할 수 있습니다.
 
-#### Windows 데스크톱 (`Tday-windows-v0.2.3.zip`)
-1. GitHub Releases에서 `Tday-windows-v0.2.3.zip`을 다운로드하고 **전체 압축을 해제**합니다.
+#### Windows 데스크톱 (`Tday-windows-v0.2.4.zip`)
+1. GitHub Releases에서 `Tday-windows-v0.2.4.zip`을 다운로드하고 **전체 압축을 해제**합니다.
 2. 압축 해제된 폴더 내 `tday.exe`를 실행합니다.
    - ⚠️ **주의**: `tday.exe`는 같은 폴더의 `flutter_windows.dll` 및 `data\` 폴더와 반드시 함께 있어야 실행됩니다.
    - Windows SmartScreen 경고가 표시되면 `추가 정보 → 실행`을 눌러 실행하세요.

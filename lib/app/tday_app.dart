@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
 import '../core/platform/cloud_backup/cloud_backup_providers.dart';
+import '../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../core/platform/platform.dart';
+import '../features/pairing/data/collected_data_ingest.dart';
+import '../features/pairing/data/lan_client_controller.dart';
 import '../features/pairing/data/lan_hub_controller.dart';
 import '../features/pairing/data/lan_providers.dart';
 import '../theme/tday_theme.dart';
@@ -32,10 +37,21 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
     // time, not only while the pairing screen is open.
     if (ref.read(lanRoleProvider) == LanRole.hub) {
       Future.microtask(() => ref.read(lanHubProvider.notifier).start());
+    } else if (ref.read(lanRoleProvider) == LanRole.client) {
+      Future.microtask(() async {
+        await ingestCollectedData(
+          ref.read(tdayStoreProvider),
+          ref.read(collectorBridgeProvider),
+        );
+        if (ref.read(lanClientProvider.notifier).pairedHub != null) {
+          unawaited(ref.read(lanClientProvider.notifier).syncNow());
+        }
+      });
     }
-    Future.microtask(
-      () => ref.read(cloudBackupSchedulerProvider.notifier).onAppStart(),
-    );
+    Future.microtask(() {
+      ref.read(cloudBackupSchedulerProvider.notifier).onAppStart();
+      unawaited(ref.read(googleDriveLiveSyncProvider.notifier).syncNow());
+    });
   }
 
   @override
@@ -59,9 +75,19 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
           ref.read(appLockProvider.notifier).lockIfEnabled();
         }
         _wentToBackground = false;
-        Future.microtask(
-          () => ref.read(cloudBackupSchedulerProvider.notifier).onAppResume(),
-        );
+        Future.microtask(() async {
+          ref.read(cloudBackupSchedulerProvider.notifier).onAppResume();
+          if (ref.read(lanRoleProvider) == LanRole.client) {
+            await ingestCollectedData(
+              ref.read(tdayStoreProvider),
+              ref.read(collectorBridgeProvider),
+            );
+            if (ref.read(lanClientProvider.notifier).pairedHub != null) {
+              unawaited(ref.read(lanClientProvider.notifier).syncNow());
+            }
+          }
+          unawaited(ref.read(googleDriveLiveSyncProvider.notifier).syncNow());
+        });
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;
     }

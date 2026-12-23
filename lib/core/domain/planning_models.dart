@@ -58,9 +58,12 @@ class TodoSchedule {
     String? externalId,
     String? externalEtag,
     String? externalCalendarId,
+    bool clearExternalCalendarId = false,
+    bool clearExternalSyncFields = false,
     String? externalRecurringId,
     DateTime? endAtUtc,
     String? notes,
+    bool clearNotes = false,
     String? location,
     DateTime? updatedAtUtc,
     bool? isAllDay,
@@ -75,13 +78,23 @@ class TodoSchedule {
       repeatRule: repeatRule ?? this.repeatRule,
       targetUnit: targetUnit ?? this.targetUnit,
       isDeleted: isDeleted ?? this.isDeleted,
-      externalSource: externalSource ?? this.externalSource,
-      externalId: externalId ?? this.externalId,
-      externalEtag: externalEtag ?? this.externalEtag,
-      externalCalendarId: externalCalendarId ?? this.externalCalendarId,
-      externalRecurringId: externalRecurringId ?? this.externalRecurringId,
+      externalSource: clearExternalSyncFields
+          ? null
+          : (externalSource ?? this.externalSource),
+      externalId: clearExternalSyncFields
+          ? null
+          : (externalId ?? this.externalId),
+      externalEtag: clearExternalSyncFields
+          ? null
+          : (externalEtag ?? this.externalEtag),
+      externalCalendarId: clearExternalCalendarId
+          ? null
+          : (externalCalendarId ?? this.externalCalendarId),
+      externalRecurringId: clearExternalSyncFields
+          ? null
+          : (externalRecurringId ?? this.externalRecurringId),
       endAtUtc: endAtUtc ?? this.endAtUtc,
-      notes: notes ?? this.notes,
+      notes: clearNotes ? null : (notes ?? this.notes),
       location: location ?? this.location,
       updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
       isAllDay: isAllDay ?? this.isAllDay,

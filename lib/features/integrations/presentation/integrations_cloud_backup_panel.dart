@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_target.dart';
+import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/local_backup_service.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../theme/tday_theme.dart';
@@ -343,6 +344,7 @@ class _IntegrationsCloudBackupPanelState
   @override
   Widget build(BuildContext context) {
     final backupState = ref.watch(cloudBackupSchedulerProvider);
+    final liveSync = ref.watch(googleDriveLiveSyncProvider);
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isGoogle = widget.target == CloudBackupTargetId.googleDrive;
@@ -354,6 +356,41 @@ class _IntegrationsCloudBackupPanelState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (isGoogle) ...[
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.sync_rounded, color: cs.primary),
+              title: const Text('실시간 기기 간 데이터 동기화'),
+              subtitle: Text(
+                liveSync.lastError != null
+                    ? liveSync.lastError!
+                    : (liveSync.lastSyncedAtUtc != null
+                          ? '가계부 · 캘린더 · 작성 · 계정연동 자동 동기화 (${liveSync.lastSyncedAtUtc!.toLocal()})'
+                          : '가계부 · 캘린더 · 작성 · 계정연동 설정을 다른 기기와 자동 동기화합니다.'),
+                style: tt.bodySmall?.copyWith(
+                  color: liveSync.lastError != null
+                      ? cs.error
+                      : cs.onSurfaceVariant,
+                ),
+              ),
+              trailing: FilledButton.tonal(
+                onPressed: liveSync.isSyncing
+                    ? null
+                    : () => ref
+                          .read(googleDriveLiveSyncProvider.notifier)
+                          .syncNow(),
+                child: liveSync.isSyncing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('지금 동기화'),
+              ),
+            ),
+          ),
+          const SizedBox(height: TdaySpace.s12),
+        ],
         Card(
           child: ListTile(
             leading: Icon(

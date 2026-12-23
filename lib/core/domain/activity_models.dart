@@ -250,6 +250,7 @@ class RoutineTemplate {
     this.weekdays = const [1, 2, 3, 4, 5],
     this.blocks = const [],
     this.isActive = true,
+    this.updatedAtUtc,
   });
 
   final String id;
@@ -260,6 +261,33 @@ class RoutineTemplate {
   final List<int> weekdays;
   final List<RoutineTemplateBlock> blocks;
   final bool isActive;
+  final DateTime? updatedAtUtc;
+
+  RoutineTemplate copyWith({
+    String? id,
+    String? title,
+    String? categoryId,
+    int? defaultDurationMinutes,
+    int? preferredStartMinuteOfDay,
+    List<int>? weekdays,
+    List<RoutineTemplateBlock>? blocks,
+    bool? isActive,
+    DateTime? updatedAtUtc,
+  }) {
+    return RoutineTemplate(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      categoryId: categoryId ?? this.categoryId,
+      defaultDurationMinutes:
+          defaultDurationMinutes ?? this.defaultDurationMinutes,
+      preferredStartMinuteOfDay:
+          preferredStartMinuteOfDay ?? this.preferredStartMinuteOfDay,
+      weekdays: weekdays ?? this.weekdays,
+      blocks: blocks ?? this.blocks,
+      isActive: isActive ?? this.isActive,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -270,6 +298,8 @@ class RoutineTemplate {
     'weekdays': weekdays,
     'blocks': blocks.map((b) => b.toJson()).toList(),
     'isActive': isActive,
+    if (updatedAtUtc != null)
+      'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
   };
 
   factory RoutineTemplate.fromJson(
@@ -291,6 +321,9 @@ class RoutineTemplate {
             .toList() ??
         const [],
     isActive: json['isActive'] as bool? ?? true,
+    updatedAtUtc: json['updatedAtUtc'] is String
+        ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+        : null,
   );
 }
 
@@ -307,6 +340,7 @@ class QuickNote {
     this.isProcessed = false,
     this.sourceVersion = SourceVersion.manual,
     this.isDeleted = false,
+    this.updatedAtUtc,
   });
 
   final String id;
@@ -319,6 +353,7 @@ class QuickNote {
   final bool isProcessed;
   final SourceVersion sourceVersion;
   final bool isDeleted;
+  final DateTime? updatedAtUtc;
 
   QuickNote copyWith({
     String? id,
@@ -331,6 +366,7 @@ class QuickNote {
     bool? isProcessed,
     SourceVersion? sourceVersion,
     bool? isDeleted,
+    DateTime? updatedAtUtc,
   }) {
     return QuickNote(
       id: id ?? this.id,
@@ -343,6 +379,7 @@ class QuickNote {
       isProcessed: isProcessed ?? this.isProcessed,
       sourceVersion: sourceVersion ?? this.sourceVersion,
       isDeleted: isDeleted ?? this.isDeleted,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
     );
   }
 
@@ -357,6 +394,8 @@ class QuickNote {
     'isProcessed': isProcessed,
     'sourceVersion': sourceVersion.name,
     'isDeleted': isDeleted,
+    if (updatedAtUtc != null)
+      'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
   };
 
   factory QuickNote.fromJson(Map<String, Object?> json) => QuickNote(
@@ -372,6 +411,9 @@ class QuickNote {
       json['sourceVersion'] as String? ?? 'manual',
     ),
     isDeleted: json['isDeleted'] as bool? ?? false,
+    updatedAtUtc: json['updatedAtUtc'] is String
+        ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+        : null,
   );
 }
 
@@ -385,6 +427,7 @@ class Reservation {
     this.confirmationCode = '',
     this.sourceVersion = SourceVersion.aiDraft,
     this.isDeleted = false,
+    this.updatedAtUtc,
   });
 
   final String id;
@@ -394,6 +437,7 @@ class Reservation {
   final String confirmationCode;
   final SourceVersion sourceVersion;
   final bool isDeleted;
+  final DateTime? updatedAtUtc;
 
   Reservation copyWith({
     String? title,
@@ -402,6 +446,7 @@ class Reservation {
     String? confirmationCode,
     SourceVersion? sourceVersion,
     bool? isDeleted,
+    DateTime? updatedAtUtc,
   }) => Reservation(
     id: id,
     title: title ?? this.title,
@@ -410,6 +455,7 @@ class Reservation {
     confirmationCode: confirmationCode ?? this.confirmationCode,
     sourceVersion: sourceVersion ?? this.sourceVersion,
     isDeleted: isDeleted ?? this.isDeleted,
+    updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
   );
 
   Map<String, Object?> toJson() => {
@@ -420,6 +466,8 @@ class Reservation {
     'confirmationCode': confirmationCode,
     'sourceVersion': sourceVersion.name,
     'isDeleted': isDeleted,
+    if (updatedAtUtc != null)
+      'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
   };
 
   factory Reservation.fromJson(Map<String, Object?> json) => Reservation(
@@ -432,6 +480,9 @@ class Reservation {
       json['sourceVersion'] as String? ?? 'aiDraft',
     ),
     isDeleted: json['isDeleted'] as bool? ?? false,
+    updatedAtUtc: json['updatedAtUtc'] is String
+        ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+        : null,
   );
 }
 

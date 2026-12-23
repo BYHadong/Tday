@@ -12,6 +12,7 @@ class PaymentLog {
     this.activityBlockId,
     this.isCancelled = false,
     this.isRefund = false,
+    this.isIncome = false,
     this.refundedAmount = 0,
     this.isDutchPay = false,
     this.isDutchSettled = false,
@@ -21,6 +22,7 @@ class PaymentLog {
     this.memo = '',
     this.sourceVersion = SourceVersion.manual,
     this.isDeleted = false,
+    this.updatedAtUtc,
   });
 
   final String id;
@@ -32,6 +34,7 @@ class PaymentLog {
   final String? activityBlockId;
   final bool isCancelled;
   final bool isRefund;
+  final bool isIncome;
   final int refundedAmount;
   final bool isDutchPay;
   final bool isDutchSettled;
@@ -41,10 +44,11 @@ class PaymentLog {
   final String memo;
   final SourceVersion sourceVersion;
   final bool isDeleted;
+  final DateTime? updatedAtUtc;
 
   /// Effective signed amount for daily/monthly totals (never negative).
   int get effectiveAmount {
-    if (isDeleted || isCancelled) return 0;
+    if (isDeleted || isCancelled || isIncome) return 0;
     final base = myShareAmount ?? amount;
     final net = base - refundedAmount;
     return net < 0 ? 0 : (net > amount ? amount : net);
@@ -61,6 +65,7 @@ class PaymentLog {
     bool clearActivityBlockId = false,
     bool? isCancelled,
     bool? isRefund,
+    bool? isIncome,
     int? refundedAmount,
     bool? isDutchPay,
     bool? isDutchSettled,
@@ -70,6 +75,7 @@ class PaymentLog {
     String? memo,
     SourceVersion? sourceVersion,
     bool? isDeleted,
+    DateTime? updatedAtUtc,
   }) {
     return PaymentLog(
       id: id ?? this.id,
@@ -83,6 +89,7 @@ class PaymentLog {
           : (activityBlockId ?? this.activityBlockId),
       isCancelled: isCancelled ?? this.isCancelled,
       isRefund: isRefund ?? this.isRefund,
+      isIncome: isIncome ?? this.isIncome,
       refundedAmount: refundedAmount ?? this.refundedAmount,
       isDutchPay: isDutchPay ?? this.isDutchPay,
       isDutchSettled: isDutchSettled ?? this.isDutchSettled,
@@ -92,6 +99,7 @@ class PaymentLog {
       memo: memo ?? this.memo,
       sourceVersion: sourceVersion ?? this.sourceVersion,
       isDeleted: isDeleted ?? this.isDeleted,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
     );
   }
 
@@ -105,6 +113,7 @@ class PaymentLog {
     'activityBlockId': activityBlockId,
     'isCancelled': isCancelled,
     'isRefund': isRefund,
+    'isIncome': isIncome,
     'refundedAmount': refundedAmount,
     'isDutchPay': isDutchPay,
     'isDutchSettled': isDutchSettled,
@@ -114,6 +123,8 @@ class PaymentLog {
     'memo': memo,
     'sourceVersion': sourceVersion.name,
     'isDeleted': isDeleted,
+    if (updatedAtUtc != null)
+      'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
   };
 
   factory PaymentLog.fromJson(Map<String, Object?> json) => PaymentLog(
@@ -126,6 +137,7 @@ class PaymentLog {
     activityBlockId: json['activityBlockId'] as String?,
     isCancelled: json['isCancelled'] as bool? ?? false,
     isRefund: json['isRefund'] as bool? ?? false,
+    isIncome: json['isIncome'] as bool? ?? false,
     refundedAmount: json['refundedAmount'] as int? ?? 0,
     isDutchPay: json['isDutchPay'] as bool? ?? false,
     isDutchSettled: json['isDutchSettled'] as bool? ?? false,
@@ -137,6 +149,9 @@ class PaymentLog {
       json['sourceVersion'] as String? ?? 'manual',
     ),
     isDeleted: json['isDeleted'] as bool? ?? false,
+    updatedAtUtc: json['updatedAtUtc'] is String
+        ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+        : null,
   );
 }
 
@@ -153,6 +168,7 @@ class Subscription {
     required this.nextBillingDateUtc,
     this.billingCycle = SubscriptionBillingCycle.monthly,
     this.billingMonth,
+    this.updatedAtUtc,
   });
 
   final String id;
@@ -165,6 +181,7 @@ class Subscription {
   final DateTime nextBillingDateUtc;
   final SubscriptionBillingCycle billingCycle;
   final int? billingMonth;
+  final DateTime? updatedAtUtc;
 
   bool get isYearly => billingCycle == SubscriptionBillingCycle.yearly;
 
@@ -227,6 +244,7 @@ class Subscription {
     SubscriptionBillingCycle? billingCycle,
     int? billingMonth,
     bool clearBillingMonth = false,
+    DateTime? updatedAtUtc,
   }) {
     return Subscription(
       id: id ?? this.id,
@@ -241,6 +259,7 @@ class Subscription {
       billingMonth: clearBillingMonth
           ? null
           : (billingMonth ?? this.billingMonth),
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
     );
   }
 
@@ -301,6 +320,8 @@ class Subscription {
     'nextBillingDateUtc': nextBillingDateUtc.toIso8601String(),
     'billingCycle': billingCycle.name,
     'billingMonth': billingMonth,
+    if (updatedAtUtc != null)
+      'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
   };
 
   factory Subscription.fromJson(Map<String, Object?> json) => Subscription(
@@ -317,6 +338,9 @@ class Subscription {
       orElse: () => SubscriptionBillingCycle.monthly,
     ),
     billingMonth: json['billingMonth'] as int?,
+    updatedAtUtc: json['updatedAtUtc'] is String
+        ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+        : null,
   );
 }
 
@@ -328,6 +352,7 @@ class Budget {
     required this.monthKey,
     required this.limitAmount,
     this.currency = 'KRW',
+    this.updatedAtUtc,
   });
 
   final String id;
@@ -335,6 +360,7 @@ class Budget {
   final String monthKey;
   final int limitAmount;
   final String currency;
+  final DateTime? updatedAtUtc;
 
   Budget copyWith({
     String? id,
@@ -342,6 +368,7 @@ class Budget {
     String? monthKey,
     int? limitAmount,
     String? currency,
+    DateTime? updatedAtUtc,
   }) {
     return Budget(
       id: id ?? this.id,
@@ -349,6 +376,7 @@ class Budget {
       monthKey: monthKey ?? this.monthKey,
       limitAmount: limitAmount ?? this.limitAmount,
       currency: currency ?? this.currency,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
     );
   }
 
@@ -358,6 +386,8 @@ class Budget {
     'monthKey': monthKey,
     'limitAmount': limitAmount,
     'currency': currency,
+    if (updatedAtUtc != null)
+      'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
   };
 
   factory Budget.fromJson(Map<String, Object?> json) => Budget(
@@ -366,6 +396,9 @@ class Budget {
     monthKey: json['monthKey'] as String,
     limitAmount: json['limitAmount'] as int,
     currency: json['currency'] as String? ?? 'KRW',
+    updatedAtUtc: json['updatedAtUtc'] is String
+        ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+        : null,
   );
 }
 
@@ -427,5 +460,139 @@ class Category {
     tone: TdayTone.values.byName(json['tone'] as String),
     iconName: json['iconName'] as String? ?? 'label',
     isDefault: json['isDefault'] as bool? ?? false,
+  );
+}
+
+/// Personal receivable (money to receive) or payable (money to repay) record.
+class DebtLoanRecord {
+  const DebtLoanRecord({
+    required this.id,
+    required this.kind,
+    required this.counterparty,
+    required this.title,
+    required this.amount,
+    this.dueDateUtc,
+    this.isSettled = false,
+    this.settledAtUtc,
+    this.memo,
+    this.linkedTodoId,
+    this.linkedPaymentId,
+    this.recordAsExpenseWhenSettled = false,
+    this.categoryId = 'cat_etc',
+    required this.createdAtUtc,
+    this.updatedAtUtc,
+  });
+
+  final String id;
+  final DebtLoanKind kind;
+  final String counterparty;
+  final String title;
+  final int amount;
+  final DateTime? dueDateUtc;
+  final bool isSettled;
+  final DateTime? settledAtUtc;
+  final String? memo;
+  final String? linkedTodoId;
+  final String? linkedPaymentId;
+  final bool recordAsExpenseWhenSettled;
+  final String categoryId;
+  final DateTime createdAtUtc;
+  final DateTime? updatedAtUtc;
+
+  bool get isReceivable => kind == DebtLoanKind.receivable;
+  bool get isPayable => kind == DebtLoanKind.payable;
+
+  DebtLoanRecord copyWith({
+    String? id,
+    DebtLoanKind? kind,
+    String? counterparty,
+    String? title,
+    int? amount,
+    DateTime? dueDateUtc,
+    bool clearDueDate = false,
+    bool? isSettled,
+    DateTime? settledAtUtc,
+    bool clearSettledAt = false,
+    String? memo,
+    bool clearMemo = false,
+    String? linkedTodoId,
+    bool clearLinkedTodoId = false,
+    String? linkedPaymentId,
+    bool clearLinkedPaymentId = false,
+    bool? recordAsExpenseWhenSettled,
+    String? categoryId,
+    DateTime? createdAtUtc,
+    DateTime? updatedAtUtc,
+  }) {
+    return DebtLoanRecord(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      counterparty: counterparty ?? this.counterparty,
+      title: title ?? this.title,
+      amount: amount ?? this.amount,
+      dueDateUtc: clearDueDate ? null : (dueDateUtc ?? this.dueDateUtc),
+      isSettled: isSettled ?? this.isSettled,
+      settledAtUtc: clearSettledAt ? null : (settledAtUtc ?? this.settledAtUtc),
+      memo: clearMemo ? null : (memo ?? this.memo),
+      linkedTodoId: clearLinkedTodoId
+          ? null
+          : (linkedTodoId ?? this.linkedTodoId),
+      linkedPaymentId: clearLinkedPaymentId
+          ? null
+          : (linkedPaymentId ?? this.linkedPaymentId),
+      recordAsExpenseWhenSettled:
+          recordAsExpenseWhenSettled ?? this.recordAsExpenseWhenSettled,
+      categoryId: categoryId ?? this.categoryId,
+      createdAtUtc: createdAtUtc ?? this.createdAtUtc,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'kind': kind.name,
+    'counterparty': counterparty,
+    'title': title,
+    'amount': amount,
+    'dueDateUtc': dueDateUtc?.toUtc().toIso8601String(),
+    'isSettled': isSettled,
+    'settledAtUtc': settledAtUtc?.toUtc().toIso8601String(),
+    'memo': memo,
+    'linkedTodoId': linkedTodoId,
+    'linkedPaymentId': linkedPaymentId,
+    'recordAsExpenseWhenSettled': recordAsExpenseWhenSettled,
+    'categoryId': categoryId,
+    'createdAtUtc': createdAtUtc.toUtc().toIso8601String(),
+    'updatedAtUtc': updatedAtUtc?.toUtc().toIso8601String(),
+  };
+
+  factory DebtLoanRecord.fromJson(Map<String, Object?> json) => DebtLoanRecord(
+    id: json['id'] as String,
+    kind: DebtLoanKind.values.byName(
+      json['kind'] as String? ?? DebtLoanKind.payable.name,
+    ),
+    counterparty: json['counterparty'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    amount: (json['amount'] as num?)?.toInt() ?? 0,
+    dueDateUtc: json['dueDateUtc'] is String
+        ? DateTime.tryParse(json['dueDateUtc'] as String)?.toUtc()
+        : null,
+    isSettled: json['isSettled'] as bool? ?? false,
+    settledAtUtc: json['settledAtUtc'] is String
+        ? DateTime.tryParse(json['settledAtUtc'] as String)?.toUtc()
+        : null,
+    memo: json['memo'] as String?,
+    linkedTodoId: json['linkedTodoId'] as String?,
+    linkedPaymentId: json['linkedPaymentId'] as String?,
+    recordAsExpenseWhenSettled:
+        json['recordAsExpenseWhenSettled'] as bool? ?? false,
+    categoryId: json['categoryId'] as String? ?? 'cat_etc',
+    createdAtUtc: json['createdAtUtc'] is String
+        ? (DateTime.tryParse(json['createdAtUtc'] as String)?.toUtc() ??
+              DateTime.now().toUtc())
+        : DateTime.now().toUtc(),
+    updatedAtUtc: json['updatedAtUtc'] is String
+        ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+        : null,
   );
 }

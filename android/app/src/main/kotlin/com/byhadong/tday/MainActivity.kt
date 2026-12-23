@@ -1,17 +1,27 @@
 package com.byhadong.tday
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -26,9 +36,13 @@ class MainActivity : FlutterActivity() {
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSaveBytes: ByteArray? = null
+    private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingPermissionRequestCode: Int? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        ensureNotificationChannel()
+        TdayLocationDwellTracker.startIfPermitted(applicationContext)
         val storageHelper = TdayVaultDbHelper(applicationContext)
 
         MethodChannel(
@@ -147,6 +161,26 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
+                "openBatteryOptimizationSettings" -> {
+                    val opened = try {
+                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        true
+                    } catch (_: Exception) {
+                        val fallback = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", packageName, null)
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(fallback)
+                        true
+                    }
+                    result.success(opened)
+                }
+
                 "drainQueuedNotifications" -> {
                     result.success(TdayNotificationListenerService.drainQueuedNotifications(this))
                 }
@@ -180,8 +214,206 @@ class MainActivity : FlutterActivity() {
                     result.success(id)
                 }
 
+                "getPermissionStatus" -> {
+                    result.success(buildPermissionStatusMap())
+                }
+
+                "requestPostNotificationsPermission" -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
+                    if (hasPostNotificationsPermission()) {
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
+                    if (pendingPermissionResult != null) {
+                        result.error("PERMISSION_IN_PROGRESS", "Permission request already active", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingPermissionResult = result
+                    pendingPermissionRequestCode = REQUEST_POST_NOTIFICATIONS
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        REQUEST_POST_NOTIFICATIONS
+                    )
+                }
+
+                "requestLocationPermission" -> {
+                    val backgroundOnly = call.argument<Boolean>("backgroundOnly") ?: false
+                    if (!TdayLocationDwellTracker.hasForegroundLocationPermission(this)) {
+                        if (pendingPermissionResult != null) {
+                            result.error("PERMISSION_IN_PROGRESS", "Permission request already active", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingPermissionResult = result
+                        pendingPermissionRequestCode = REQUEST_FOREGROUND_LOCATION
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            ),
+                            REQUEST_FOREGROUND_LOCATION
+                        )
+                        return@setMethodCallHandler
+                    }
+                    if (backgroundOnly &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                        !TdayLocationDwellTracker.hasBackgroundLocationPermission(this)
+                    ) {
+                        if (pendingPermissionResult != null) {
+                            result.error("PERMISSION_IN_PROGRESS", "Permission request already active", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingPermissionResult = result
+                        pendingPermissionRequestCode = REQUEST_BACKGROUND_LOCATION
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+                            REQUEST_BACKGROUND_LOCATION
+                        )
+                        return@setMethodCallHandler
+                    }
+                    TdayLocationDwellTracker.startIfPermitted(applicationContext)
+                    result.success(true)
+                }
+
+                "setLocationTrackingEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    TdayLocationDwellTracker.setEnabled(applicationContext, enabled)
+                    result.success(true)
+                }
+
+                "getNotificationFilterPrefs" -> {
+                    val prefs = TdayNotificationFilter.loadPrefs(applicationContext)
+                    result.success(
+                        mapOf(
+                            "financeAppsEnabled" to prefs.financeAppsEnabled,
+                            "smsEnabled" to prefs.smsEnabled,
+                            "kakaoAlimtalkEnabled" to prefs.kakaoAlimtalkEnabled
+                        )
+                    )
+                }
+
+                "setNotificationFilterPrefs" -> {
+                    val financeAppsEnabled = call.argument<Boolean>("financeAppsEnabled") ?: true
+                    val smsEnabled = call.argument<Boolean>("smsEnabled") ?: true
+                    val kakaoAlimtalkEnabled = call.argument<Boolean>("kakaoAlimtalkEnabled") ?: true
+                    TdayNotificationFilter.savePrefs(
+                        applicationContext,
+                        TdayNotificationFilter.FilterPrefs(
+                            financeAppsEnabled = financeAppsEnabled,
+                            smsEnabled = smsEnabled,
+                            kakaoAlimtalkEnabled = kakaoAlimtalkEnabled
+                        )
+                    )
+                    result.success(true)
+                }
+
+                "postLocalNotification" -> {
+                    val id = call.argument<Number>("id")?.toInt() ?: 1001
+                    val title = call.argument<String>("title") ?: "Tday"
+                    val body = call.argument<String>("body") ?: ""
+                    result.success(postLocalReminderNotification(id, title, body))
+                }
+
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        TdayLocationDwellTracker.startIfPermitted(applicationContext)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (pendingPermissionRequestCode != requestCode) return
+        val callback = pendingPermissionResult ?: return
+        pendingPermissionResult = null
+        pendingPermissionRequestCode = null
+
+        val granted = when (requestCode) {
+            REQUEST_POST_NOTIFICATIONS -> hasPostNotificationsPermission()
+            REQUEST_FOREGROUND_LOCATION -> {
+                val ok = TdayLocationDwellTracker.hasForegroundLocationPermission(this)
+                if (ok) TdayLocationDwellTracker.startIfPermitted(applicationContext)
+                ok
+            }
+            REQUEST_BACKGROUND_LOCATION -> {
+                val ok = TdayLocationDwellTracker.hasBackgroundLocationPermission(this)
+                if (ok) TdayLocationDwellTracker.startIfPermitted(applicationContext)
+                ok
+            }
+            else -> grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+        }
+        callback.success(granted)
+    }
+
+    private fun hasPostNotificationsPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun buildPermissionStatusMap(): Map<String, Any> {
+        val listenerEnabled = Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners"
+        )?.contains(packageName) == true
+        return mapOf(
+            "notificationListenerEnabled" to listenerEnabled,
+            "postNotificationsGranted" to hasPostNotificationsPermission(),
+            "foregroundLocationGranted" to TdayLocationDwellTracker.hasForegroundLocationPermission(this),
+            "backgroundLocationGranted" to TdayLocationDwellTracker.hasBackgroundLocationPermission(this),
+            "locationTrackingEnabled" to TdayLocationDwellTracker.isEnabled(applicationContext),
+            "batteryOptimizationIgnored" to isIgnoringBatteryOptimizations()
+        )
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channel = NotificationChannel(
+            REMINDER_CHANNEL_ID,
+            "Tday 일정·알림",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Tday 리마인더 및 가계부 알림"
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun postLocalReminderNotification(id: Int, title: String, body: String): Boolean {
+        if (!hasPostNotificationsPermission()) return false
+        ensureNotificationChannel()
+        val notification = NotificationCompat.Builder(this, REMINDER_CHANNEL_ID)
+            .setSmallIcon(applicationInfo.icon)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        return try {
+            NotificationManagerCompat.from(this).notify(id, notification)
+            true
+        } catch (_: SecurityException) {
+            false
         }
     }
 
@@ -249,6 +481,10 @@ class MainActivity : FlutterActivity() {
         private const val DEVICE_SECRET_KEY = "__tday_device_secret_v1"
         private const val REQUEST_PICK_FILE = 4101
         private const val REQUEST_SAVE_FILE = 4102
+        private const val REQUEST_POST_NOTIFICATIONS = 4201
+        private const val REQUEST_FOREGROUND_LOCATION = 4202
+        private const val REQUEST_BACKGROUND_LOCATION = 4203
+        private const val REMINDER_CHANNEL_ID = "tday_reminders"
     }
 }
 

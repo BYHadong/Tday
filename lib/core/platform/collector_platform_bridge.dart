@@ -16,6 +16,9 @@ abstract interface class CollectorPlatformBridge {
   /// Opens Android App Details settings (for Android 13+ restricted settings).
   Future<bool> openAppDetailsSettings();
 
+  /// Opens Android battery optimization settings (prevents One UI sleep).
+  Future<bool> openBatteryOptimizationSettings();
+
   /// Drains and clears queued notifications from native storage.
   Future<List<CapturedNotification>> drainQueuedNotifications();
 
@@ -24,6 +27,31 @@ abstract interface class CollectorPlatformBridge {
 
   /// Drains and clears queued geofence/activity visits.
   Future<List<GeofenceVisit>> drainGeofenceVisits();
+
+  /// Returns current OS permission & collector toggle status.
+  Future<MobilePermissionStatus> getPermissionStatus();
+
+  /// Requests Android 13+ POST_NOTIFICATIONS runtime permission.
+  Future<bool> requestPostNotificationsPermission();
+
+  /// Requests foreground (and optionally background) location permission.
+  Future<bool> requestLocationPermission({bool backgroundOnly = false});
+
+  /// Enables or disables low-power background dwell location tracking.
+  Future<bool> setLocationTrackingEnabled(bool enabled);
+
+  /// Loads per-channel payment notification collection preferences.
+  Future<NotificationCollectionPrefs> getNotificationFilterPrefs();
+
+  /// Saves per-channel payment notification collection preferences.
+  Future<bool> setNotificationFilterPrefs(NotificationCollectionPrefs prefs);
+
+  /// Posts a local reminder notification (requires POST_NOTIFICATIONS).
+  Future<bool> postLocalNotification({
+    required int id,
+    required String title,
+    required String body,
+  });
 }
 
 /// MethodChannel-backed [CollectorPlatformBridge] for Android.
@@ -60,6 +88,12 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
   Future<bool> openAppDetailsSettings() async {
     externalActivity.expectReturn();
     return _invokeBool('openAppDetailsSettings');
+  }
+
+  @override
+  Future<bool> openBatteryOptimizationSettings() async {
+    externalActivity.expectReturn();
+    return _invokeBool('openBatteryOptimizationSettings');
   }
 
   @override
@@ -117,6 +151,106 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
     }
   }
 
+  @override
+  Future<MobilePermissionStatus> getPermissionStatus() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getPermissionStatus',
+      );
+      if (raw == null) return const MobilePermissionStatus();
+      return MobilePermissionStatus.fromMap(_stringKeyMap(raw));
+    } on PlatformException {
+      return const MobilePermissionStatus();
+    } on MissingPluginException {
+      return const MobilePermissionStatus();
+    }
+  }
+
+  @override
+  Future<bool> requestPostNotificationsPermission() =>
+      _invokeBool('requestPostNotificationsPermission');
+
+  @override
+  Future<bool> requestLocationPermission({bool backgroundOnly = false}) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'requestLocationPermission',
+        {'backgroundOnly': backgroundOnly},
+      );
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> setLocationTrackingEnabled(bool enabled) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'setLocationTrackingEnabled',
+        {'enabled': enabled},
+      );
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Future<NotificationCollectionPrefs> getNotificationFilterPrefs() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getNotificationFilterPrefs',
+      );
+      if (raw == null) return const NotificationCollectionPrefs();
+      return NotificationCollectionPrefs.fromMap(_stringKeyMap(raw));
+    } on PlatformException {
+      return const NotificationCollectionPrefs();
+    } on MissingPluginException {
+      return const NotificationCollectionPrefs();
+    }
+  }
+
+  @override
+  Future<bool> setNotificationFilterPrefs(
+    NotificationCollectionPrefs prefs,
+  ) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'setNotificationFilterPrefs',
+        prefs.toMap(),
+      );
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> postLocalNotification({
+    required int id,
+    required String title,
+    required String body,
+  }) async {
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'postLocalNotification',
+        {'id': id, 'title': title, 'body': body},
+      );
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<bool> _invokeBool(String method) async {
     try {
       final result = await _channel.invokeMethod<bool>(method);
@@ -144,15 +278,40 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
 class SimulatedCollectorBridge implements CollectorPlatformBridge {
   SimulatedCollectorBridge({
     bool listenerEnabled = false,
+    bool postNotificationsGranted = false,
+    bool foregroundLocationGranted = false,
+    bool backgroundLocationGranted = false,
+    bool locationTrackingEnabled = true,
+    bool batteryOptimizationIgnored = false,
+    NotificationCollectionPrefs filterPrefs =
+        const NotificationCollectionPrefs(),
     List<CapturedNotification>? initialNotifications,
     List<GeofenceVisit>? initialVisits,
   }) // Named parameters cannot be private initializing formals in Dart.
     // ignore: prefer_initializing_formals
     : _listenerEnabled = listenerEnabled,
+       // ignore: prefer_initializing_formals
+       _postNotificationsGranted = postNotificationsGranted,
+       // ignore: prefer_initializing_formals
+       _foregroundLocationGranted = foregroundLocationGranted,
+       // ignore: prefer_initializing_formals
+       _backgroundLocationGranted = backgroundLocationGranted,
+       // ignore: prefer_initializing_formals
+       _locationTrackingEnabled = locationTrackingEnabled,
+       // ignore: prefer_initializing_formals
+       _batteryOptimizationIgnored = batteryOptimizationIgnored,
+       // ignore: prefer_initializing_formals
+       _filterPrefs = filterPrefs,
        _notifications = List.of(initialNotifications ?? const []),
        _visits = List.of(initialVisits ?? const []);
 
   bool _listenerEnabled;
+  bool _postNotificationsGranted;
+  bool _foregroundLocationGranted;
+  bool _backgroundLocationGranted;
+  bool _locationTrackingEnabled;
+  final bool _batteryOptimizationIgnored;
+  NotificationCollectionPrefs _filterPrefs;
   final List<CapturedNotification> _notifications;
   final List<GeofenceVisit> _visits;
 
@@ -176,6 +335,9 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
   Future<bool> openAppDetailsSettings() async => true;
 
   @override
+  Future<bool> openBatteryOptimizationSettings() async => true;
+
+  @override
   Future<List<CapturedNotification>> drainQueuedNotifications() async {
     final drained = List<CapturedNotification>.unmodifiable(_notifications);
     _notifications.clear();
@@ -193,4 +355,56 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
     _visits.clear();
     return drained;
   }
+
+  @override
+  Future<MobilePermissionStatus> getPermissionStatus() async {
+    return MobilePermissionStatus(
+      notificationListenerEnabled: _listenerEnabled,
+      postNotificationsGranted: _postNotificationsGranted,
+      foregroundLocationGranted: _foregroundLocationGranted,
+      backgroundLocationGranted: _backgroundLocationGranted,
+      locationTrackingEnabled: _locationTrackingEnabled,
+      batteryOptimizationIgnored: _batteryOptimizationIgnored,
+    );
+  }
+
+  @override
+  Future<bool> requestPostNotificationsPermission() async {
+    _postNotificationsGranted = true;
+    return true;
+  }
+
+  @override
+  Future<bool> requestLocationPermission({bool backgroundOnly = false}) async {
+    _foregroundLocationGranted = true;
+    if (backgroundOnly) {
+      _backgroundLocationGranted = true;
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> setLocationTrackingEnabled(bool enabled) async {
+    _locationTrackingEnabled = enabled;
+    return true;
+  }
+
+  @override
+  Future<NotificationCollectionPrefs> getNotificationFilterPrefs() async =>
+      _filterPrefs;
+
+  @override
+  Future<bool> setNotificationFilterPrefs(
+    NotificationCollectionPrefs prefs,
+  ) async {
+    _filterPrefs = prefs;
+    return true;
+  }
+
+  @override
+  Future<bool> postLocalNotification({
+    required int id,
+    required String title,
+    required String body,
+  }) async => _postNotificationsGranted;
 }

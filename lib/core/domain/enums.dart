@@ -15,3 +15,6 @@ enum UiStateMode { content, empty, loading, error }
 
 /// Billing cycle for recurring subscriptions in the ledger.
 enum SubscriptionBillingCycle { monthly, yearly }
+
+/// Direction of a personal debt or loan record in the ledger.
+enum DebtLoanKind { receivable, payable }

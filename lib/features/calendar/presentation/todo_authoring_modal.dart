@@ -1,13 +1,25 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import 'calendar_profile_palette.dart';
 import 'calendar_widgets.dart';
 
+/// Result returned by [TodoAuthoringModal].
+typedef TodoAuthoringResult = ({
+  String action,
+  TodoSchedule item,
+  TodoSchedule? movedFromRemote,
+});
+
+const String _kLocalProfileId = '__local__';
+
 /// Unified card-based authoring modal for Todo, Schedule, and Habit (루틴).
-class TodoAuthoringModal extends StatefulWidget {
+class TodoAuthoringModal extends ConsumerStatefulWidget {
   const TodoAuthoringModal({
     super.key,
     required this.store,
@@ -22,10 +34,10 @@ class TodoAuthoringModal extends StatefulWidget {
   final TodoSchedule? existing;
 
   @override
-  State<TodoAuthoringModal> createState() => _TodoAuthoringModalState();
+  ConsumerState<TodoAuthoringModal> createState() => _TodoAuthoringModalState();
 }
 
-class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
+class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _memoCtrl;
   late final TextEditingController _unitCtrl;
@@ -34,6 +46,7 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
   late DateTime _date;
   String? _categoryId;
   String _repeat = '매일';
+  String? _selectedProfileId;
 
   static const _timePresets = ['09:00', '12:00', '18:00', '21:00'];
   static const _repeatOptions = ['매일', '평일', '주말'];
@@ -44,7 +57,9 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
     super.initState();
     final existing = widget.existing;
     _titleCtrl = TextEditingController(text: existing?.title ?? '');
-    _memoCtrl = TextEditingController();
+    _memoCtrl = TextEditingController(
+      text: existing?.notes ?? existing?.location ?? '',
+    );
     _unitCtrl = TextEditingController(text: existing?.targetUnit ?? '');
     final localDue = existing?.dueAtUtc?.toLocal();
     _date = localDue != null
@@ -66,6 +81,9 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
           CalendarDetailTab.habit => TodoType.habit,
         };
     _categoryId = existing?.categoryId;
+    if (existing != null && existing.repeatRule.trim().isNotEmpty) {
+      _repeat = existing.repeatRule.trim();
+    }
   }
 
   @override
@@ -75,6 +93,104 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
     _unitCtrl.dispose();
     _timeCtrl.dispose();
     super.dispose();
+  }
+
+  List<GoogleCalendarInfo> _mergedCalendars(GoogleSyncState syncState) {
+    final byId = <String, GoogleCalendarInfo>{};
+    for (final cal in syncState.calendars) {
+      byId[cal.id] = cal;
+    }
+    for (final known in widget.store.knownGoogleCalendars) {
+      final live = byId[known.id];
+      byId[known.id] = live == null
+          ? known
+          : GoogleCalendarInfo(
+              id: known.id,
+              summary: known.summary,
+              primary: live.primary || known.primary,
+              backgroundColor: live.backgroundColor ?? known.backgroundColor,
+              accessRole: live.accessRole ?? known.accessRole,
+            );
+    }
+    return byId.values.toList();
+  }
+
+  String _resolvePrimaryId(List<GoogleCalendarInfo> calendars) {
+    for (final cal in calendars) {
+      if (cal.primary) return cal.id;
+    }
+    return 'primary';
+  }
+
+  String _normalizeCalendarId(String? rawId, String primaryId) {
+    if (rawId == null || rawId.isEmpty) return _kLocalProfileId;
+    if (rawId == 'primary') return primaryId;
+    return rawId;
+  }
+
+  List<GoogleCalendarInfo> _selectableProfiles(
+    List<GoogleCalendarInfo> allCalendars,
+  ) {
+    final writable = allCalendars.where((c) => c.isWritable).toList();
+    final existingCalId = widget.existing?.externalCalendarId;
+    if (existingCalId != null && writable.every((c) => c.id != existingCalId)) {
+      final existingCal = allCalendars.cast<GoogleCalendarInfo?>().firstWhere(
+        (c) => c?.id == existingCalId,
+        orElse: () => GoogleCalendarInfo(
+          id: existingCalId,
+          summary: existingCalId == 'primary' ? '기본 캘린더' : existingCalId,
+          primary: existingCalId == 'primary',
+        ),
+      );
+      if (existingCal != null) {
+        writable.add(existingCal);
+      }
+    }
+    writable.sort((a, b) {
+      if (a.primary != b.primary) return a.primary ? -1 : 1;
+      final aVis = widget.store.isCalendarProfileVisible(a.id);
+      final bVis = widget.store.isCalendarProfileVisible(b.id);
+      if (aVis != bVis) return aVis ? -1 : 1;
+      return a.summary.toLowerCase().compareTo(b.summary.toLowerCase());
+    });
+    return writable;
+  }
+
+  String _defaultProfileId(
+    List<GoogleCalendarInfo> writableProfiles,
+    String primaryId,
+  ) {
+    final existing = widget.existing;
+    if (existing != null && existing.type == TodoType.schedule) {
+      if (existing.externalCalendarId != null) {
+        final norm = _normalizeCalendarId(
+          existing.externalCalendarId,
+          primaryId,
+        );
+        if (writableProfiles.any((c) => c.id == norm)) return norm;
+        if (writableProfiles.any((c) => c.id == existing.externalCalendarId)) {
+          return existing.externalCalendarId!;
+        }
+      }
+      if (existing.externalSource == 'googleCalendar' &&
+          writableProfiles.isNotEmpty) {
+        return primaryId;
+      }
+      return _kLocalProfileId;
+    }
+
+    if (writableProfiles.isEmpty) return _kLocalProfileId;
+    for (final cal in writableProfiles) {
+      if (cal.primary && widget.store.isCalendarProfileVisible(cal.id)) {
+        return cal.id;
+      }
+    }
+    for (final cal in writableProfiles) {
+      if (widget.store.isCalendarProfileVisible(cal.id)) {
+        return cal.id;
+      }
+    }
+    return writableProfiles.first.id;
   }
 
   Future<void> _pickDate() async {
@@ -101,7 +217,7 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
     return (10, 0);
   }
 
-  void _submit() {
+  void _submit(List<GoogleCalendarInfo> allCalendars) {
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) return;
     final (hour, minute) = _parseTime(_timeCtrl.text);
@@ -113,22 +229,124 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
       minute,
     ).toUtc();
     final existing = widget.existing;
-    final item = TodoSchedule(
-      id: existing?.id ?? 'todo_${DateTime.now().microsecondsSinceEpoch}',
-      title: title,
-      type: _type,
-      dueAtUtc: due,
-      isCompleted: existing?.isCompleted ?? false,
-      categoryId: _categoryId,
-      targetUnit: _unitCtrl.text.trim().isEmpty ? null : _unitCtrl.text.trim(),
-    );
+    final memoText = _memoCtrl.text.trim();
+    final nextEndAtUtc =
+        existing?.dueAtUtc != null && existing?.endAtUtc != null
+        ? due.add(existing!.endAtUtc!.difference(existing.dueAtUtc!))
+        : existing?.endAtUtc;
+
+    if (_type == TodoType.schedule) {
+      final primaryId = _resolvePrimaryId(allCalendars);
+      final writable = _selectableProfiles(allCalendars);
+      final selectedId =
+          _selectedProfileId ?? _defaultProfileId(writable, primaryId);
+      final targetCalId = selectedId == _kLocalProfileId ? null : selectedId;
+
+      if (targetCalId != null &&
+          widget.store.hasExplicitGoogleCalendarSelection &&
+          !widget.store.isCalendarProfileVisible(targetCalId)) {
+        widget.store.setSelectedGoogleCalendarIds({
+          ...widget.store.selectedGoogleCalendarIds,
+          targetCalId,
+        }, purgeUnselected: false);
+      }
+
+      final oldNorm = existing == null
+          ? null
+          : _normalizeCalendarId(existing.externalCalendarId, primaryId);
+      final newNorm = _normalizeCalendarId(targetCalId, primaryId);
+      final movedRemoteProfile =
+          existing != null &&
+          existing.externalId != null &&
+          oldNorm != null &&
+          oldNorm != newNorm;
+
+      final base = existing != null
+          ? existing.copyWith(
+              title: title,
+              type: _type,
+              dueAtUtc: due,
+              endAtUtc: nextEndAtUtc,
+              categoryId: _categoryId,
+              notes: memoText.isEmpty ? null : memoText,
+              clearNotes: memoText.isEmpty,
+              targetUnit: _unitCtrl.text.trim().isEmpty
+                  ? null
+                  : _unitCtrl.text.trim(),
+              externalCalendarId: targetCalId,
+              clearExternalCalendarId: targetCalId == null,
+              clearExternalSyncFields: movedRemoteProfile,
+              externalSource: movedRemoteProfile
+                  ? (targetCalId == null ? null : 'googleCalendar')
+                  : existing.externalSource,
+            )
+          : TodoSchedule(
+              id: 'todo_${DateTime.now().microsecondsSinceEpoch}',
+              title: title,
+              type: _type,
+              dueAtUtc: due,
+              categoryId: _categoryId,
+              notes: memoText.isEmpty ? null : memoText,
+              externalCalendarId: targetCalId,
+              externalSource: targetCalId == null ? null : 'googleCalendar',
+            );
+
+      widget.store.upsertTodo(base);
+      Navigator.of(context).pop<TodoAuthoringResult>((
+        action: 'upsert',
+        item: base,
+        movedFromRemote: movedRemoteProfile ? existing : null,
+      ));
+      return;
+    }
+
+    final item = existing != null
+        ? existing.copyWith(
+            title: title,
+            type: _type,
+            dueAtUtc: due,
+            endAtUtc: nextEndAtUtc,
+            categoryId: _categoryId,
+            repeatRule: _type == TodoType.habit ? _repeat : existing.repeatRule,
+            targetUnit: _unitCtrl.text.trim().isEmpty
+                ? null
+                : _unitCtrl.text.trim(),
+          )
+        : TodoSchedule(
+            id: 'todo_${DateTime.now().microsecondsSinceEpoch}',
+            title: title,
+            type: _type,
+            dueAtUtc: due,
+            categoryId: _categoryId,
+            repeatRule: _type == TodoType.habit ? _repeat : '',
+            targetUnit: _unitCtrl.text.trim().isEmpty
+                ? null
+                : _unitCtrl.text.trim(),
+          );
     widget.store.upsertTodo(item);
-    Navigator.of(context).pop((action: 'upsert', item: item));
+    Navigator.of(context).pop<TodoAuthoringResult>((
+      action: 'upsert',
+      item: item,
+      movedFromRemote: null,
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
     final existing = widget.existing;
+    final syncState = ref.watch(googleSyncControllerProvider);
+    final allCalendars = _mergedCalendars(syncState);
+    final primaryId = _resolvePrimaryId(allCalendars);
+    final writableProfiles = _selectableProfiles(allCalendars);
+    final effectiveProfileId =
+        _selectedProfileId ?? _defaultProfileId(writableProfiles, primaryId);
+    final hasReadOnlyCalendars = allCalendars.any((c) => !c.isWritable);
+    final profileColors = CalendarProfilePalette.resolveAll(
+      calendars: allCalendars,
+      brightness: Theme.of(context).brightness,
+    );
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     final dateLabel =
         '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
 
@@ -147,10 +365,14 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
               tooltip: '일정 삭제',
               onPressed: () {
                 widget.store.deleteTodo(existing.id);
-                Navigator.of(context).pop((action: 'delete', item: existing));
+                Navigator.of(context).pop<TodoAuthoringResult>((
+                  action: 'delete',
+                  item: existing,
+                  movedFromRemote: null,
+                ));
               },
             ),
-      onSubmit: _submit,
+      onSubmit: () => _submit(allCalendars),
       children: [
         TdayAuthoringSectionCard(
           icon: Icons.category_outlined,
@@ -177,6 +399,55 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
             onSelected: (v) => setState(() => _type = v),
           ),
         ),
+        if (_type == TodoType.schedule)
+          TdayAuthoringSectionCard(
+            icon: Icons.account_circle_outlined,
+            title: '저장할 캘린더 프로필',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < writableProfiles.length; i++) ...[
+                  if (i > 0) const SizedBox(height: TdaySpace.s4),
+                  _ProfileOptionTile(
+                    key: ValueKey(
+                      'todo_authoring_profile_${writableProfiles[i].id}',
+                    ),
+                    label: writableProfiles[i].summary,
+                    subtitle: !writableProfiles[i].isWritable
+                        ? '읽기 전용 캘린더'
+                        : (writableProfiles[i].primary
+                              ? '기본 Google 캘린더'
+                              : 'Google 캘린더'),
+                    accentColor:
+                        profileColors[writableProfiles[i].id]?.accent ??
+                        cs.primary,
+                    selected: effectiveProfileId == writableProfiles[i].id,
+                    onTap: () => setState(
+                      () => _selectedProfileId = writableProfiles[i].id,
+                    ),
+                  ),
+                ],
+                if (writableProfiles.isNotEmpty)
+                  const SizedBox(height: TdaySpace.s4),
+                _ProfileOptionTile(
+                  key: const ValueKey('todo_authoring_profile_local'),
+                  label: 'Tday 로컬 일정',
+                  subtitle: 'Google 캘린더로 올리지 않고 이 기기·연동 기기에만 저장',
+                  accentColor: cs.outline,
+                  selected: effectiveProfileId == _kLocalProfileId,
+                  onTap: () =>
+                      setState(() => _selectedProfileId = _kLocalProfileId),
+                ),
+                if (hasReadOnlyCalendars) ...[
+                  const SizedBox(height: TdaySpace.s8),
+                  Text(
+                    '구독 · 읽기 전용 캘린더는 일정을 저장할 수 없어 목록에서 제외됩니다.',
+                    style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ],
+            ),
+          ),
         TdayAuthoringSectionCard(
           icon: Icons.edit_outlined,
           title: '내용',
@@ -209,24 +480,41 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _pickDate,
-                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                      label: Text(dateLabel, style: const TextStyle().tabular),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final dateBtn = OutlinedButton.icon(
+                    onPressed: _pickDate,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                    label: Text(
+                      dateLabel,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle().tabular,
                     ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: TextField(
-                      controller: _timeCtrl,
-                      decoration: TdayAuthoringInputDecoration.of(context)
-                          .copyWith(labelText: '시간 (HH:mm)'),
-                    ),
-                  ),
-                ],
+                  );
+                  final timeField = TextField(
+                    controller: _timeCtrl,
+                    decoration: TdayAuthoringInputDecoration.of(context)
+                        .copyWith(labelText: '시간 (HH:mm)'),
+                  );
+                  if (constraints.maxWidth < 320) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        dateBtn,
+                        const SizedBox(height: TdaySpace.s8),
+                        timeField,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: dateBtn),
+                      const SizedBox(width: TdaySpace.s8),
+                      Expanded(child: timeField),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: TdaySpace.s8),
               TdayAuthoringQuickChips(
@@ -281,6 +569,96 @@ class _TodoAuthoringModalState extends State<TodoAuthoringModal> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ProfileOptionTile extends StatelessWidget {
+  const _ProfileOptionTile({
+    super.key,
+    required this.label,
+    required this.subtitle,
+    required this.accentColor,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String subtitle;
+  final Color accentColor;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Material(
+      color: selected
+          ? cs.primaryContainer.withValues(alpha: 0.35)
+          : cs.surface,
+      borderRadius: BorderRadius.circular(TdayRadius.md),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(TdayRadius.md),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: TdaySpace.s12,
+            vertical: TdaySpace.s8,
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(TdayRadius.md),
+            border: Border.all(
+              color: selected ? cs.primary : cs.outlineVariant,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: TdaySpace.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: TdaySpace.s8),
+              Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 20,
+                color: selected ? cs.primary : cs.outline,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

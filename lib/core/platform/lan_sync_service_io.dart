@@ -150,7 +150,38 @@ class IoLanSyncService implements LanSyncService {
     String? authToken,
   }) async {
     LanHostGuard.assertAllowedUri(uri);
-    final client = HttpClient()..connectionTimeout = _connectTimeout;
+    try {
+      return await _postJsonOnce(
+        uri,
+        body,
+        authToken: authToken,
+        connectTimeout: _connectTimeout,
+      );
+    } on LanSyncException catch (e) {
+      final isLoopback = uri.host == '127.0.0.1' || uri.host == 'localhost';
+      if (e.kind == LanFailureKind.unreachable && !isLoopback) {
+        try {
+          return await _postJsonOnce(
+            uri.replace(host: '127.0.0.1'),
+            body,
+            authToken: authToken,
+            connectTimeout: const Duration(milliseconds: 1500),
+          );
+        } on LanSyncException {
+          // Preserve the original unreachable failure if USB reverse is inactive.
+        }
+      }
+      rethrow;
+    }
+  }
+
+  Future<Map<String, Object?>> _postJsonOnce(
+    Uri uri,
+    Map<String, Object?> body, {
+    String? authToken,
+    required Duration connectTimeout,
+  }) async {
+    final client = HttpClient()..connectionTimeout = connectTimeout;
     try {
       final request = await client.postUrl(uri).timeout(_requestTimeout);
       request.headers.contentType = ContentType.json;

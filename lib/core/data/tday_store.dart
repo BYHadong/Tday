@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart' show ThemeMode;
 import '../domain/domain.dart';
 import '../utils/utils.dart';
 import 'seed_data.dart';
+import 'tday_store_sync.dart';
 
 /// Budget utilization summary for a category or monthly total.
 class BudgetProgress {
@@ -61,6 +62,7 @@ class TdayStore extends ChangeNotifier {
   final List<PaymentLog> _payments = [];
   final List<Subscription> _subscriptions = [];
   final List<Budget> _budgets = [];
+  final List<DebtLoanRecord> _debtLoans = [];
   final List<TodoSchedule> _todos = [];
   final List<HabitLog> _habitLogs = [];
   final List<QuickNote> _quickNotes = [];
@@ -72,6 +74,7 @@ class TdayStore extends ChangeNotifier {
   final List<Reservation> _reservations = [];
   final List<LocationVisit> _locationVisits = [];
   final Map<String, bool> _reminderEnabled = {};
+  final Map<String, DateTime> _tombstones = {};
   bool _persistScheduled = false;
 
   // --- Google sync ---
@@ -80,6 +83,7 @@ class TdayStore extends ChangeNotifier {
   final List<Map<String, Object?>> _pendingGoogleOps = [];
   final Set<String> _selectedGoogleCalendarIds = {'primary'};
   bool _hasExplicitGoogleCalendarSelection = false;
+  DateTime? _calendarSelectionUpdatedAtUtc;
   final List<GoogleCalendarInfo> _knownGoogleCalendars = [];
   final Map<String, String> _googleCalendarSyncTokens = {};
   String _selectedGoogleTaskListId = '@default';
@@ -145,25 +149,57 @@ class TdayStore extends ChangeNotifier {
   void setSelectedGoogleCalendarIds(
     Set<String> ids, {
     String? primaryCalendarId,
+    bool purgeUnselected = true,
   }) {
     _hasExplicitGoogleCalendarSelection = true;
+    _calendarSelectionUpdatedAtUtc = _clock();
     _selectedGoogleCalendarIds
       ..clear()
       ..addAll(ids);
-    final effectiveIds = <String>{
-      ...ids,
-      if (primaryCalendarId != null && ids.contains(primaryCalendarId))
-        'primary',
-    };
-    _todos.removeWhere(
-      (t) =>
-          t.externalSource == 'googleCalendar' &&
-          !_dirtyScheduleIds.contains(t.id) &&
-          t.externalCalendarId != null &&
-          !effectiveIds.contains(t.externalCalendarId),
-    );
-    _googleCalendarSyncTokens.removeWhere((calId, _) => !ids.contains(calId));
+    if (purgeUnselected) {
+      final effectiveIds = <String>{
+        ...ids,
+        if (primaryCalendarId != null && ids.contains(primaryCalendarId))
+          'primary',
+      };
+      _todos.removeWhere(
+        (t) =>
+            t.externalSource == 'googleCalendar' &&
+            !_dirtyScheduleIds.contains(t.id) &&
+            t.externalCalendarId != null &&
+            !effectiveIds.contains(t.externalCalendarId),
+      );
+      _googleCalendarSyncTokens.removeWhere((calId, _) => !ids.contains(calId));
+    }
     _commit();
+  }
+
+  /// Inserts or updates a single known Google Calendar profile (e.g. custom alias).
+  void upsertKnownGoogleCalendar(GoogleCalendarInfo info) {
+    final idx = _knownGoogleCalendars.indexWhere((c) => c.id == info.id);
+    if (idx < 0) {
+      _knownGoogleCalendars.add(info);
+    } else {
+      _knownGoogleCalendars[idx] = info;
+    }
+    _commit();
+  }
+
+  /// Returns `true` when an event from [externalCalendarId] should be visible
+  /// under the active calendar profile selection.
+  bool isCalendarProfileVisible(String? externalCalendarId) {
+    if (externalCalendarId == null || !_hasExplicitGoogleCalendarSelection) {
+      return true;
+    }
+    if (_selectedGoogleCalendarIds.isEmpty) return false;
+    if (_selectedGoogleCalendarIds.contains(externalCalendarId)) return true;
+    if (_selectedGoogleCalendarIds.contains('primary')) {
+      final isPrimary = _knownGoogleCalendars.any(
+        (c) => c.id == externalCalendarId && c.primary,
+      );
+      if (isPrimary) return true;
+    }
+    return false;
   }
 
   void setKnownGoogleCalendars(List<GoogleCalendarInfo> calendars) {
@@ -433,6 +469,7 @@ class TdayStore extends ChangeNotifier {
     _payments.clear();
     _subscriptions.clear();
     _budgets.clear();
+    _debtLoans.clear();
     _todos.clear();
     _habitLogs.clear();
     _quickNotes.clear();
@@ -444,6 +481,9 @@ class TdayStore extends ChangeNotifier {
     _reservations.clear();
     _locationVisits.clear();
     _reminderEnabled.clear();
+    _tombstones.clear();
+    _dailyDiaries.clear();
+    _calendarSelectionUpdatedAtUtc = null;
     _categories
       ..clear()
       ..addAll(TdaySeedData.categories());
@@ -501,26 +541,27 @@ class TdayStore extends ChangeNotifier {
   }
 
   bool upsertPayment(PaymentLog payment) {
-    final idx = _payments.indexWhere((p) => p.id == payment.id);
+    final stamped = payment.copyWith(updatedAtUtc: _clock());
+    final idx = _payments.indexWhere((p) => p.id == stamped.id);
     if (idx == -1) {
-      _payments.add(payment);
+      _payments.add(stamped);
       _commit();
       return true;
     }
     final existing = _payments[idx];
     if (existing.sourceVersion == SourceVersion.userEdited &&
-        payment.sourceVersion == SourceVersion.aiDraft) {
+        stamped.sourceVersion == SourceVersion.aiDraft) {
       return false;
     }
     _recordChange(
       entityType: 'PaymentLog',
-      entityId: payment.id,
+      entityId: stamped.id,
       fieldName: 'amount',
       oldValue: existing.amount.toString(),
-      newValue: payment.amount.toString(),
-      changedBy: payment.sourceVersion,
+      newValue: stamped.amount.toString(),
+      changedBy: stamped.sourceVersion,
     );
-    _payments[idx] = payment;
+    _payments[idx] = stamped;
     _commit();
     return true;
   }
@@ -528,7 +569,10 @@ class TdayStore extends ChangeNotifier {
   void deletePayment(String id) {
     final idx = _payments.indexWhere((p) => p.id == id);
     if (idx == -1 || _payments[idx].isDeleted) return;
-    _payments[idx] = _payments[idx].copyWith(isDeleted: true);
+    _payments[idx] = _payments[idx].copyWith(
+      isDeleted: true,
+      updatedAtUtc: _clock(),
+    );
     _recordChange(
       entityType: 'PaymentLog',
       entityId: id,
@@ -541,33 +585,39 @@ class TdayStore extends ChangeNotifier {
   }
 
   void upsertSubscription(Subscription sub) {
-    final idx = _subscriptions.indexWhere((s) => s.id == sub.id);
+    final stamped = sub.copyWith(updatedAtUtc: _clock());
+    _tombstones.remove('subscription:${stamped.id}');
+    final idx = _subscriptions.indexWhere((s) => s.id == stamped.id);
     if (idx == -1) {
-      _subscriptions.add(sub);
+      _subscriptions.add(stamped);
     } else {
-      _subscriptions[idx] = sub;
+      _subscriptions[idx] = stamped;
     }
     _commit();
   }
 
   void deleteSubscription(String id) {
     _subscriptions.removeWhere((s) => s.id == id);
+    _tombstones['subscription:$id'] = _clock();
     _commit();
   }
 
   void upsertBudget(Budget budget) {
+    final stamped = budget.copyWith(updatedAtUtc: _clock());
+    _tombstones.remove('budget:${stamped.id}');
     final idx = _budgets.indexWhere(
       (b) =>
-          b.id == budget.id ||
-          (b.categoryId == budget.categoryId && b.monthKey == budget.monthKey),
+          b.id == stamped.id ||
+          (b.categoryId == stamped.categoryId &&
+              b.monthKey == stamped.monthKey),
     );
     if (idx == -1) {
-      _budgets.add(budget);
+      _budgets.add(stamped);
     } else {
       final existing = _budgets[idx];
-      final updated = budget.id == existing.id
-          ? budget
-          : budget.copyWith(id: existing.id);
+      final updated = stamped.id == existing.id
+          ? stamped
+          : stamped.copyWith(id: existing.id);
       _budgets[idx] = updated;
       for (var i = _budgets.length - 1; i >= 0; i--) {
         if (i != idx &&
@@ -582,15 +632,183 @@ class TdayStore extends ChangeNotifier {
 
   void deleteBudget(String id) {
     _budgets.removeWhere((b) => b.id == id);
+    _tombstones['budget:$id'] = _clock();
     _commit();
   }
 
-  void upsertTodo(TodoSchedule todo) {
-    final idx = _todos.indexWhere((t) => t.id == todo.id);
+  List<DebtLoanRecord> get debtLoans => List.unmodifiable(_debtLoans);
+
+  void upsertDebtLoan(DebtLoanRecord record, {bool syncTodo = false}) {
+    final now = _clock();
+    var stamped = record.copyWith(updatedAtUtc: now);
+
+    if (syncTodo && stamped.dueDateUtc != null) {
+      final todoId = stamped.linkedTodoId ?? 'todo_debt_${stamped.id}';
+      final todoTitle =
+          '${stamped.counterparty} · ${stamped.title} (${stamped.isReceivable ? "받을 돈" : "갚을 돈"})';
+      final todoIdx = _todos.indexWhere((t) => t.id == todoId);
+      if (todoIdx == -1) {
+        _todos.add(
+          TodoSchedule(
+            id: todoId,
+            title: todoTitle,
+            type: TodoType.todo,
+            dueAtUtc: stamped.dueDateUtc,
+            isCompleted: stamped.isSettled,
+            updatedAtUtc: now,
+          ),
+        );
+      } else {
+        _todos[todoIdx] = _todos[todoIdx].copyWith(
+          title: todoTitle,
+          dueAtUtc: stamped.dueDateUtc,
+          isCompleted: stamped.isSettled,
+          isDeleted: false,
+          updatedAtUtc: now,
+        );
+      }
+      stamped = stamped.copyWith(linkedTodoId: todoId);
+    } else if (stamped.linkedTodoId != null) {
+      final todoIdx = _todos.indexWhere((t) => t.id == stamped.linkedTodoId);
+      if (todoIdx != -1 && !_todos[todoIdx].isDeleted) {
+        _todos[todoIdx] = _todos[todoIdx].copyWith(
+          isDeleted: true,
+          updatedAtUtc: now,
+        );
+      }
+      stamped = stamped.copyWith(clearLinkedTodoId: true);
+    }
+
+    stamped = _reconcileDebtLoanExpense(stamped, now);
+
+    final idx = _debtLoans.indexWhere((d) => d.id == stamped.id);
     if (idx == -1) {
-      _todos.add(todo);
+      _debtLoans.add(stamped);
     } else {
-      _todos[idx] = todo;
+      _debtLoans[idx] = stamped;
+    }
+    _commit();
+  }
+
+  void toggleDebtLoanSettled(String id) {
+    final idx = _debtLoans.indexWhere((d) => d.id == id);
+    if (idx == -1) return;
+    final now = _clock();
+    final current = _debtLoans[idx];
+    final nextSettled = !current.isSettled;
+    var updated = current.copyWith(
+      isSettled: nextSettled,
+      settledAtUtc: nextSettled ? now : null,
+      clearSettledAt: !nextSettled,
+      updatedAtUtc: now,
+    );
+
+    if (updated.linkedTodoId != null) {
+      final todoIdx = _todos.indexWhere((t) => t.id == updated.linkedTodoId);
+      if (todoIdx != -1 && !_todos[todoIdx].isDeleted) {
+        _todos[todoIdx] = _todos[todoIdx].copyWith(
+          isCompleted: nextSettled,
+          updatedAtUtc: now,
+        );
+      }
+    }
+
+    updated = _reconcileDebtLoanExpense(updated, now);
+    _debtLoans[idx] = updated;
+    _commit();
+  }
+
+  void deleteDebtLoan(String id) {
+    final idx = _debtLoans.indexWhere((d) => d.id == id);
+    if (idx == -1) return;
+    final now = _clock();
+    final existing = _debtLoans.removeAt(idx);
+    _tombstones['debtLoan:$id'] = now;
+
+    if (existing.linkedTodoId != null) {
+      final todoIdx = _todos.indexWhere((t) => t.id == existing.linkedTodoId);
+      if (todoIdx != -1 && !_todos[todoIdx].isDeleted) {
+        _todos[todoIdx] = _todos[todoIdx].copyWith(
+          isDeleted: true,
+          updatedAtUtc: now,
+        );
+      }
+    }
+    if (existing.linkedPaymentId != null) {
+      final payIdx = _payments.indexWhere(
+        (p) => p.id == existing.linkedPaymentId,
+      );
+      if (payIdx != -1 && !_payments[payIdx].isDeleted) {
+        _payments[payIdx] = _payments[payIdx].copyWith(
+          isDeleted: true,
+          updatedAtUtc: now,
+        );
+      }
+    }
+    _commit();
+  }
+
+  DebtLoanRecord _reconcileDebtLoanExpense(
+    DebtLoanRecord record,
+    DateTime now,
+  ) {
+    final shouldRecordExpense =
+        record.isPayable &&
+        record.isSettled &&
+        record.recordAsExpenseWhenSettled;
+
+    if (shouldRecordExpense) {
+      final payId = record.linkedPaymentId ?? 'pay_debt_${record.id}';
+      final merchant = '${record.counterparty} · ${record.title}';
+      final payIdx = _payments.indexWhere((p) => p.id == payId);
+      if (payIdx == -1) {
+        _payments.add(
+          PaymentLog(
+            id: payId,
+            amount: record.amount,
+            categoryId: record.categoryId,
+            merchant: merchant,
+            timestampUtc: record.settledAtUtc ?? now,
+            memo: record.memo ?? '정산 완료 자동 지출',
+            sourceVersion: SourceVersion.userEdited,
+            updatedAtUtc: now,
+          ),
+        );
+      } else {
+        _payments[payIdx] = _payments[payIdx].copyWith(
+          amount: record.amount,
+          categoryId: record.categoryId,
+          merchant: merchant,
+          memo: record.memo ?? _payments[payIdx].memo,
+          isDeleted: false,
+          updatedAtUtc: now,
+        );
+      }
+      return record.copyWith(linkedPaymentId: payId);
+    }
+
+    if (record.linkedPaymentId != null) {
+      final payIdx = _payments.indexWhere(
+        (p) => p.id == record.linkedPaymentId,
+      );
+      if (payIdx != -1 && !_payments[payIdx].isDeleted) {
+        _payments[payIdx] = _payments[payIdx].copyWith(
+          isDeleted: true,
+          updatedAtUtc: now,
+        );
+      }
+      return record.copyWith(clearLinkedPaymentId: true);
+    }
+    return record;
+  }
+
+  void upsertTodo(TodoSchedule todo) {
+    final stamped = todo.copyWith(updatedAtUtc: _clock());
+    final idx = _todos.indexWhere((t) => t.id == stamped.id);
+    if (idx == -1) {
+      _todos.add(stamped);
+    } else {
+      _todos[idx] = stamped;
     }
     _commit();
   }
@@ -598,7 +816,7 @@ class TdayStore extends ChangeNotifier {
   void deleteTodo(String id) {
     final idx = _todos.indexWhere((t) => t.id == id);
     if (idx == -1 || _todos[idx].isDeleted) return;
-    _todos[idx] = _todos[idx].copyWith(isDeleted: true);
+    _todos[idx] = _todos[idx].copyWith(isDeleted: true, updatedAtUtc: _clock());
     _recordChange(
       entityType: 'TodoSchedule',
       entityId: id,
@@ -613,7 +831,23 @@ class TdayStore extends ChangeNotifier {
   void toggleTodo(String id) {
     final idx = _todos.indexWhere((t) => t.id == id);
     if (idx == -1) return;
-    _todos[idx] = _todos[idx].copyWith(isCompleted: !_todos[idx].isCompleted);
+    final now = _clock();
+    final nextCompleted = !_todos[idx].isCompleted;
+    _todos[idx] = _todos[idx].copyWith(
+      isCompleted: nextCompleted,
+      updatedAtUtc: now,
+    );
+    final debtIdx = _debtLoans.indexWhere((d) => d.linkedTodoId == id);
+    if (debtIdx != -1) {
+      var linked = _debtLoans[debtIdx].copyWith(
+        isSettled: nextCompleted,
+        settledAtUtc: nextCompleted ? now : null,
+        clearSettledAt: !nextCompleted,
+        updatedAtUtc: now,
+      );
+      linked = _reconcileDebtLoanExpense(linked, now);
+      _debtLoans[debtIdx] = linked;
+    }
     _commit();
   }
 
@@ -630,6 +864,7 @@ class TdayStore extends ChangeNotifier {
       (h) => h.todoScheduleId == todoId && h.dateKey == key,
     );
     if (idx == -1) {
+      _tombstones.remove('habitLog:$todoId:$key');
       _habitLogs.add(
         HabitLog(
           id: 'hlog_${_clock().microsecondsSinceEpoch}',
@@ -640,6 +875,7 @@ class TdayStore extends ChangeNotifier {
       );
     } else {
       _habitLogs.removeAt(idx);
+      _tombstones['habitLog:$todoId:$key'] = _clock();
     }
     _commit();
   }
@@ -684,17 +920,20 @@ class TdayStore extends ChangeNotifier {
   }
 
   void upsertRoutineTemplate(RoutineTemplate template) {
-    final idx = _routineTemplates.indexWhere((r) => r.id == template.id);
+    final stamped = template.copyWith(updatedAtUtc: _clock());
+    _tombstones.remove('routineTemplate:${stamped.id}');
+    final idx = _routineTemplates.indexWhere((r) => r.id == stamped.id);
     if (idx == -1) {
-      _routineTemplates.add(template);
+      _routineTemplates.add(stamped);
     } else {
-      _routineTemplates[idx] = template;
+      _routineTemplates[idx] = stamped;
     }
     _commit();
   }
 
   void deleteRoutineTemplate(String id) {
     _routineTemplates.removeWhere((r) => r.id == id);
+    _tombstones['routineTemplate:$id'] = _clock();
     _commit();
   }
 
@@ -759,14 +998,16 @@ class TdayStore extends ChangeNotifier {
   }) {
     final trimmed = content.trim();
     if (trimmed.isEmpty) return;
+    final now = _clock();
     _quickNotes.add(
       QuickNote(
-        id: 'note_${_clock().microsecondsSinceEpoch}',
+        id: 'note_${now.microsecondsSinceEpoch}',
         content: trimmed,
-        createdAtUtc: _clock(),
+        createdAtUtc: now,
         amount: amount,
         mood: mood,
         receiptPath: receiptPath,
+        updatedAtUtc: now,
       ),
     );
     _commit();
@@ -775,7 +1016,10 @@ class TdayStore extends ChangeNotifier {
   void deleteQuickNote(String id) {
     final idx = _quickNotes.indexWhere((n) => n.id == id);
     if (idx == -1) return;
-    _quickNotes[idx] = _quickNotes[idx].copyWith(isDeleted: true);
+    _quickNotes[idx] = _quickNotes[idx].copyWith(
+      isDeleted: true,
+      updatedAtUtc: _clock(),
+    );
     _commit();
   }
 
@@ -795,6 +1039,7 @@ class TdayStore extends ChangeNotifier {
     _quickNotes[idx] = note.copyWith(
       isProcessed: true,
       activityBlockId: block.id,
+      updatedAtUtc: now,
     );
     upsertActivity(block);
     return block;
@@ -1245,6 +1490,7 @@ class TdayStore extends ChangeNotifier {
   }
 
   void upsertCategory(Category category) {
+    _tombstones.remove('category:${category.id}');
     final idx = _categories.indexWhere((c) => c.id == category.id);
     if (idx == -1) {
       _categories.add(category);
@@ -1298,6 +1544,7 @@ class TdayStore extends ChangeNotifier {
       }
     }
     _categories.removeWhere((c) => c.id == id);
+    _tombstones['category:$id'] = _clock();
     _commit();
   }
 
@@ -1339,11 +1586,12 @@ class TdayStore extends ChangeNotifier {
   }
 
   void upsertReservation(Reservation reservation) {
-    final idx = _reservations.indexWhere((r) => r.id == reservation.id);
+    final stamped = reservation.copyWith(updatedAtUtc: _clock());
+    final idx = _reservations.indexWhere((r) => r.id == stamped.id);
     if (idx >= 0) {
-      _reservations[idx] = reservation;
+      _reservations[idx] = stamped;
     } else {
-      _reservations.add(reservation);
+      _reservations.add(stamped);
     }
     _commit();
   }
@@ -1352,7 +1600,10 @@ class TdayStore extends ChangeNotifier {
     final idx = _reservations.indexWhere((r) => r.id == id);
     if (idx < 0) return false;
     final prev = _reservations[idx];
-    _reservations[idx] = prev.copyWith(sourceVersion: SourceVersion.userEdited);
+    _reservations[idx] = prev.copyWith(
+      sourceVersion: SourceVersion.userEdited,
+      updatedAtUtc: _clock(),
+    );
     _recordChange(
       entityType: 'reservation',
       entityId: id,
@@ -1369,7 +1620,7 @@ class TdayStore extends ChangeNotifier {
     final idx = _reservations.indexWhere((r) => r.id == id);
     if (idx < 0) return false;
     final prev = _reservations[idx];
-    _reservations[idx] = prev.copyWith(isDeleted: true);
+    _reservations[idx] = prev.copyWith(isDeleted: true, updatedAtUtc: _clock());
     _recordChange(
       entityType: 'reservation',
       entityId: id,
@@ -1422,12 +1673,40 @@ class TdayStore extends ChangeNotifier {
     if (changed) _commit();
   }
 
-  Map<String, Object?> buildSyncPayload() => {
+  Map<String, Object?> buildSyncPayload({
+    Map<String, Object?>? integrationSettings,
+  }) => {
     'sentAtUtc': _clock().toIso8601String(),
     'activities': _activities.map((a) => a.toJson()).toList(),
     'payments': _payments.map((p) => p.toJson()).toList(),
     'todos': _todos.map((t) => t.toJson()).toList(),
     'reservations': _reservations.map((r) => r.toJson()).toList(),
+    'categories': _categories.map((c) => c.toJson()).toList(),
+    'subscriptions': _subscriptions.map((s) => s.toJson()).toList(),
+    'budgets': _budgets.map((b) => b.toJson()).toList(),
+    'debtLoans': _debtLoans.map((d) => d.toJson()).toList(),
+    'habitLogs': _habitLogs.map((h) => h.toJson()).toList(),
+    'quickNotes': _quickNotes.map((n) => n.toJson()).toList(),
+    'routineTemplates': _routineTemplates.map((r) => r.toJson()).toList(),
+    'dailyDiaries': _dailyDiaries.map((d) => d.toJson()).toList(),
+    'rawNotifications': _rawNotifications.map((n) => n.toJson()).toList(),
+    'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
+    'reminderEnabled': _reminderEnabled,
+    'knownGoogleCalendars': _knownGoogleCalendars
+        .map((c) => c.toJson())
+        .toList(),
+    'selectedGoogleCalendarIds': _selectedGoogleCalendarIds.toList(),
+    'hasExplicitGoogleCalendarSelection': _hasExplicitGoogleCalendarSelection,
+    'calendarSelectionUpdatedAtUtc': ?_calendarSelectionUpdatedAtUtc
+        ?.toUtc()
+        .toIso8601String(),
+    'selectedGoogleTaskListId': _selectedGoogleTaskListId,
+    'llmConfig': _llmConfig.copyWith(hasApiKey: false).toJson(),
+    'tombstones': {
+      for (final e in _tombstones.entries)
+        e.key: e.value.toUtc().toIso8601String(),
+    },
+    'integrationSettings': ?integrationSettings,
   };
 
   ({int acceptedCount, int protectedCount}) mergeSyncPayload(
@@ -1435,6 +1714,13 @@ class TdayStore extends ChangeNotifier {
   ) {
     var acceptedCount = 0;
     var protectedCount = 0;
+
+    if (TdayStoreSyncHelper.mergeTombstones(
+      _tombstones,
+      payload['tombstones'],
+    )) {
+      acceptedCount++;
+    }
 
     final actsRaw = payload['activities'];
     if (actsRaw is List) {
@@ -1468,46 +1754,17 @@ class TdayStore extends ChangeNotifier {
       }
     }
 
-    final paysRaw = payload['payments'];
-    if (paysRaw is List) {
-      for (final item in paysRaw.whereType<Map<String, Object?>>()) {
-        final incoming = PaymentLog.fromJson(item);
-        final idx = _payments.indexWhere((p) => p.id == incoming.id);
-        if (idx < 0) {
-          _payments.add(incoming);
-          acceptedCount++;
-          continue;
-        }
-        final local = _payments[idx];
-        if (local.sourceVersion == SourceVersion.userEdited &&
-            incoming.sourceVersion == SourceVersion.aiDraft) {
-          protectedCount++;
-          continue;
-        }
-        if (incoming.isDeleted && !local.isDeleted) {
-          _payments[idx] = incoming;
-          acceptedCount++;
-        }
-      }
-    }
+    final payRes = TdayStoreSyncHelper.mergePayments(
+      local: _payments,
+      raw: payload['payments'],
+    );
+    acceptedCount += payRes.accepted;
+    protectedCount += payRes.protectedCount;
 
-    final todosRaw = payload['todos'];
-    if (todosRaw is List) {
-      for (final item in todosRaw.whereType<Map<String, Object?>>()) {
-        final incoming = TodoSchedule.fromJson(item);
-        final idx = _todos.indexWhere((t) => t.id == incoming.id);
-        if (idx < 0) {
-          _todos.add(incoming);
-          acceptedCount++;
-          continue;
-        }
-        final local = _todos[idx];
-        if (incoming.isDeleted && !local.isDeleted) {
-          _todos[idx] = incoming;
-          acceptedCount++;
-        }
-      }
-    }
+    acceptedCount += TdayStoreSyncHelper.mergeTodos(
+      local: _todos,
+      raw: payload['todos'],
+    );
 
     final resRaw = payload['reservations'];
     if (resRaw is List) {
@@ -1525,10 +1782,151 @@ class TdayStore extends ChangeNotifier {
           protectedCount++;
           continue;
         }
-        if (incoming.isDeleted && !local.isDeleted) {
+        final newer =
+            incoming.updatedAtUtc != null &&
+            (local.updatedAtUtc == null ||
+                incoming.updatedAtUtc!.isAfter(local.updatedAtUtc!));
+        if (newer || (incoming.isDeleted && !local.isDeleted)) {
           _reservations[idx] = incoming;
           acceptedCount++;
         }
+      }
+    }
+
+    acceptedCount += TdayStoreSyncHelper.mergeCategories(
+      local: _categories,
+      raw: payload['categories'],
+      tombstones: _tombstones,
+    );
+    acceptedCount += TdayStoreSyncHelper.mergeSubscriptions(
+      local: _subscriptions,
+      raw: payload['subscriptions'],
+      tombstones: _tombstones,
+    );
+    acceptedCount += TdayStoreSyncHelper.mergeBudgets(
+      local: _budgets,
+      raw: payload['budgets'],
+      tombstones: _tombstones,
+    );
+    acceptedCount += TdayStoreSyncHelper.mergeDebtLoans(
+      local: _debtLoans,
+      raw: payload['debtLoans'],
+      tombstones: _tombstones,
+    );
+    acceptedCount += TdayStoreSyncHelper.mergeHabitLogs(
+      local: _habitLogs,
+      raw: payload['habitLogs'],
+      tombstones: _tombstones,
+    );
+
+    final noteRes = TdayStoreSyncHelper.mergeQuickNotes(
+      local: _quickNotes,
+      raw: payload['quickNotes'],
+    );
+    acceptedCount += noteRes.accepted;
+    protectedCount += noteRes.protectedCount;
+
+    acceptedCount += TdayStoreSyncHelper.mergeRoutineTemplates(
+      local: _routineTemplates,
+      raw: payload['routineTemplates'],
+      tombstones: _tombstones,
+    );
+    acceptedCount += TdayStoreSyncHelper.mergeDailyDiaries(
+      local: _dailyDiaries,
+      raw: payload['dailyDiaries'],
+      tombstones: _tombstones,
+    );
+    acceptedCount += TdayStoreSyncHelper.mergeKnownGoogleCalendars(
+      local: _knownGoogleCalendars,
+      raw: payload['knownGoogleCalendars'],
+    );
+
+    final notifsRaw = payload['rawNotifications'];
+    if (notifsRaw is List) {
+      for (final item in notifsRaw.whereType<Map<String, Object?>>()) {
+        final incoming = RawNotificationItem.fromJson(item);
+        if (!_rawNotifications.any((n) => n.id == incoming.id)) {
+          _rawNotifications.add(incoming);
+          acceptedCount++;
+        }
+      }
+    }
+
+    final visitsRaw = payload['locationVisits'];
+    if (visitsRaw is List) {
+      for (final item in visitsRaw.whereType<Map<String, Object?>>()) {
+        final incoming = LocationVisit.fromJson(item);
+        final idx = _locationVisits.indexWhere((v) => v.id == incoming.id);
+        if (idx < 0) {
+          _locationVisits.add(incoming);
+          acceptedCount++;
+        }
+      }
+    }
+
+    final remRaw = payload['reminderEnabled'];
+    if (remRaw is Map) {
+      for (final entry in remRaw.entries) {
+        if (entry.key is String && entry.value is bool) {
+          final k = entry.key as String;
+          final v = entry.value as bool;
+          if (_reminderEnabled[k] != v) {
+            _reminderEnabled[k] = v;
+            acceptedCount++;
+          }
+        }
+      }
+    }
+
+    final remoteSelTimeRaw = payload['calendarSelectionUpdatedAtUtc'];
+    final remoteSelTime = remoteSelTimeRaw is String
+        ? DateTime.tryParse(remoteSelTimeRaw)?.toUtc()
+        : null;
+    final remoteHasExplicit =
+        payload['hasExplicitGoogleCalendarSelection'] as bool? ?? false;
+    final remoteSelIds = payload['selectedGoogleCalendarIds'];
+    final shouldApplyCalSelection =
+        remoteSelIds is List &&
+        (remoteHasExplicit || !_hasExplicitGoogleCalendarSelection) &&
+        (remoteSelTime == null && !_hasExplicitGoogleCalendarSelection ||
+            (remoteSelTime != null &&
+                (_calendarSelectionUpdatedAtUtc == null ||
+                    remoteSelTime.isAfter(_calendarSelectionUpdatedAtUtc!))));
+    if (shouldApplyCalSelection) {
+      _selectedGoogleCalendarIds
+        ..clear()
+        ..addAll(remoteSelIds.whereType<String>());
+      _hasExplicitGoogleCalendarSelection = remoteHasExplicit;
+      if (remoteSelTime != null) {
+        _calendarSelectionUpdatedAtUtc = remoteSelTime;
+      }
+      acceptedCount++;
+    }
+
+    final remoteTaskList = payload['selectedGoogleTaskListId'];
+    if (remoteTaskList is String &&
+        remoteTaskList.isNotEmpty &&
+        _selectedGoogleTaskListId == '@default' &&
+        remoteTaskList != '@default') {
+      _selectedGoogleTaskListId = remoteTaskList;
+      acceptedCount++;
+    }
+
+    final remoteLlmRaw = payload['llmConfig'];
+    if (remoteLlmRaw is Map<String, Object?>) {
+      final remoteLlm = LlmConfig.fromJson(remoteLlmRaw);
+      final localConsent = _llmConfig.cloudConsentAtUtc;
+      final remoteConsent = remoteLlm.cloudConsentAtUtc;
+      if (remoteConsent != null &&
+          (localConsent == null || remoteConsent.isAfter(localConsent))) {
+        _llmConfig = _llmConfig.copyWith(
+          isLocalOnly: remoteLlm.isLocalOnly,
+          provider: remoteLlm.provider,
+          cloudProvider: remoteLlm.cloudProvider,
+          cloudModel: remoteLlm.cloudModel,
+          cloudConsentAtUtc: remoteConsent,
+        );
+        acceptedCount++;
       }
     }
 
@@ -1548,6 +1946,7 @@ class TdayStore extends ChangeNotifier {
     'payments': _payments.map((p) => p.toJson()).toList(),
     'subscriptions': _subscriptions.map((s) => s.toJson()).toList(),
     'budgets': _budgets.map((b) => b.toJson()).toList(),
+    'debtLoans': _debtLoans.map((d) => d.toJson()).toList(),
     'todos': _todos.map((t) => t.toJson()).toList(),
     'habitLogs': _habitLogs.map((h) => h.toJson()).toList(),
     'quickNotes': _quickNotes.map((n) => n.toJson()).toList(),
@@ -1569,6 +1968,14 @@ class TdayStore extends ChangeNotifier {
     'selectedGoogleCalendarId': selectedGoogleCalendarId,
     'selectedGoogleCalendarIds': _selectedGoogleCalendarIds.toList(),
     'hasExplicitGoogleCalendarSelection': _hasExplicitGoogleCalendarSelection,
+    if (_calendarSelectionUpdatedAtUtc != null)
+      'calendarSelectionUpdatedAtUtc': _calendarSelectionUpdatedAtUtc!
+          .toUtc()
+          .toIso8601String(),
+    'tombstones': {
+      for (final e in _tombstones.entries)
+        e.key: e.value.toUtc().toIso8601String(),
+    },
     'knownGoogleCalendars': _knownGoogleCalendars
         .map((c) => c.toJson())
         .toList(),
@@ -1633,6 +2040,16 @@ class TdayStore extends ChangeNotifier {
         ..clear()
         ..addAll(
           budsRaw.whereType<Map<String, Object?>>().map(Budget.fromJson),
+        );
+    }
+    final debtLoansRaw = json['debtLoans'];
+    if (debtLoansRaw is List) {
+      _debtLoans
+        ..clear()
+        ..addAll(
+          debtLoansRaw.whereType<Map<String, Object?>>().map(
+            DebtLoanRecord.fromJson,
+          ),
         );
     }
     final todosRaw = json['todos'];
@@ -1807,6 +2224,12 @@ class TdayStore extends ChangeNotifier {
     _lastGoogleSyncAtUtc = lastSyncRaw == null
         ? null
         : DateTime.tryParse(lastSyncRaw);
+    final selUpdatedRaw = json['calendarSelectionUpdatedAtUtc'] as String?;
+    _calendarSelectionUpdatedAtUtc = selUpdatedRaw == null
+        ? null
+        : DateTime.tryParse(selUpdatedRaw)?.toUtc();
+    _tombstones.clear();
+    TdayStoreSyncHelper.mergeTombstones(_tombstones, json['tombstones']);
     notifyListeners();
   }
 
@@ -1846,17 +2269,19 @@ class TdayStore extends ChangeNotifier {
   }
 
   void saveDailyDiary(DailyDiary diary) {
+    _tombstones.remove('diary:${diary.dateKey}');
     final idx = _dailyDiaries.indexWhere((d) => d.dateKey == diary.dateKey);
     if (idx >= 0) {
       _dailyDiaries[idx] = diary;
     } else {
       _dailyDiaries.insert(0, diary);
     }
-    notifyListeners();
+    _commit();
   }
 
   void deleteDailyDiary(String dateKey) {
     _dailyDiaries.removeWhere((d) => d.dateKey == dateKey);
-    notifyListeners();
+    _tombstones['diary:$dateKey'] = _clock();
+    _commit();
   }
 }

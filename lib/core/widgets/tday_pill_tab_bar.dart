@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart';
@@ -12,8 +14,8 @@ class TdayPillTabItem<T> {
 }
 
 /// Unified floating pill tab bar with a Sky-to-Lavender gradient active pill
-/// border, matching Image 6 (`media_1797946587851_b3d8a9d4.png`).
-class TdayPillTabBar<T> extends StatelessWidget {
+/// border, smooth sliding indicator, and horizontal scroll on narrow widths.
+class TdayPillTabBar<T> extends StatefulWidget {
   const TdayPillTabBar({
     super.key,
     required this.items,
@@ -30,6 +32,72 @@ class TdayPillTabBar<T> extends StatelessWidget {
   final bool compact;
 
   @override
+  State<TdayPillTabBar<T>> createState() => _TdayPillTabBarState<T>();
+}
+
+class _TdayPillTabBarState<T> extends State<TdayPillTabBar<T>> {
+  final List<GlobalKey> _itemKeys = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _syncKeys();
+  }
+
+  @override
+  void didUpdateWidget(covariant TdayPillTabBar<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items.length != widget.items.length) {
+      _syncKeys();
+    }
+    if (oldWidget.selected != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollSelectedIntoView(),
+      );
+    }
+  }
+
+  void _syncKeys() {
+    while (_itemKeys.length < widget.items.length) {
+      _itemKeys.add(GlobalKey());
+    }
+    if (_itemKeys.length > widget.items.length) {
+      _itemKeys.removeRange(widget.items.length, _itemKeys.length);
+    }
+  }
+
+  void _scrollSelectedIntoView() {
+    if (!mounted) return;
+    final idx = widget.items.indexWhere((i) => i.value == widget.selected);
+    if (idx < 0 || idx >= _itemKeys.length) return;
+    final ctx = _itemKeys[idx].currentContext;
+    if (ctx == null) return;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.5,
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  double _minSlotWidth(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final maxChars = widget.items.fold<int>(
+      2,
+      (m, item) => math.max(m, item.label.length),
+    );
+    final base = widget.compact ? 30.0 : 44.0;
+    final perChar = widget.compact ? 8.5 : 10.0;
+    return ((base + maxChars * perChar) * textScale).clamp(
+      widget.compact ? 44.0 : 56.0,
+      116.0,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tday = context.tdayColors;
     final cs = Theme.of(context).colorScheme;
@@ -37,9 +105,11 @@ class TdayPillTabBar<T> extends StatelessWidget {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final duration = disableAnimations
         ? Duration.zero
-        : const Duration(milliseconds: 180);
-    final itemHeight = compact ? 32.0 : 36.0;
-    final selectedIndex = items.indexWhere((item) => item.value == selected);
+        : const Duration(milliseconds: 240);
+    final itemHeight = widget.compact ? 32.0 : 36.0;
+    final selectedIndex = widget.items.indexWhere(
+      (item) => item.value == widget.selected,
+    );
 
     Widget buildActivePill({Widget? child}) {
       return DecoratedBox(
@@ -69,24 +139,77 @@ class TdayPillTabBar<T> extends StatelessWidget {
       );
     }
 
-    Widget buildLabel(TdayPillTabItem<T> item, bool isSelected) {
+    Widget buildLabel(
+      TdayPillTabItem<T> item,
+      bool isSelected,
+      double itemWidth,
+    ) {
+      final hPad = itemWidth < 108
+          ? 6.0
+          : (widget.compact ? TdaySpace.s8 : TdaySpace.s12);
       return Center(
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? TdaySpace.s8 : TdaySpace.s12,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               item.label,
               maxLines: 1,
               softWrap: false,
-              style: (compact ? tt.labelMedium : tt.labelLarge)?.copyWith(
-                color: isSelected ? cs.onSurface : cs.onSurfaceVariant,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-              ),
+              style: (widget.compact ? tt.labelMedium : tt.labelLarge)
+                  ?.copyWith(
+                    color: isSelected ? cs.onSurface : cs.onSurfaceVariant,
+                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                  ),
             ),
           ),
+        ),
+      );
+    }
+
+    Widget buildTrackContent(double totalWidth, double itemWidth) {
+      final activeLeft = (selectedIndex < 0 ? 0 : selectedIndex) * itemWidth;
+      return SizedBox(
+        height: itemHeight,
+        width: totalWidth,
+        child: Stack(
+          children: [
+            if (selectedIndex >= 0)
+              AnimatedPositioned(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                left: activeLeft,
+                top: 0,
+                bottom: 0,
+                width: itemWidth,
+                child: buildActivePill(),
+              ),
+            Row(
+              children: [
+                for (var idx = 0; idx < widget.items.length; idx++)
+                  SizedBox(
+                    key: _itemKeys[idx],
+                    width: itemWidth,
+                    height: itemHeight,
+                    child: GestureDetector(
+                      key: widget.items[idx].key,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => widget.onChanged(widget.items[idx].value),
+                      child: Semantics(
+                        button: true,
+                        selected: widget.items[idx].value == widget.selected,
+                        label: widget.items[idx].label,
+                        child: buildLabel(
+                          widget.items[idx],
+                          widget.items[idx].value == widget.selected,
+                          itemWidth,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       );
     }
@@ -98,83 +221,44 @@ class TdayPillTabBar<T> extends StatelessWidget {
         borderRadius: BorderRadius.circular(TdayRadius.full),
         border: Border.all(color: tday.tabTrackBorder),
       ),
-      child: expand
-          ? LayoutBuilder(
-              builder: (context, constraints) {
-                final count = items.isEmpty ? 1 : items.length;
-                final hasFiniteWidth = constraints.maxWidth.isFinite;
-                final itemWidth = hasFiniteWidth
-                    ? constraints.maxWidth / count
-                    : 88.0;
-                final activeLeft =
-                    (selectedIndex < 0 ? 0 : selectedIndex) * itemWidth;
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final count = widget.items.isEmpty ? 1 : widget.items.length;
+          final hasFiniteWidth = constraints.maxWidth.isFinite;
+          final minSlotW = _minSlotWidth(context);
+          final minTotalW = minSlotW * count;
+          final needsScroll =
+              !widget.expand ||
+              !hasFiniteWidth ||
+              (count >= 5 && constraints.maxWidth < minTotalW);
 
-                return SizedBox(
-                  height: itemHeight,
-                  width: hasFiniteWidth ? constraints.maxWidth : null,
-                  child: Stack(
-                    children: [
-                      if (selectedIndex >= 0)
-                        AnimatedPositioned(
-                          duration: duration,
-                          curve: Curves.easeOutCubic,
-                          left: activeLeft,
-                          top: 0,
-                          bottom: 0,
-                          width: itemWidth,
-                          child: buildActivePill(),
-                        ),
-                      Row(
-                        children: [
-                          for (final item in items)
-                            Expanded(
-                              child: GestureDetector(
-                                key: item.key,
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => onChanged(item.value),
-                                child: Semantics(
-                                  button: true,
-                                  selected: item.value == selected,
-                                  label: item.label,
-                                  child: SizedBox(
-                                    height: itemHeight,
-                                    child: buildLabel(
-                                      item,
-                                      item.value == selected,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
+          if (!needsScroll) {
+            final itemWidth = constraints.maxWidth / count;
+            final track = buildTrackContent(constraints.maxWidth, itemWidth);
+            if (count <= 1) return track;
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (details) {
+                final vx = details.primaryVelocity ?? 0;
+                if (vx.abs() < 180 || selectedIndex < 0) return;
+                final nextIdx = vx < 0 ? selectedIndex + 1 : selectedIndex - 1;
+                if (nextIdx >= 0 && nextIdx < count) {
+                  widget.onChanged(widget.items[nextIdx].value);
+                }
               },
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final item in items)
-                  GestureDetector(
-                    key: item.key,
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onChanged(item.value),
-                    child: Semantics(
-                      button: true,
-                      selected: item.value == selected,
-                      label: item.label,
-                      child: SizedBox(
-                        height: itemHeight,
-                        child: item.value == selected
-                            ? buildActivePill(child: buildLabel(item, true))
-                            : buildLabel(item, false),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+              child: track,
+            );
+          }
+
+          final scrollItemWidth = minSlotW;
+          final totalWidth = scrollItemWidth * count;
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: buildTrackContent(totalWidth, scrollItemWidth),
+          );
+        },
+      ),
     );
   }
 }

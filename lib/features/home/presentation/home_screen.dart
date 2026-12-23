@@ -45,9 +45,8 @@ class HomeScreen extends ConsumerWidget {
     void openStats() => context.push(TdayRoute.stats);
     void openCalendar() => context.go(TdayRoute.calendar);
     void openSubscriptions() => context.go(TdayRoute.ledger);
-    void openDiary() => showModalBottomSheet<void>(
+    void openDiary() => showTdayAuthoringModal<void>(
       context: context,
-      isScrollControlled: true,
       builder: (_) => DiaryDetailSheet(initialDate: DateTime.now()),
     );
 

@@ -81,6 +81,19 @@ function Get-ApkSignerDn([string]$Apk) {
   return $null
 }
 
+function Get-AabSignerInfo([string]$Aab) {
+  if (-not $env:JAVA_HOME) {
+    $jdkLine = flutter config --list | Select-String 'jdk-dir:\s*(.+)$'
+    if ($jdkLine) { $env:JAVA_HOME = $jdkLine.Matches[0].Groups[1].Value.Trim() }
+  }
+  $jarsigner = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\jarsigner.exe' } else { 'jarsigner' }
+  $out = & $jarsigner -verify -verbose -certs $Aab 2>$null
+  if ($LASTEXITCODE -ne 0) { return @{ Verified = $false; Info = 'jarsigner verify failed' } }
+  $signedBy = $out | Select-String '^\s*X\.509,\s*(.+)$' | Select-Object -First 1
+  $info = if ($signedBy) { $signedBy.Matches[0].Groups[1].Value.Trim() } else { 'jar verified' }
+  return @{ Verified = $true; Info = $info }
+}
+
 function Build-Android([string]$OutDir, [string[]]$ExtraArgs) {
   # Out-Host keeps build logs on screen and out of the function's return value.
   flutter build apk --release @ExtraArgs | Out-Host
@@ -94,11 +107,28 @@ function Build-Android([string]$OutDir, [string[]]$ExtraArgs) {
   } elseif ($dn -match 'Android Debug') {
     Stop-Release "APK is signed with the debug key ($dn)."
   } else {
-    Write-Host "Signed by: $dn" -ForegroundColor Green
+    Write-Host "APK signed by: $dn" -ForegroundColor Green
   }
 
   $apkPath = Join-Path $OutDir "Tday-android-$Tag.apk"
   Copy-Item $builtApk $apkPath -Force -ErrorAction Stop
+
+  flutter build appbundle --release @ExtraArgs | Out-Host
+  if ($LASTEXITCODE -ne 0) { Stop-Release 'flutter build appbundle --release failed.' }
+  $builtAab = 'build/app/outputs/bundle/release/app-release.aab'
+  if (-not (Test-Path $builtAab)) { Stop-Release "Build output $builtAab not found." }
+
+  $aabSig = Get-AabSignerInfo $builtAab
+  if (-not $aabSig.Verified) {
+    Stop-Release "AAB signature verification failed ($($aabSig.Info))."
+  } elseif ($aabSig.Info -match 'Android Debug') {
+    Stop-Release "AAB is signed with the debug key ($($aabSig.Info))."
+  } else {
+    Write-Host "AAB signed by: $($aabSig.Info)" -ForegroundColor Green
+  }
+
+  $aabPath = Join-Path $OutDir "Tday-android-$Tag.aab"
+  Copy-Item $builtAab $aabPath -Force -ErrorAction Stop
   return $apkPath
 }
 
@@ -149,7 +179,9 @@ $buildName = $Tag.TrimStart('v')
 $verParts = $buildName.Split('.')
 while ($verParts.Count -lt 3) { $verParts += '0' }
 $buildName = ($verParts[0..2]) -join '.'
-$buildNumber = (git rev-list --count HEAD).Trim()
+[int]$commitCount = (git rev-list --count HEAD).Trim()
+# :app uses the 1xxxx versionCode band (Play Console monotonic > 54; :wear uses 2xxxx).
+$buildNumber = if ($commitCount -lt 10000) { 10000 + $commitCount } else { $commitCount }
 
 $flutterArgs = @("--build-name=$buildName", "--build-number=$buildNumber")
 if ($DefinesFile -and (Test-Path $DefinesFile)) {

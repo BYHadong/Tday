@@ -82,6 +82,19 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
       return;
     }
 
+    final account = await ref.read(googleOAuthSessionProvider).currentAccount();
+    if (account == null) {
+      state = state.copyWith(
+        isSyncing: false,
+        calendars: state.calendars.isNotEmpty
+            ? state.calendars
+            : _store.knownGoogleCalendars,
+        lastError: '이 기기에서 Google 계정 다시 로그인이 필요합니다.',
+        needsReauth: true,
+      );
+      return;
+    }
+
     await _flushPendingOps(calendarEnabled: calOn, tasksEnabled: tasksOn);
 
     var calendars = state.calendars;
@@ -170,6 +183,7 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
       }
     }
 
+    final uniqueErrors = errors.toSet().toList();
     state = state.copyWith(
       isSyncing: false,
       calendars: calendars,
@@ -177,8 +191,8 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
       lastSyncedAtUtc: anySuccess
           ? DateTime.now().toUtc()
           : state.lastSyncedAtUtc,
-      lastError: errors.isEmpty ? null : errors.join('\n'),
-      clearError: errors.isEmpty,
+      lastError: uniqueErrors.isEmpty ? null : uniqueErrors.join('\n'),
+      clearError: uniqueErrors.isEmpty,
       needsReauth: needsReauth,
     );
   }
@@ -216,6 +230,15 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
   }) async {
     if (!enabled || item.type == TodoType.habit) return;
     _store.markScheduleDirty(item.id);
+    final account = await ref.read(googleOAuthSessionProvider).currentAccount();
+    if (account == null) {
+      _store.enqueueGoogleOp({'op': 'upsert', 'scheduleId': item.id});
+      state = state.copyWith(
+        lastError: '이 기기에서 Google 계정 다시 로그인이 필요합니다.',
+        needsReauth: true,
+      );
+      return;
+    }
     try {
       final TodoSchedule synced;
       if (item.type == TodoType.schedule) {
@@ -239,6 +262,21 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
 
   Future<void> pushDelete(TodoSchedule item, {bool enabled = true}) async {
     if (!enabled || item.externalId == null) return;
+    final account = await ref.read(googleOAuthSessionProvider).currentAccount();
+    if (account == null) {
+      _store.enqueueGoogleOp({
+        'op': 'delete',
+        'scheduleId': item.id,
+        'type': item.type.name,
+        'externalId': item.externalId,
+        'externalCalendarId': item.externalCalendarId,
+      });
+      state = state.copyWith(
+        lastError: '이 기기에서 Google 계정 다시 로그인이 필요합니다.',
+        needsReauth: true,
+      );
+      return;
+    }
     try {
       if (item.type == TodoType.schedule) {
         final calId =

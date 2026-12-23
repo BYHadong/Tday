@@ -5,7 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
+import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
+import '../../../core/platform/oauth/oauth_config.dart';
 import '../../../core/platform/platform.dart';
+import '../../integrations/data/integration_settings.dart';
 import '../domain/pairing_secrets.dart';
 import 'lan_device_identity.dart';
 import 'lan_providers.dart';
@@ -24,6 +28,9 @@ class LanHubState {
     this.hubId = '',
     this.hubName = '',
     this.failure,
+    this.firewallBlocked = false,
+    this.fixingFirewall = false,
+    this.firewallProfileLabel = '',
   });
 
   final LanHubStatus status;
@@ -34,6 +41,9 @@ class LanHubState {
   final String hubId;
   final String hubName;
   final LanFailureKind? failure;
+  final bool firewallBlocked;
+  final bool fixingFirewall;
+  final String firewallProfileLabel;
 
   /// The QR payload, or `null` while the hub cannot be reached by a phone.
   LanPairingPayload? get pairingPayload {
@@ -58,6 +68,9 @@ class LanHubState {
     String? hubName,
     LanFailureKind? failure,
     bool clearFailure = false,
+    bool? firewallBlocked,
+    bool? fixingFirewall,
+    String? firewallProfileLabel,
   }) {
     return LanHubState(
       status: status ?? this.status,
@@ -68,6 +81,9 @@ class LanHubState {
       hubId: hubId ?? this.hubId,
       hubName: hubName ?? this.hubName,
       failure: clearFailure ? null : (failure ?? this.failure),
+      firewallBlocked: firewallBlocked ?? this.firewallBlocked,
+      fixingFirewall: fixingFirewall ?? this.fixingFirewall,
+      firewallProfileLabel: firewallProfileLabel ?? this.firewallProfileLabel,
     );
   }
 }
@@ -77,6 +93,7 @@ class LanHubState {
 class LanHubController extends Notifier<LanHubState>
     implements LanRequestHandler {
   late PairingCodeGate _gate;
+  String _resolvedGoogleServerClientId = '';
 
   LanSyncService get _service => ref.read(lanSyncServiceProvider);
   TdayStore get _store => ref.read(tdayStoreProvider);
@@ -100,6 +117,14 @@ class LanHubController extends Notifier<LanHubState>
       final port = await _service.startServer(handler: this);
       final addresses = await _service.listLanAddresses();
       final name = await _service.localDeviceName();
+      try {
+        final oauthCfg = await OAuthClientConfig.resolve(
+          secretStore: ref.read(secretStoreProvider),
+        );
+        _resolvedGoogleServerClientId = oauthCfg.googleServerClientId;
+      } catch (_) {
+        _resolvedGoogleServerClientId = '';
+      }
       state = state.copyWith(
         status: LanHubStatus.running,
         port: port,
@@ -108,6 +133,7 @@ class LanHubController extends Notifier<LanHubState>
         hubId: ensureLocalDeviceId(_store, ref.read(pairingSecretsProvider)),
         hubName: name,
       );
+      unawaited(_checkFirewall(port));
     } on LanSyncException catch (e) {
       state = state.copyWith(status: LanHubStatus.failed, failure: e.kind);
     } on Object catch (e) {
@@ -134,7 +160,33 @@ class LanHubController extends Notifier<LanHubState>
       hubId: state.hubId,
       hubName: state.hubName,
       failure: state.failure,
+      firewallBlocked: state.firewallBlocked,
+      fixingFirewall: state.fixingFirewall,
+      firewallProfileLabel: state.firewallProfileLabel,
     );
+    if (state.port > 0) {
+      unawaited(_checkFirewall(state.port));
+    }
+  }
+
+  Future<void> _checkFirewall(int port) async {
+    final fw = await WindowsFirewallHelper.checkHubFirewall(port: port);
+    state = state.copyWith(
+      firewallBlocked: fw.isBlockedOnActiveProfile,
+      firewallProfileLabel: fw.activeCategoriesLabel,
+    );
+  }
+
+  /// Opens the Windows UAC prompt to allow inbound Tday LAN traffic on
+  /// Private, Public, and Domain profiles.
+  Future<bool> allowWindowsFirewall() async {
+    final port = state.port > 0 ? state.port : kTdayDefaultLanPort;
+    state = state.copyWith(fixingFirewall: true);
+    final allowed = await WindowsFirewallHelper.requestAllowFirewall(
+      port: port,
+    );
+    state = state.copyWith(fixingFirewall: false, firewallBlocked: !allowed);
+    return allowed;
   }
 
   /// Shows the QR for [host] when the PC has several network adapters.
@@ -188,6 +240,10 @@ class LanHubController extends Notifier<LanHubState>
         .firstOrNull;
     if (device == null) return null;
     final merged = _store.mergeSyncPayload(payload);
+    final remoteInt = TdayStoreSyncHelper.extractIntegrationSettings(payload);
+    if (remoteInt != null) {
+      unawaited(_applyRemoteIntegrationSettings(remoteInt));
+    }
     _store.upsertPairedDevice(
       device.copyWith(
         host: remoteHost.isEmpty ? device.host : remoteHost,
@@ -200,10 +256,47 @@ class LanHubController extends Notifier<LanHubState>
       _store.updateAppSettings(settings.copyWith(isLanConnected: true));
     }
     return {
-      ..._store.buildSyncPayload(),
+      ..._store.buildSyncPayload(
+        integrationSettings: _buildOutgoingIntegrationSettingsJson(),
+      ),
       'acceptedCount': merged.acceptedCount,
       'protectedCount': merged.protectedCount,
     };
+  }
+
+  Map<String, Object?> _buildOutgoingIntegrationSettingsJson() {
+    final json = ref.read(integrationSettingsProvider).toJson();
+    final override = json['googleServerClientIdOverride'] as String?;
+    if ((override == null || override.trim().isEmpty) &&
+        _resolvedGoogleServerClientId.isNotEmpty) {
+      json['googleServerClientIdOverride'] = _resolvedGoogleServerClientId;
+    }
+    return json;
+  }
+
+  Future<void> _applyRemoteIntegrationSettings(
+    Map<String, Object?> remoteInt,
+  ) async {
+    final changed = await ref
+        .read(integrationSettingsProvider.notifier)
+        .mergeRemoteJson(remoteInt);
+    if (!changed) return;
+    try {
+      final updated = ref.read(integrationSettingsProvider);
+      final scheduler = ref.read(cloudBackupSchedulerProvider.notifier);
+      await scheduler.setTargetEnabled(
+        CloudBackupTargetId.googleDrive,
+        updated.googleDriveBackupEnabled,
+        syncSettings: false,
+      );
+      await scheduler.setTargetEnabled(
+        CloudBackupTargetId.oneDrive,
+        updated.oneDriveBackupEnabled,
+        syncSettings: false,
+      );
+    } catch (_) {
+      // Ignore missing secretStore binding in headless unit tests.
+    }
   }
 }
 

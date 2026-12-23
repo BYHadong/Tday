@@ -71,4 +71,24 @@ void main() {
       expect(drawer.selectedIndex, 4);
     },
   );
+
+  testWidgets(
+    'Fold 768x900 respects bottom taskbar viewPadding and systemGestureInsets without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(768, 900);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+      tester.view.padding = const FakeViewPadding(bottom: 48);
+      tester.view.systemGestureInsets = const FakeViewPadding(bottom: 64);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(tdayRoutedApp(deepLink: '#/calendar'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavigationRail), findsOneWidget);
+      final railBox = tester.getRect(find.byType(NavigationRail));
+      expect(railBox.bottom, lessThanOrEqualTo(900 - 48));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

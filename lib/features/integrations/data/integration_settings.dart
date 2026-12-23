@@ -18,6 +18,7 @@ class IntegrationSettings {
     this.googleDesktopClientIdOverride,
     this.googleServerClientIdOverride,
     this.msClientIdOverride,
+    this.updatedAtUtc,
   });
 
   final bool googleDriveBackupEnabled;
@@ -28,6 +29,7 @@ class IntegrationSettings {
   final String? googleDesktopClientIdOverride;
   final String? googleServerClientIdOverride;
   final String? msClientIdOverride;
+  final DateTime? updatedAtUtc;
 
   IntegrationSettings copyWith({
     bool? googleDriveBackupEnabled,
@@ -41,6 +43,7 @@ class IntegrationSettings {
     bool clearGoogleServerClientIdOverride = false,
     String? msClientIdOverride,
     bool clearMsClientIdOverride = false,
+    DateTime? updatedAtUtc,
   }) {
     return IntegrationSettings(
       googleDriveBackupEnabled:
@@ -62,6 +65,7 @@ class IntegrationSettings {
       msClientIdOverride: clearMsClientIdOverride
           ? null
           : (msClientIdOverride ?? this.msClientIdOverride),
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
     );
   }
 
@@ -76,6 +80,8 @@ class IntegrationSettings {
     if (googleServerClientIdOverride != null)
       'googleServerClientIdOverride': googleServerClientIdOverride,
     if (msClientIdOverride != null) 'msClientIdOverride': msClientIdOverride,
+    if (updatedAtUtc != null)
+      'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
   };
 
   factory IntegrationSettings.fromJson(Map<String, dynamic> json) {
@@ -92,6 +98,9 @@ class IntegrationSettings {
       googleServerClientIdOverride:
           json['googleServerClientIdOverride'] as String?,
       msClientIdOverride: json['msClientIdOverride'] as String?,
+      updatedAtUtc: json['updatedAtUtc'] is String
+          ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()
+          : null,
     );
   }
 }
@@ -110,40 +119,83 @@ class IntegrationSettingsNotifier extends Notifier<IntegrationSettings> {
       _loadFuture ?? (_loadFuture = _load());
 
   Future<IntegrationSettings> _load() async {
-    final store = ref.read(secretStoreProvider);
-    final raw = await store.read(_storageKey);
-    if (raw == null || raw.isEmpty) return state;
     try {
+      final store = ref.read(secretStoreProvider);
+      final raw = await store.read(_storageKey);
+      if (raw == null || raw.isEmpty) return state;
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
         state = IntegrationSettings.fromJson(decoded);
       }
     } catch (_) {
-      // Ignore malformed settings and keep defaults.
+      // Ignore missing platform bindings or malformed settings and keep defaults.
     }
     return state;
   }
 
   Future<void> _save(IntegrationSettings next) async {
-    state = next;
-    final store = ref.read(secretStoreProvider);
-    await store.write(_storageKey, jsonEncode(next.toJson()));
+    final stamped = next.copyWith(
+      updatedAtUtc: next.updatedAtUtc ?? DateTime.now().toUtc(),
+    );
+    state = stamped;
+    try {
+      final store = ref.read(secretStoreProvider);
+      await store.write(_storageKey, jsonEncode(stamped.toJson()));
+    } catch (_) {
+      // Ignore missing platform bindings in headless unit tests.
+    }
   }
 
-  Future<void> setGoogleDriveBackupEnabled(bool enabled) =>
-      _save(state.copyWith(googleDriveBackupEnabled: enabled));
+  /// Merges remote integration settings when the remote timestamp is newer.
+  Future<bool> mergeRemoteJson(Map<String, Object?> remoteJson) async {
+    await ensureLoaded();
+    final remote = IntegrationSettings.fromJson(
+      Map<String, dynamic>.from(remoteJson),
+    );
+    final localUpdated = state.updatedAtUtc;
+    final remoteUpdated = remote.updatedAtUtc;
+    if (localUpdated != null &&
+        (remoteUpdated == null || !remoteUpdated.isAfter(localUpdated))) {
+      return false;
+    }
+    await _save(remote);
+    return true;
+  }
 
-  Future<void> setOneDriveBackupEnabled(bool enabled) =>
-      _save(state.copyWith(oneDriveBackupEnabled: enabled));
+  Future<void> setGoogleDriveBackupEnabled(bool enabled) => _save(
+    state.copyWith(
+      googleDriveBackupEnabled: enabled,
+      updatedAtUtc: DateTime.now().toUtc(),
+    ),
+  );
 
-  Future<void> setGoogleCalendarEnabled(bool enabled) =>
-      _save(state.copyWith(googleCalendarEnabled: enabled));
+  Future<void> setOneDriveBackupEnabled(bool enabled) => _save(
+    state.copyWith(
+      oneDriveBackupEnabled: enabled,
+      updatedAtUtc: DateTime.now().toUtc(),
+    ),
+  );
 
-  Future<void> setGoogleTasksEnabled(bool enabled) =>
-      _save(state.copyWith(googleTasksEnabled: enabled));
+  Future<void> setGoogleCalendarEnabled(bool enabled) => _save(
+    state.copyWith(
+      googleCalendarEnabled: enabled,
+      updatedAtUtc: DateTime.now().toUtc(),
+    ),
+  );
 
-  Future<void> setGmailSuggestionsEnabled(bool enabled) =>
-      _save(state.copyWith(gmailSuggestionsEnabled: enabled));
+  Future<void> setGoogleTasksEnabled(bool enabled) => _save(
+    state.copyWith(
+      googleTasksEnabled: enabled,
+      updatedAtUtc: DateTime.now().toUtc(),
+    ),
+  );
+
+  Future<void> setGmailSuggestionsEnabled(bool enabled) => _save(
+    state.copyWith(
+      gmailSuggestionsEnabled: enabled,
+      updatedAtUtc: DateTime.now().toUtc(),
+    ),
+  );
 
   Future<void> clearGoogleServices() => _save(
     state.copyWith(
@@ -151,11 +203,16 @@ class IntegrationSettingsNotifier extends Notifier<IntegrationSettings> {
       googleCalendarEnabled: false,
       googleTasksEnabled: false,
       gmailSuggestionsEnabled: false,
+      updatedAtUtc: DateTime.now().toUtc(),
     ),
   );
 
-  Future<void> clearMicrosoftServices() =>
-      _save(state.copyWith(oneDriveBackupEnabled: false));
+  Future<void> clearMicrosoftServices() => _save(
+    state.copyWith(
+      oneDriveBackupEnabled: false,
+      updatedAtUtc: DateTime.now().toUtc(),
+    ),
+  );
 
   Future<void> setClientIdOverrides({
     String? googleDesktopClientId,
@@ -173,6 +230,7 @@ class IntegrationSettingsNotifier extends Notifier<IntegrationSettings> {
         clearGoogleServerClientIdOverride: server == null || server.isEmpty,
         msClientIdOverride: ms,
         clearMsClientIdOverride: ms == null || ms.isEmpty,
+        updatedAtUtc: DateTime.now().toUtc(),
       ),
     );
   }

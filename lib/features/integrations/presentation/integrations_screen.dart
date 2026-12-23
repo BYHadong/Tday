@@ -7,6 +7,7 @@ import '../../../core/data/data.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
+import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../core/platform/secret_store.dart';
@@ -340,6 +341,11 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
                   syncSettings: false,
                 );
             await notifier.setGoogleDriveBackupEnabled(enabled);
+            if (enabled) {
+              unawaited(
+                ref.read(googleDriveLiveSyncProvider.notifier).syncNow(),
+              );
+            }
           },
         );
       case IntegrationAppId.googleCalendar:
@@ -548,11 +554,17 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
     final isWide = MediaQuery.sizeOf(context).width >= 1024;
     final hideAppBar = TdayDesktopShellScope.isActive(context) && isWide;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final activeSelectedApp =
+        !isWide &&
+            (_selectedApp == IntegrationAppId.geminiApi ||
+                _selectedApp == IntegrationAppId.localAi)
+        ? null
+        : _selectedApp;
 
     return PopScope(
-      canPop: _selectedApp == null,
+      canPop: activeSelectedApp == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selectedApp != null) {
+        if (!didPop && activeSelectedApp != null) {
           setState(() => _selectedApp = null);
         }
       },
@@ -565,17 +577,18 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
                 ? Duration.zero
                 : const Duration(milliseconds: 200),
             switchInCurve: Curves.easeOutCubic,
-            child: _selectedApp != null
+            child: activeSelectedApp != null
                 ? IntegrationAppDetailView(
-                    key: ValueKey('detail_${_selectedApp!.name}'),
-                    appId: _selectedApp!,
+                    key: ValueKey('detail_${activeSelectedApp.name}'),
+                    appId: activeSelectedApp,
                     googleAccount: _googleAccount,
                     microsoftAccount: _microsoftAccount,
                     settings: settings,
                     isBusy: _googleBusy || _microsoftBusy,
                     onBack: () => setState(() => _selectedApp = null),
-                    onToggleEnabled: (v) => _handleAppToggle(_selectedApp!, v),
-                    onDeleteApp: () => _handleAppDelete(_selectedApp!),
+                    onToggleEnabled: (v) =>
+                        _handleAppToggle(activeSelectedApp, v),
+                    onDeleteApp: () => _handleAppDelete(activeSelectedApp),
                     onGrantMissingScopes: _grantGoogleServiceScopes,
                     onToggleByok: _toggleByok,
                   )
@@ -640,9 +653,11 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         subtitle: '암호화 백업(.tdayenc) 자동 저장 및 복원',
         isEnabled: settings.googleDriveBackupEnabled,
         statusLabel: settings.googleDriveBackupEnabled
-            ? (driveMissingScope ? '권한 필요' : '연결됨')
+            ? (!isGoogleConnected
+                  ? 'PC 연동 · 로그인'
+                  : (driveMissingScope ? '권한 필요' : '연결됨'))
             : null,
-        statusIsError: driveMissingScope,
+        statusIsError: isGoogleConnected && driveMissingScope,
         onTap: () =>
             setState(() => _selectedApp = IntegrationAppId.googleDrive),
         onToggle: (v) => _handleAppToggle(IntegrationAppId.googleDrive, v),
@@ -655,9 +670,11 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         subtitle: '일정 양방향 동기화 및 프로필별 색상 구분',
         isEnabled: settings.googleCalendarEnabled,
         statusLabel: settings.googleCalendarEnabled
-            ? (calMissingScope ? '권한 필요' : '연결됨')
+            ? (!isGoogleConnected
+                  ? 'PC 연동 · 로그인'
+                  : (calMissingScope ? '권한 필요' : '연결됨'))
             : null,
-        statusIsError: calMissingScope,
+        statusIsError: isGoogleConnected && calMissingScope,
         onTap: () =>
             setState(() => _selectedApp = IntegrationAppId.googleCalendar),
         onToggle: (v) => _handleAppToggle(IntegrationAppId.googleCalendar, v),
@@ -670,9 +687,11 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         subtitle: '할 일 목록 실시간 양방향 동기화',
         isEnabled: settings.googleTasksEnabled,
         statusLabel: settings.googleTasksEnabled
-            ? (tasksMissingScope ? '권한 필요' : '연결됨')
+            ? (!isGoogleConnected
+                  ? 'PC 연동 · 로그인'
+                  : (tasksMissingScope ? '권한 필요' : '연결됨'))
             : null,
-        statusIsError: tasksMissingScope,
+        statusIsError: isGoogleConnected && tasksMissingScope,
         onTap: () =>
             setState(() => _selectedApp = IntegrationAppId.googleTasks),
         onToggle: (v) => _handleAppToggle(IntegrationAppId.googleTasks, v),
@@ -685,9 +704,11 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         subtitle: '최근 메일에서 일정 후보 자동 추출 (읽기 전용)',
         isEnabled: settings.gmailSuggestionsEnabled,
         statusLabel: settings.gmailSuggestionsEnabled
-            ? (gmailMissingScope ? '권한 필요' : '연결됨')
+            ? (!isGoogleConnected
+                  ? 'PC 연동 · 로그인'
+                  : (gmailMissingScope ? '권한 필요' : '연결됨'))
             : null,
-        statusIsError: gmailMissingScope,
+        statusIsError: isGoogleConnected && gmailMissingScope,
         onTap: () => setState(() => _selectedApp = IntegrationAppId.gmail),
         onToggle: (v) => _handleAppToggle(IntegrationAppId.gmail, v),
         onDelete: () => _handleAppDelete(IntegrationAppId.gmail),
@@ -722,49 +743,52 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         onToggle: (v) => _handleAppToggle(IntegrationAppId.microsoftTodo, v),
         onDelete: () => _handleAppDelete(IntegrationAppId.microsoftTodo),
       ),
-      _ServiceHubTile(
-        appId: IntegrationAppId.geminiApi,
-        brandKind: BrandServiceKind.gemini,
-        title: 'Gemini API',
-        subtitle: 'BYOK 클라우드 AI 추론 및 일정/지출 파싱',
-        isEnabled: !store.llmConfig.isLocalOnly,
-        statusLabel: !store.llmConfig.isLocalOnly ? '연결됨' : null,
-        onTap: () => setState(() => _selectedApp = IntegrationAppId.geminiApi),
-        onToggle: (v) => _handleAppToggle(IntegrationAppId.geminiApi, v),
-        onDelete: () => _handleAppDelete(IntegrationAppId.geminiApi),
-      ),
-      _ServiceHubTile(
-        appId: IntegrationAppId.localAi,
-        brandKind: BrandServiceKind.localAi,
-        title: 'Local AI Engine',
-        subtitle: 'Qwen2.5 / Gemma4 온디바이스 100% 로컬 추론',
-        isEnabled:
-            ref.watch(llmRuntimeProvider).connection ==
-            OllamaConnection.connected,
-        statusLabel: switch (ref.watch(llmRuntimeProvider).connection) {
-          OllamaConnection.connected => '연결됨',
-          OllamaConnection.checking => '확인 중',
-          OllamaConnection.notRunning => '로컬 준비',
-        },
-        statusBgColor:
-            ref.watch(llmRuntimeProvider).connection ==
-                OllamaConnection.connected
-            ? tday.mint
-            : null,
-        statusFgColor:
-            ref.watch(llmRuntimeProvider).connection ==
-                OllamaConnection.connected
-            ? tday.onPastel
-            : null,
-        onTap: () {
-          setState(() => _selectedApp = IntegrationAppId.localAi);
-          final runtime = ref.read(llmRuntimeProvider.notifier);
-          runtime.refresh();
-          runtime.detectHardware();
-        },
-        onToggle: (v) => _handleAppToggle(IntegrationAppId.localAi, v),
-        onDelete: () => _handleAppDelete(IntegrationAppId.localAi),
-      ),
+      if (isWide) ...[
+        _ServiceHubTile(
+          appId: IntegrationAppId.geminiApi,
+          brandKind: BrandServiceKind.gemini,
+          title: 'Gemini API',
+          subtitle: 'BYOK 클라우드 AI 추론 및 일정/지출 파싱',
+          isEnabled: !store.llmConfig.isLocalOnly,
+          statusLabel: !store.llmConfig.isLocalOnly ? '연결됨' : null,
+          onTap: () =>
+              setState(() => _selectedApp = IntegrationAppId.geminiApi),
+          onToggle: (v) => _handleAppToggle(IntegrationAppId.geminiApi, v),
+          onDelete: () => _handleAppDelete(IntegrationAppId.geminiApi),
+        ),
+        _ServiceHubTile(
+          appId: IntegrationAppId.localAi,
+          brandKind: BrandServiceKind.localAi,
+          title: 'Local AI Engine',
+          subtitle: 'Qwen2.5 / Gemma4 온디바이스 100% 로컬 추론',
+          isEnabled:
+              ref.watch(llmRuntimeProvider).connection ==
+              OllamaConnection.connected,
+          statusLabel: switch (ref.watch(llmRuntimeProvider).connection) {
+            OllamaConnection.connected => '연결됨',
+            OllamaConnection.checking => '확인 중',
+            OllamaConnection.notRunning => '로컬 준비',
+          },
+          statusBgColor:
+              ref.watch(llmRuntimeProvider).connection ==
+                  OllamaConnection.connected
+              ? tday.mint
+              : null,
+          statusFgColor:
+              ref.watch(llmRuntimeProvider).connection ==
+                  OllamaConnection.connected
+              ? tday.onPastel
+              : null,
+          onTap: () {
+            setState(() => _selectedApp = IntegrationAppId.localAi);
+            final runtime = ref.read(llmRuntimeProvider.notifier);
+            runtime.refresh();
+            runtime.detectHardware();
+          },
+          onToggle: (v) => _handleAppToggle(IntegrationAppId.localAi, v),
+          onDelete: () => _handleAppDelete(IntegrationAppId.localAi),
+        ),
+      ],
     ];
 
     return Align(
@@ -834,14 +858,16 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
                     const Divider(),
                     const SizedBox(height: TdaySpace.s16),
                     Text(
-                      'Cloud & AI',
+                      isWide ? 'Cloud & AI' : 'Microsoft Cloud',
                       style: tt.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: TdaySpace.s4),
                     Text(
-                      '클라우드 암호화 백업 스토리지 및 온디바이스/클라우드 AI 추론 엔진을 관리합니다.',
+                      isWide
+                          ? '클라우드 암호화 백업 스토리지 및 온디바이스/클라우드 AI 추론 엔진을 관리합니다.'
+                          : 'Microsoft 클라우드 암호화 백업 및 할 일 동기화를 관리합니다.',
                       style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                     ),
                     if (_microsoftBusy) ...[

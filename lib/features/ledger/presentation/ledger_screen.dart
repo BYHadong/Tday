@@ -9,6 +9,7 @@ import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import 'ledger_dialogs.dart';
+import 'ledger_expense_overview.dart';
 import 'ledger_widgets.dart';
 
 enum LedgerSegment { expenses, subscriptions, budgets }
@@ -28,50 +29,78 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   LedgerSegment _segment = LedgerSegment.expenses;
   String _searchQuery = '';
   String _selectedCategoryId = 'all';
-  String _statusFilter = 'all'; // all | normal | dutch | cancelled | review
-  bool _monthOnlyFilter = false;
+  String _statusFilter =
+      'all'; // all | normal | inflow | dutch | cancelled | review
+  bool _monthOnlyFilter = true;
+  bool _calendarExpanded = false;
+  bool _desktopTableMode = false;
+  DateTime? _selectedDateFilter;
+  late DateTime _focusedMonth;
   final Set<String> _selectedIds = {};
 
   DateTime get _nowUtc => (widget.clock ?? defaultClock)();
 
-  String get _monthKey {
+  @override
+  void initState() {
+    super.initState();
     final local = _nowUtc.toLocal();
-    return '${local.year}-${local.month.toString().padLeft(2, '0')}';
+    _focusedMonth = DateTime(local.year, local.month, 1);
   }
 
-  List<PaymentLog> _filteredPayments() {
-    final q = _searchQuery.trim().toLowerCase();
-    final nowLocal = _nowUtc.toLocal();
-    return _store.payments.where((p) {
-      if (_monthOnlyFilter) {
-        final local = p.timestampUtc.toLocal();
-        if (local.year != nowLocal.year || local.month != nowLocal.month) {
-          return false;
-        }
-      }
-      if (q.isNotEmpty &&
-          !p.merchant.toLowerCase().contains(q) &&
-          !p.memo.toLowerCase().contains(q)) {
-        return false;
-      }
-      if (_selectedCategoryId != 'all' && p.categoryId != _selectedCategoryId) {
-        return false;
-      }
-      if (_statusFilter == 'normal' && (p.isCancelled || p.isRefund)) {
-        return false;
-      }
-      if (_statusFilter == 'dutch' && !p.isDutchPay) {
-        return false;
-      }
-      if (_statusFilter == 'cancelled' && !p.isCancelled && !p.isRefund) {
-        return false;
-      }
-      if (_statusFilter == 'review' && !p.lowConfidenceReview) {
-        return false;
-      }
-      return true;
-    }).toList();
+  String get _monthKey =>
+      '${_focusedMonth.year}-${_focusedMonth.month.toString().padLeft(2, '0')}';
+
+  void _changeFocusedMonth(int delta) {
+    setState(() {
+      _focusedMonth = DateTime(
+        _focusedMonth.year,
+        _focusedMonth.month + delta,
+        1,
+      );
+      _selectedDateFilter = null;
+    });
   }
+
+  Future<void> _pickFocusedMonth() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _focusedMonth,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _focusedMonth = DateTime(picked.year, picked.month, 1);
+      _selectedDateFilter = null;
+    });
+  }
+
+  void _toggleSelectedDate(DateTime day) {
+    setState(() {
+      if (_selectedDateFilter != null &&
+          _selectedDateFilter!.year == day.year &&
+          _selectedDateFilter!.month == day.month &&
+          _selectedDateFilter!.day == day.day) {
+        _selectedDateFilter = null;
+      } else {
+        _selectedDateFilter = DateTime(day.year, day.month, day.day);
+      }
+    });
+  }
+
+  List<LedgerFeedEntry> _filteredEntries() => buildLedgerFeedEntries(
+    payments: _store.payments,
+    debtLoans: _store.debtLoans,
+    focusedMonth: _focusedMonth,
+    monthOnlyFilter: _monthOnlyFilter,
+    selectedDateFilter: _selectedDateFilter,
+    searchQuery: _searchQuery,
+    selectedCategoryId: _selectedCategoryId,
+    statusFilter: _statusFilter,
+  );
+
+  List<PaymentLog> _filteredPaymentsForTable(List<LedgerFeedEntry> entries) =>
+      entries.map((e) => e.payment).whereType<PaymentLog>().toList();
 
   void _openReviewDialog(List<PaymentLog> items) {
     showTdayAuthoringModal<void>(
@@ -116,6 +145,13 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         monthKey: _monthKey,
         initialCategoryId: initialCategoryId,
       ),
+    );
+  }
+
+  void _openDebtLoanDialog([DebtLoanRecord? existing]) {
+    showTdayAuthoringModal<void>(
+      context: context,
+      builder: (_) => DebtLoanEditDialog(store: _store, existing: existing),
     );
   }
 
@@ -185,14 +221,85 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     required bool isMobile,
     required double maxHeight,
   }) {
-    final payments = _filteredPayments();
+    final entries = _filteredEntries();
+    final tablePayments = _filteredPaymentsForTable(entries);
     final lowConfidence = _store.payments
         .where((p) => p.lowConfidenceReview)
         .toList();
     final duplicateGroups = _store.findDuplicatePayments();
     final totalProgress = _store.monthlyTotalBudgetProgress(_monthKey);
+    final nowLocal = _nowUtc.toLocal();
     final pad = isMobile ? TdaySpace.s16 : TdaySpace.s24;
-    final useInnerScroll = maxHeight.isFinite && maxHeight >= 500;
+    final useInnerScroll = isDesktop && maxHeight.isFinite && maxHeight >= 500;
+
+    final heroCard = TdayLedgerOverviewHeroCard(
+      focusedMonth: _focusedMonth,
+      nowLocal: nowLocal,
+      payments: _store.payments,
+      debtLoans: _store.debtLoans,
+      categories: _store.categories,
+      budgetLimit: totalProgress.limit,
+      selectedCategoryId: _selectedCategoryId,
+      selectedDateFilter: _selectedDateFilter,
+      calendarExpanded: isDesktop ? true : _calendarExpanded,
+      onChangeMonth: _changeFocusedMonth,
+      onPickMonth: _pickFocusedMonth,
+      onOpenStats: () => context.go(TdayRoute.stats),
+      onToggleCategory: (catId) => setState(() => _selectedCategoryId = catId),
+      onToggleCalendarExpanded: () =>
+          setState(() => _calendarExpanded = !_calendarExpanded),
+      onSelectDate: _toggleSelectedDate,
+    );
+
+    final filterStrip = LedgerExpenseFilterStrip(
+      isDesktop: isDesktop,
+      categories: _store.categories,
+      selectedCategoryId: _selectedCategoryId,
+      statusFilter: _statusFilter,
+      monthOnlyFilter: _monthOnlyFilter,
+      focusedMonth: _focusedMonth,
+      selectedDateFilter: _selectedDateFilter,
+      reviewCount: lowConfidence.length,
+      desktopTableMode: _desktopTableMode,
+      selectedIds: _selectedIds,
+      onSearchChanged: (v) => setState(() => _searchQuery = v),
+      onStatusChanged: (v) => setState(() => _statusFilter = v),
+      onCategoryChanged: (v) => setState(() => _selectedCategoryId = v),
+      onMonthOnlyChanged: (v) => setState(() {
+        _monthOnlyFilter = v;
+        if (!v) _selectedDateFilter = null;
+      }),
+      onClearDateFilter: () => setState(() => _selectedDateFilter = null),
+      onToggleDesktopTableMode: (v) => setState(() {
+        _desktopTableMode = v;
+        if (!v) _selectedIds.clear();
+      }),
+      onBulkChangeCategory: _bulkChangeCategory,
+      onBulkDeleteSelected: _bulkDeleteSelected,
+    );
+
+    final banners = <Widget>[
+      if (duplicateGroups.isNotEmpty) ...[
+        const SizedBox(height: TdaySpace.s12),
+        DuplicatePaymentBanner(
+          groupCount: duplicateGroups.length,
+          onTap: () => showTdayAuthoringModal<void>(
+            context: context,
+            builder: (_) => DuplicatePaymentMergeDialog(
+              store: _store,
+              groups: duplicateGroups,
+            ),
+          ),
+        ),
+      ],
+      if (lowConfidence.isNotEmpty) ...[
+        const SizedBox(height: TdaySpace.s12),
+        LowConfidenceReviewBanner(
+          count: lowConfidence.length,
+          onTap: () => _openReviewDialog(lowConfidence),
+        ),
+      ],
+    ];
 
     final topHeaders = <Widget>[
       if (!TdayDesktopShellScope.isActive(context) || !isDesktop) ...[
@@ -216,64 +323,68 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
           children: [
             ...topHeaders,
             if (_segment == LedgerSegment.expenses) ...[
-              if (isDesktop)
-                DesktopLedgerKpiRow(
-                  monthLabel: '${_nowUtc.toLocal().month}월',
-                  spentAmount: totalProgress.spent,
-                  budgetLimit: totalProgress.limit,
-                  subscriptions: _store.subscriptions,
-                  nowUtc: _nowUtc,
-                )
-              else
-                LedgerBudgetSummaryCard(
-                  monthLabel: '${_nowUtc.toLocal().month}월',
-                  spentAmount: totalProgress.spent,
-                  budgetLimit: totalProgress.limit,
-                ),
-              const SizedBox(height: TdaySpace.s12),
-              _buildFilterBar(context, isDesktop: isDesktop),
-              if (duplicateGroups.isNotEmpty) ...[
-                const SizedBox(height: TdaySpace.s12),
-                DuplicatePaymentBanner(
-                  groupCount: duplicateGroups.length,
-                  onTap: () => showTdayAuthoringModal<void>(
-                    context: context,
-                    builder: (_) => DuplicatePaymentMergeDialog(
-                      store: _store,
-                      groups: duplicateGroups,
-                    ),
-                  ),
-                ),
-              ],
-              if (lowConfidence.isNotEmpty) ...[
-                const SizedBox(height: TdaySpace.s12),
-                LowConfidenceReviewBanner(
-                  count: lowConfidence.length,
-                  onTap: () => _openReviewDialog(lowConfidence),
-                ),
-              ],
-              const SizedBox(height: TdaySpace.s12),
               Expanded(
-                child: isDesktop
-                    ? PaymentDataTable(
-                        payments: payments,
-                        categories: _store.categories,
-                        activities: _store.activities,
-                        selectedIds: _selectedIds,
-                        expandHeight: true,
-                        onToggleSelect: (id) {
-                          setState(() {
-                            if (!_selectedIds.remove(id)) _selectedIds.add(id);
-                          });
-                        },
-                        onTapPayment: _openEditDialog,
-                      )
-                    : PaymentDateGroupList(
-                        payments: payments,
-                        categories: _store.categories,
-                        scrollable: true,
-                        onTapPayment: _openEditDialog,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 392,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            heroCard,
+                            const SizedBox(height: TdaySpace.s12),
+                            _DesktopSubscriptionMiniCard(
+                              subscriptions: _store.subscriptions,
+                              nowLocal: nowLocal,
+                              onTapSubscriptions: () => setState(
+                                () => _segment = LedgerSegment.subscriptions,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                    ),
+                    const SizedBox(width: TdaySpace.s24),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          filterStrip,
+                          ...banners,
+                          const SizedBox(height: TdaySpace.s12),
+                          Expanded(
+                            child: _desktopTableMode
+                                ? PaymentDataTable(
+                                    payments: tablePayments,
+                                    categories: _store.categories,
+                                    activities: _store.activities,
+                                    selectedIds: _selectedIds,
+                                    expandHeight: true,
+                                    onToggleSelect: (id) {
+                                      setState(() {
+                                        if (!_selectedIds.remove(id)) {
+                                          _selectedIds.add(id);
+                                        }
+                                      });
+                                    },
+                                    onTapPayment: _openEditDialog,
+                                  )
+                                : LedgerDateGroupedFeed(
+                                    entries: entries,
+                                    categories: _store.categories,
+                                    showMonthInDateHeader: !_monthOnlyFilter,
+                                    scrollable: true,
+                                    onTapPayment: _openEditDialog,
+                                    onTapDebtLoan: _openDebtLoanDialog,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ] else if (_segment == LedgerSegment.subscriptions) ...[
               Expanded(
@@ -291,6 +402,8 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                   monthKey: _monthKey,
                   expandHeight: true,
                   onTapCategoryBudget: _openBudgetDialog,
+                  onTapAddDebtLoan: () => _openDebtLoanDialog(),
+                  onTapEditDebtLoan: (record) => _openDebtLoanDialog(record),
                 ),
               ),
             ],
@@ -299,80 +412,67 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       );
     }
 
+    final segmentContent = KeyedSubtree(
+      key: ValueKey('ledger_segment_${_segment.name}'),
+      child: switch (_segment) {
+        LedgerSegment.expenses => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            heroCard,
+            const SizedBox(height: TdaySpace.s12),
+            filterStrip,
+            ...banners,
+            const SizedBox(height: TdaySpace.s12),
+            if (isDesktop && _desktopTableMode)
+              PaymentDataTable(
+                payments: tablePayments,
+                categories: _store.categories,
+                activities: _store.activities,
+                selectedIds: _selectedIds,
+                onToggleSelect: (id) {
+                  setState(() {
+                    if (!_selectedIds.remove(id)) _selectedIds.add(id);
+                  });
+                },
+                onTapPayment: _openEditDialog,
+              )
+            else
+              LedgerDateGroupedFeed(
+                entries: entries,
+                categories: _store.categories,
+                showMonthInDateHeader: !_monthOnlyFilter,
+                onTapPayment: _openEditDialog,
+                onTapDebtLoan: _openDebtLoanDialog,
+              ),
+          ],
+        ),
+        LedgerSegment.subscriptions => SubscriptionListView(
+          subscriptions: _store.subscriptions,
+          nowUtc: _nowUtc,
+          onTapSubscription: _openSubscriptionDialog,
+        ),
+        LedgerSegment.budgets => BudgetProgressListView(
+          store: _store,
+          monthKey: _monthKey,
+          onTapCategoryBudget: _openBudgetDialog,
+          onTapAddDebtLoan: () => _openDebtLoanDialog(),
+          onTapEditDebtLoan: (record) => _openDebtLoanDialog(record),
+        ),
+      },
+    );
+
     return ListView(
       padding: EdgeInsets.fromLTRB(pad, pad, pad, TdaySpace.listBottom),
       children: [
         ...topHeaders,
-        if (_segment == LedgerSegment.expenses) ...[
-          if (isDesktop)
-            DesktopLedgerKpiRow(
-              monthLabel: '${_nowUtc.toLocal().month}월',
-              spentAmount: totalProgress.spent,
-              budgetLimit: totalProgress.limit,
-              subscriptions: _store.subscriptions,
-              nowUtc: _nowUtc,
-            )
-          else
-            LedgerBudgetSummaryCard(
-              monthLabel: '${_nowUtc.toLocal().month}월',
-              spentAmount: totalProgress.spent,
-              budgetLimit: totalProgress.limit,
-            ),
-          const SizedBox(height: TdaySpace.s12),
-          _buildFilterBar(context, isDesktop: isDesktop),
-          if (duplicateGroups.isNotEmpty) ...[
-            const SizedBox(height: TdaySpace.s12),
-            DuplicatePaymentBanner(
-              groupCount: duplicateGroups.length,
-              onTap: () => showTdayAuthoringModal<void>(
-                context: context,
-                builder: (_) => DuplicatePaymentMergeDialog(
-                  store: _store,
-                  groups: duplicateGroups,
-                ),
-              ),
-            ),
-          ],
-          if (lowConfidence.isNotEmpty) ...[
-            const SizedBox(height: TdaySpace.s12),
-            LowConfidenceReviewBanner(
-              count: lowConfidence.length,
-              onTap: () => _openReviewDialog(lowConfidence),
-            ),
-          ],
-          const SizedBox(height: TdaySpace.s12),
-          if (isDesktop)
-            PaymentDataTable(
-              payments: payments,
-              categories: _store.categories,
-              activities: _store.activities,
-              selectedIds: _selectedIds,
-              onToggleSelect: (id) {
-                setState(() {
-                  if (!_selectedIds.remove(id)) _selectedIds.add(id);
-                });
-              },
-              onTapPayment: _openEditDialog,
-            )
-          else
-            PaymentDateGroupList(
-              payments: payments,
-              categories: _store.categories,
-              onTapPayment: _openEditDialog,
-            ),
-        ] else if (_segment == LedgerSegment.subscriptions) ...[
-          SubscriptionListView(
-            subscriptions: _store.subscriptions,
-            nowUtc: _nowUtc,
-            onTapSubscription: _openSubscriptionDialog,
-          ),
-        ] else ...[
-          BudgetProgressListView(
-            store: _store,
-            monthKey: _monthKey,
-            onTapCategoryBudget: _openBudgetDialog,
-          ),
-        ],
+        TdaySwipeTabView(
+          selectedIndex: _segment.index,
+          tabCount: LedgerSegment.values.length,
+          enabled: !isDesktop,
+          onSelectIndex: (idx) =>
+              setState(() => _segment = LedgerSegment.values[idx]),
+          child: segmentContent,
+        ),
       ],
     );
   }
@@ -447,16 +547,34 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
           ),
         ),
       ),
-      LedgerSegment.budgets => FilledButton.icon(
-        key: const ValueKey('ledger_edit_budget_btn'),
-        onPressed: () => _openBudgetDialog(),
-        icon: const Icon(Icons.add, size: 18),
-        label: const Text('예산 설정 및 수정'),
-        style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(TdayRadius.full),
+      LedgerSegment.budgets => Wrap(
+        spacing: TdaySpace.s8,
+        runSpacing: TdaySpace.s8,
+        alignment: WrapAlignment.end,
+        children: [
+          OutlinedButton.icon(
+            key: const ValueKey('ledger_edit_budget_btn'),
+            onPressed: () => _openBudgetDialog(),
+            icon: const Icon(Icons.tune_rounded, size: 18),
+            label: const Text('예산 설정 및 수정'),
+            style: OutlinedButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+            ),
           ),
-        ),
+          FilledButton.icon(
+            key: const ValueKey('ledger_add_debt_loan_btn'),
+            onPressed: () => _openDebtLoanDialog(),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('정산·대여 추가'),
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(TdayRadius.full),
+              ),
+            ),
+          ),
+        ],
       ),
     };
 
@@ -480,216 +598,99 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         }
         return Row(
           children: [
-            SizedBox(width: 340, child: tabBar),
-            const Spacer(),
-            primaryAction,
+            SizedBox(width: 384, child: tabBar),
+            const SizedBox(width: TdaySpace.s12),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: primaryAction,
+              ),
+            ),
           ],
         );
       },
     );
   }
-
-  Widget _buildFilterBar(BuildContext context, {required bool isDesktop}) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final tday = context.tdayColors;
-    final expenseCats = _store.categories
-        .where(
-          (c) => c.type == CategoryType.expense || c.type == CategoryType.both,
-        )
-        .toList();
-    final selectedCatName = _selectedCategoryId == 'all'
-        ? '전체'
-        : (expenseCats
-                  .where((c) => c.id == _selectedCategoryId)
-                  .firstOrNull
-                  ?.name ??
-              '전체');
-    final statusLabel = switch (_statusFilter) {
-      'normal' => '정상만',
-      'dutch' => '더치페이',
-      'cancelled' => '취소 · 환불',
-      'review' => '검토 필요',
-      _ => '정상 · 취소',
-    };
-    final monthNum = _nowUtc.toLocal().month;
-
-    final searchBox = SizedBox(
-      width: isDesktop ? 230 : double.infinity,
-      height: 36,
-      child: TextField(
-        style: tt.bodySmall,
-        decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search, size: 18),
-          hintText: '가맹점, 메모 검색',
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: TdaySpace.s12,
-            vertical: 8,
-          ),
-          filled: true,
-          fillColor: cs.surfaceContainerLowest,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TdayRadius.full),
-            borderSide: BorderSide(color: cs.outlineVariant),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TdayRadius.full),
-            borderSide: BorderSide(color: cs.outlineVariant),
-          ),
-        ),
-        onChanged: (v) => setState(() => _searchQuery = v),
-      ),
-    );
-
-    final filterPills = Wrap(
-      spacing: TdaySpace.s8,
-      runSpacing: TdaySpace.s8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        PopupMenuButton<bool>(
-          tooltip: '기간 필터',
-          onSelected: (v) => setState(() => _monthOnlyFilter = v),
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: false, child: Text('전체 기간')),
-            PopupMenuItem(value: true, child: Text('$monthNum월만 보기')),
-          ],
-          child: _FilterPillLabel(
-            text: '기간: ${_monthOnlyFilter ? "$monthNum월" : "전체"}',
-          ),
-        ),
-        PopupMenuButton<String>(
-          tooltip: '카테고리 필터',
-          onSelected: (v) => setState(() => _selectedCategoryId = v),
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'all', child: Text('전체')),
-            for (final c in expenseCats)
-              PopupMenuItem(value: c.id, child: Text(c.name)),
-          ],
-          child: _FilterPillLabel(text: '카테고리: $selectedCatName'),
-        ),
-        PopupMenuButton<String>(
-          tooltip: '상태 필터',
-          onSelected: (v) => setState(() => _statusFilter = v),
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'all', child: Text('정상 · 취소 (전체)')),
-            PopupMenuItem(value: 'normal', child: Text('정상만')),
-            PopupMenuItem(value: 'dutch', child: Text('더치페이')),
-            PopupMenuItem(value: 'cancelled', child: Text('취소 · 환불')),
-            PopupMenuItem(value: 'review', child: Text('검토 필요')),
-          ],
-          child: _FilterPillLabel(text: '상태: $statusLabel'),
-        ),
-      ],
-    );
-
-    final bulkActions = _selectedIds.isEmpty
-        ? null
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '선택 ${_selectedIds.length}건',
-                style: tt.labelMedium?.tabular.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(width: TdaySpace.s8),
-              PopupMenuButton<String>(
-                onSelected: _bulkChangeCategory,
-                itemBuilder: (_) => expenseCats
-                    .map((c) => PopupMenuItem(value: c.id, child: Text(c.name)))
-                    .toList(),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TdaySpace.s12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tday.sky,
-                    borderRadius: BorderRadius.circular(TdayRadius.full),
-                  ),
-                  child: Text(
-                    '카테고리 일괄 변경',
-                    style: tt.labelMedium?.copyWith(
-                      color: cs.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: TdaySpace.s8),
-              TdayAuthoringDestructiveButton(
-                label: '선택 삭제 (${_selectedIds.length}건)',
-                tooltip: '선택한 지출 삭제',
-                onPressed: _bulkDeleteSelected,
-              ),
-            ],
-          );
-
-    if (!isDesktop) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          searchBox,
-          const SizedBox(height: TdaySpace.s8),
-          filterPills,
-          if (bulkActions != null) ...[
-            const SizedBox(height: TdaySpace.s8),
-            Align(alignment: Alignment.centerRight, child: bulkActions),
-          ],
-        ],
-      );
-    }
-
-    return Row(
-      children: [
-        searchBox,
-        const SizedBox(width: TdaySpace.s12),
-        Expanded(child: filterPills),
-        if (bulkActions != null) ...[
-          const SizedBox(width: TdaySpace.s12),
-          bulkActions,
-        ],
-      ],
-    );
-  }
 }
 
-class _FilterPillLabel extends StatelessWidget {
-  const _FilterPillLabel({required this.text});
+class _DesktopSubscriptionMiniCard extends StatelessWidget {
+  const _DesktopSubscriptionMiniCard({
+    required this.subscriptions,
+    required this.nowLocal,
+    required this.onTapSubscriptions,
+  });
 
-  final String text;
+  final List<Subscription> subscriptions;
+  final DateTime nowLocal;
+  final VoidCallback onTapSubscriptions;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(TdayRadius.full),
-        border: Border.all(color: cs.outlineVariant),
+    final tday = context.tdayColors;
+    final active = subscriptions.where((s) => s.isActive).toList()
+      ..sort(
+        (a, b) => a
+            .upcomingBillingDateLocal(nowLocal)
+            .compareTo(b.upcomingBillingDateLocal(nowLocal)),
+      );
+    final monthlyEq = active.fold<int>(
+      0,
+      (sum, s) => sum + s.monthlyEquivalentAmount,
+    );
+    final nextDays = active.isEmpty
+        ? null
+        : active.first.daysUntilNextBilling(nowLocal);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TdayRadius.lg),
+        side: BorderSide(color: tday.luminousBorder.withValues(alpha: 0.45)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            text,
-            style: tt.labelMedium?.copyWith(
-              color: cs.onSurface,
-              fontWeight: FontWeight.w600,
-            ),
+      child: InkWell(
+        onTap: onTapSubscriptions,
+        borderRadius: BorderRadius.circular(TdayRadius.lg),
+        child: Padding(
+          padding: const EdgeInsets.all(TdaySpace.s16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '구독 · 고정비 (월 환산)',
+                      style: tt.labelMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: TdaySpace.s4),
+                    Text(
+                      '${formatKrw(monthlyEq)} / 월',
+                      style: TdayTypography.numberMedium.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      active.isEmpty
+                          ? '등록된 구독 없음'
+                          : '활성 ${active.length}건 · 다음 ${nextDays == 0 ? '오늘' : 'D-$nextDays'} (${active.first.name})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.bodySmall?.tabular.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+            ],
           ),
-          const SizedBox(width: 4),
-          Icon(
-            Icons.keyboard_arrow_down_rounded,
-            size: 16,
-            color: cs.onSurfaceVariant,
-          ),
-        ],
+        ),
       ),
     );
   }

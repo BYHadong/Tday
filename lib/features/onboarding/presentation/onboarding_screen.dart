@@ -30,7 +30,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   int _step = 0;
   bool _notificationGranted = false;
+  bool _postNotificationsGranted = false;
   bool _locationGranted = false;
+  bool _backgroundLocationGranted = false;
   bool _sideloadAllowed = false;
   bool _pinEnabled = false;
   String _pinCode = '';
@@ -70,9 +72,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
   }
 
   Future<void> _refreshNotificationPermission() async {
-    final granted = await _bridge.isNotificationListenerEnabled();
+    final status = await _bridge.getPermissionStatus();
     if (!mounted) return;
-    setState(() => _notificationGranted = granted);
+    setState(() {
+      _notificationGranted = status.notificationListenerEnabled;
+      _postNotificationsGranted = status.postNotificationsGranted;
+      _locationGranted = status.foregroundLocationGranted;
+      _backgroundLocationGranted = status.backgroundLocationGranted;
+    });
   }
 
   void _completeOnboarding({required bool toPairing, bool fromSkip = false}) {
@@ -105,6 +112,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       ),
     );
     context.go(toPairing && !fromSkip ? TdayRoute.pairing : TdayRoute.home);
+  }
+
+  Future<void> _requestPostNotifications() async {
+    await _bridge.requestPostNotificationsPermission();
+    await _refreshNotificationPermission();
+  }
+
+  Future<void> _toggleLocationPermission(bool enable) async {
+    if (enable) {
+      final fg = await _bridge.requestLocationPermission(backgroundOnly: false);
+      if (fg && !_backgroundLocationGranted) {
+        await _bridge.requestLocationPermission(backgroundOnly: true);
+      }
+      await _bridge.setLocationTrackingEnabled(true);
+    } else {
+      await _bridge.setLocationTrackingEnabled(false);
+    }
+    await _refreshNotificationPermission();
   }
 
   Future<void> _openNotificationSettings() async {
@@ -164,64 +189,79 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
         mode: ref.watch(uiStateModeProvider),
         emptyTitle: '온보딩 정보가 없습니다',
         emptySubtitle: '잠시 후 다시 시도해주세요.',
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Padding(
-              padding: const EdgeInsets.all(TdaySpace.s16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LinearProgressIndicator(value: (_step + 1) / 3),
-                  const SizedBox(height: TdaySpace.s24),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: switch (_step) {
-                        0 => const _LocalFirstStep(),
-                        1 =>
-                          _isDesktop
-                              ? const _DesktopSetupStep()
-                              : _PermissionStep(
-                                  notificationGranted: _notificationGranted,
-                                  locationGranted: _locationGranted,
-                                  sideloadAllowed: _sideloadAllowed,
-                                  onOpenNotificationSettings:
-                                      _openNotificationSettings,
-                                  onOpenAppDetails: _openAppDetails,
-                                  onToggleNotification: (v) =>
-                                      setState(() => _notificationGranted = v),
-                                  onToggleLocation: (v) =>
-                                      setState(() => _locationGranted = v),
-                                  onToggleSideload: (v) =>
-                                      setState(() => _sideloadAllowed = v),
-                                ),
-                        _ => _PinSetupStep(
-                          pinEnabled: _pinEnabled,
-                          pinError: _pinError,
-                          onTogglePin: (v) => setState(() {
-                            _pinEnabled = v;
-                            _pinError = null;
-                          }),
-                          onPinChanged: (v) => setState(() {
-                            _pinCode = v;
-                            _pinError = null;
-                          }),
-                          onPinConfirmChanged: (v) => setState(() {
-                            _pinConfirm = v;
-                            _pinError = null;
-                          }),
-                        ),
-                      },
+        child: SafeArea(
+          top: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Padding(
+                padding: const EdgeInsets.all(TdaySpace.s16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LinearProgressIndicator(value: (_step + 1) / 3),
+                    const SizedBox(height: TdaySpace.s24),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: switch (_step) {
+                          0 => const _LocalFirstStep(),
+                          1 =>
+                            _isDesktop
+                                ? const _DesktopSetupStep()
+                                : _PermissionStep(
+                                    notificationGranted: _notificationGranted,
+                                    postNotificationsGranted:
+                                        _postNotificationsGranted,
+                                    locationGranted: _locationGranted,
+                                    backgroundLocationGranted:
+                                        _backgroundLocationGranted,
+                                    sideloadAllowed: _sideloadAllowed,
+                                    onOpenNotificationSettings:
+                                        _openNotificationSettings,
+                                    onRequestPostNotifications:
+                                        _requestPostNotifications,
+                                    onOpenAppDetails: _openAppDetails,
+                                    onToggleNotification: (v) async {
+                                      if (v) {
+                                        await _requestPostNotifications();
+                                        if (!_notificationGranted) {
+                                          await _openNotificationSettings();
+                                        }
+                                      }
+                                    },
+                                    onToggleLocation: _toggleLocationPermission,
+                                    onToggleSideload: (v) =>
+                                        setState(() => _sideloadAllowed = v),
+                                  ),
+                          _ => _PinSetupStep(
+                            pinEnabled: _pinEnabled,
+                            pinError: _pinError,
+                            onTogglePin: (v) => setState(() {
+                              _pinEnabled = v;
+                              _pinError = null;
+                            }),
+                            onPinChanged: (v) => setState(() {
+                              _pinCode = v;
+                              _pinError = null;
+                            }),
+                            onPinConfirmChanged: (v) => setState(() {
+                              _pinConfirm = v;
+                              _pinError = null;
+                            }),
+                          ),
+                        },
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: TdaySpace.s16),
-                  _OnboardingFooter(
-                    step: _step,
-                    onNext: _nextStep,
-                    onGoToPairing: () => _completeOnboarding(toPairing: true),
-                    onGoToTimeline: () => _completeOnboarding(toPairing: false),
-                  ),
-                ],
+                    const SizedBox(height: TdaySpace.s16),
+                    _OnboardingFooter(
+                      step: _step,
+                      onNext: _nextStep,
+                      onGoToPairing: () => _completeOnboarding(toPairing: true),
+                      onGoToTimeline: () =>
+                          _completeOnboarding(toPairing: false),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -289,9 +329,12 @@ class _LocalFirstStep extends StatelessWidget {
 class _PermissionStep extends StatelessWidget {
   const _PermissionStep({
     required this.notificationGranted,
+    required this.postNotificationsGranted,
     required this.locationGranted,
+    required this.backgroundLocationGranted,
     required this.sideloadAllowed,
     required this.onOpenNotificationSettings,
+    required this.onRequestPostNotifications,
     required this.onOpenAppDetails,
     required this.onToggleNotification,
     required this.onToggleLocation,
@@ -299,9 +342,12 @@ class _PermissionStep extends StatelessWidget {
   });
 
   final bool notificationGranted;
+  final bool postNotificationsGranted;
   final bool locationGranted;
+  final bool backgroundLocationGranted;
   final bool sideloadAllowed;
   final VoidCallback onOpenNotificationSettings;
+  final VoidCallback onRequestPostNotifications;
   final VoidCallback onOpenAppDetails;
   final ValueChanged<bool> onToggleNotification;
   final ValueChanged<bool> onToggleLocation;
@@ -323,10 +369,18 @@ class _PermissionStep extends StatelessWidget {
         ),
         const SizedBox(height: TdaySpace.s16),
         SwitchListTile(
+          value: postNotificationsGranted,
+          onChanged: (v) {
+            if (v) onRequestPostNotifications();
+          },
+          title: const Text('앱 알림 표시 권한 (Android 13+)'),
+          subtitle: const Text('일정 리마인더 및 기기 알림 설정을 활성화합니다.'),
+        ),
+        SwitchListTile(
           value: notificationGranted,
           onChanged: onToggleNotification,
           title: const Text('알림 접근 권한 (NotificationListener)'),
-          subtitle: const Text('카드·페이 결제 알림을 로컬에서 자동 파싱합니다.'),
+          subtitle: const Text('금융·카드·페이·SMS·금융 알림톡만 선별 수집합니다.'),
         ),
         Align(
           alignment: Alignment.centerLeft,
@@ -339,8 +393,12 @@ class _PermissionStep extends StatelessWidget {
         SwitchListTile(
           value: locationGranted,
           onChanged: onToggleLocation,
-          title: const Text('위치 권한 (지오펜스)'),
-          subtitle: const Text('자주 가는 장소 체류 시간을 자동 기록합니다.'),
+          title: const Text('저전력 백그라운드 위치 권한'),
+          subtitle: Text(
+            backgroundLocationGranted
+                ? '항상 허용됨 · 100m 반경 15분+ 체류 장소를 자동 기록합니다.'
+                : '100m 반경 15분 이상 체류 시 장소를 자동 기록합니다.',
+          ),
         ),
         const SizedBox(height: TdaySpace.s12),
         Card(

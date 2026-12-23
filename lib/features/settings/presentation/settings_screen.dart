@@ -10,6 +10,7 @@ import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import 'mobile_permissions_card.dart';
 
 /// SCR-010: Settings, theme/language, local encrypted backup, and data wipe.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -174,6 +175,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  bool get _isDesktopPlatform =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.sizeOf(context).width >= 1024;
@@ -215,6 +222,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     const SizedBox(height: TdaySpace.s16),
                     _NavigationSection(
+                      showLlmSettings: isWide,
                       onOpenCategories: () =>
                           context.push(TdayRoute.categories),
                       onOpenPairing: () => context.push(TdayRoute.pairing),
@@ -226,6 +234,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onOpenOnboarding: () =>
                           context.push(TdayRoute.onboarding),
                     ),
+                    if (!_isDesktopPlatform) ...[
+                      const SizedBox(height: TdaySpace.s16),
+                      const MobilePermissionsSectionCard(),
+                    ],
                     const SizedBox(height: TdaySpace.s16),
                     _PrivacyBackupSection(
                       backupFolder: _store.appSettings.backupDirPath,
@@ -321,6 +333,7 @@ class _GeneralSection extends StatelessWidget {
 
 class _NavigationSection extends StatelessWidget {
   const _NavigationSection({
+    required this.showLlmSettings,
     required this.onOpenCategories,
     required this.onOpenPairing,
     required this.onOpenIntegrations,
@@ -329,6 +342,7 @@ class _NavigationSection extends StatelessWidget {
     required this.onOpenOnboarding,
   });
 
+  final bool showLlmSettings;
   final VoidCallback onOpenCategories;
   final VoidCallback onOpenPairing;
   final VoidCallback onOpenIntegrations;
@@ -359,12 +373,13 @@ class _NavigationSection extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: onOpenIntegrations,
           ),
-          ListTile(
-            leading: const Icon(Icons.memory),
-            title: const Text('PC 로컬 LLM & BYOK'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onOpenLlmSettings,
-          ),
+          if (showLlmSettings)
+            ListTile(
+              leading: const Icon(Icons.memory),
+              title: const Text('PC 로컬 LLM & BYOK'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onOpenLlmSettings,
+            ),
           ListTile(
             leading: const Icon(Icons.import_export),
             title: const Text('리포트 Export / Import'),

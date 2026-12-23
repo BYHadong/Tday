@@ -6,21 +6,25 @@ class CalendarShellState {
     required this.focusedMonth,
     this.isWeekly = false,
     this.profileDropdownOpen = false,
+    this.pickedDate,
   });
 
   final DateTime focusedMonth;
   final bool isWeekly;
   final bool profileDropdownOpen;
+  final DateTime? pickedDate;
 
   CalendarShellState copyWith({
     DateTime? focusedMonth,
     bool? isWeekly,
     bool? profileDropdownOpen,
+    DateTime? pickedDate,
   }) {
     return CalendarShellState(
       focusedMonth: focusedMonth ?? this.focusedMonth,
       isWeekly: isWeekly ?? this.isWeekly,
       profileDropdownOpen: profileDropdownOpen ?? this.profileDropdownOpen,
+      pickedDate: pickedDate ?? this.pickedDate,
     );
   }
 }
@@ -47,7 +51,19 @@ class CalendarShellNotifier extends Notifier<CalendarShellState> {
   }
 
   void jumpToday(DateTime today) {
-    state = state.copyWith(focusedMonth: DateTime(today.year, today.month, 1));
+    final normalized = DateTime(today.year, today.month, today.day);
+    state = state.copyWith(
+      focusedMonth: DateTime(today.year, today.month, 1),
+      pickedDate: normalized,
+    );
+  }
+
+  void selectDate(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    state = state.copyWith(
+      focusedMonth: DateTime(date.year, date.month, 1),
+      pickedDate: normalized,
+    );
   }
 
   void setWeekly(bool value) {
