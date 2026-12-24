@@ -1,0 +1,323 @@
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../theme/tday_theme.dart';
+
+const _tdayVideoExtensions = {
+  '.mp4',
+  '.mov',
+  '.m4v',
+  '.webm',
+  '.avi',
+  '.mkv',
+  '.3gp',
+};
+
+/// Returns `true` when [path] has a supported video file extension.
+bool isTdayVideoPath(String path) {
+  final lower = path.toLowerCase();
+  return _tdayVideoExtensions.any(lower.endsWith);
+}
+
+String _tdayMediaFileName(String path) {
+  final parts = path.split(RegExp(r'[/\\]'));
+  return parts.isEmpty ? path : parts.last;
+}
+
+String _tdayFormatFileSize(File file) {
+  try {
+    if (!file.existsSync()) return '파일 정보 없음';
+    final bytes = file.lengthSync();
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  } catch (_) {
+    return '파일 정보 없음';
+  }
+}
+
+/// Opens a full-screen viewer for [paths] starting at [initialIndex].
+Future<void> showTdayMediaViewer(
+  BuildContext context, {
+  required List<String> paths,
+  int initialIndex = 0,
+}) {
+  if (paths.isEmpty) return Future<void>.value();
+  final safeInitial = initialIndex.clamp(0, paths.length - 1);
+  return showDialog<void>(
+    context: context,
+    useRootNavigator: true,
+    builder: (_) =>
+        _TdayMediaViewerDialog(paths: paths, initialIndex: safeInitial),
+  );
+}
+
+class _TdayMediaViewerDialog extends StatefulWidget {
+  const _TdayMediaViewerDialog({
+    required this.paths,
+    required this.initialIndex,
+  });
+
+  final List<String> paths;
+  final int initialIndex;
+
+  @override
+  State<_TdayMediaViewerDialog> createState() => _TdayMediaViewerDialogState();
+}
+
+class _TdayMediaViewerDialogState extends State<_TdayMediaViewerDialog> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    return Dialog.fullscreen(
+      backgroundColor: cs.scrim.withValues(alpha: 0.94),
+      child: SafeArea(
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _pageController,
+              itemCount: widget.paths.length,
+              onPageChanged: (idx) => setState(() => _currentIndex = idx),
+              itemBuilder: (ctx, i) {
+                final path = widget.paths[i];
+                final isVideo = isTdayVideoPath(path);
+                final file = File(path);
+                final fileName = _tdayMediaFileName(path);
+
+                return Center(
+                  child: isVideo
+                      ? Container(
+                          margin: const EdgeInsets.all(TdaySpace.s24),
+                          padding: const EdgeInsets.all(TdaySpace.s24),
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(TdayRadius.xl),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.play_circle_fill_rounded,
+                                size: 64,
+                                color: cs.primary,
+                              ),
+                              const SizedBox(height: TdaySpace.s12),
+                              Text(
+                                fileName,
+                                style: tt.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: TdaySpace.s4),
+                              Text(
+                                _tdayFormatFileSize(file),
+                                style: tt.bodySmall?.tabular.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: TdaySpace.s8),
+                              Text(
+                                path,
+                                style: tt.labelSmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        )
+                      : InteractiveViewer(
+                          minScale: 0.5,
+                          maxScale: 4.0,
+                          child: Image.file(
+                            file,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 48,
+                                  color: cs.onInverseSurface,
+                                ),
+                                const SizedBox(height: TdaySpace.s8),
+                                Text(
+                                  fileName,
+                                  style: tt.bodyMedium?.copyWith(
+                                    color: cs.onInverseSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                );
+              },
+            ),
+            Positioned(
+              top: TdaySpace.s12,
+              right: TdaySpace.s12,
+              child: IconButton.filledTonal(
+                tooltip: '닫기',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+            if (widget.paths.length > 1)
+              Positioned(
+                bottom: TdaySpace.s16,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TdaySpace.s12,
+                      vertical: TdaySpace.s4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.scrim.withValues(alpha: 0.68),
+                      borderRadius: BorderRadius.circular(TdayRadius.full),
+                    ),
+                    child: Text(
+                      '${_currentIndex + 1} / ${widget.paths.length}',
+                      style: tt.labelMedium?.tabular.copyWith(
+                        color: cs.onPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact rounded media thumbnail for list rows; tapping opens [showTdayMediaViewer].
+class TdayAttachmentThumbnail extends StatelessWidget {
+  const TdayAttachmentThumbnail({
+    super.key,
+    required this.paths,
+    this.size = 44,
+  });
+
+  final List<String> paths;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    if (paths.isEmpty) return const SizedBox.shrink();
+
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final first = paths.first;
+    final isVideo = isTdayVideoPath(first);
+
+    return Semantics(
+      button: true,
+      label: '첨부 사진 ${paths.length}건 보기',
+      child: Tooltip(
+        message: '첨부 미디어 보기',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(TdayRadius.sm),
+            onTap: () => showTdayMediaViewer(context, paths: paths),
+            child: Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(TdayRadius.sm),
+                border: Border.all(color: cs.outlineVariant),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(TdayRadius.sm),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (isVideo)
+                      Container(
+                        color: cs.surfaceContainerHighest,
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.play_circle_fill_rounded,
+                          size: size * 0.5,
+                          color: cs.primary,
+                        ),
+                      )
+                    else
+                      Image.file(
+                        File(first),
+                        width: size,
+                        height: size,
+                        cacheWidth: (size * 3).round(),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          color: cs.surfaceContainerHigh,
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.photo_outlined,
+                            size: size * 0.45,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    if (paths.length > 1)
+                      Positioned(
+                        right: 2,
+                        bottom: 2,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.scrim.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(TdayRadius.xs),
+                          ),
+                          child: Text(
+                            '+${paths.length - 1}',
+                            style: tt.labelSmall?.tabular.copyWith(
+                              color: cs.onPrimary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

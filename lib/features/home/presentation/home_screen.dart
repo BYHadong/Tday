@@ -1159,7 +1159,23 @@ class _GoogleCalendarFlowRow extends StatelessWidget {
                   color: cs.onSurfaceVariant,
                 ),
               ),
-              trailing: _BlockExpenseText(payments: payments),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (block.photoPaths.isNotEmpty)
+                    TdayAttachmentThumbnail(paths: block.photoPaths, size: 36),
+                  if (block.photoPaths.isNotEmpty &&
+                      payments
+                              .where((p) => !p.isCancelled)
+                              .fold<int>(
+                                0,
+                                (sum, p) => sum + p.effectiveAmount,
+                              ) >
+                          0)
+                    const SizedBox(width: TdaySpace.s8),
+                  _BlockExpenseText(payments: payments),
+                ],
+              ),
             ),
           ),
         ],

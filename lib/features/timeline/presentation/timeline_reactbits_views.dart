@@ -487,8 +487,17 @@ class _Timeline2BlockItem extends StatelessWidget {
                           style: tt.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (block.photoPaths.isNotEmpty) ...[
+                        const SizedBox(width: TdaySpace.s8),
+                        TdayAttachmentThumbnail(
+                          paths: block.photoPaths,
+                          size: 36,
+                        ),
+                      ],
                     ],
                   ),
                   if (crosses || hasOverlap) ...[

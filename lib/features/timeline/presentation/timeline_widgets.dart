@@ -166,9 +166,23 @@ class TimelineBlockCard extends StatelessWidget {
                         ),
                         const SizedBox(width: TdaySpace.s8),
                       ],
-                      Expanded(child: Text(block.title, style: tt.titleMedium)),
+                      Expanded(
+                        child: Text(
+                          block.title,
+                          style: tt.titleMedium,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       if (category != null)
                         TdayCategoryChip(category: category!),
+                      if (block.photoPaths.isNotEmpty) ...[
+                        const SizedBox(width: TdaySpace.s8),
+                        TdayAttachmentThumbnail(
+                          paths: block.photoPaths,
+                          size: 44,
+                        ),
+                      ],
                     ],
                   ),
                   if (block.note.isNotEmpty) ...[

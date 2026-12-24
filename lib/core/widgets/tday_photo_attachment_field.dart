@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../theme/tday_theme.dart';
 import '../platform/cloud_backup/google_drive_photo_service.dart';
+import 'tday_media_viewer.dart';
 
 /// Reads clipboard image bytes on desktop (`pasteboard`) and Android (`MethodChannel`).
 abstract final class ClipboardImageHelper {
@@ -87,16 +88,6 @@ class TdayPhotoAttachmentField extends StatefulWidget {
 class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
   final FocusNode _focusNode = FocusNode();
 
-  static const _videoExtensions = {
-    '.mp4',
-    '.mov',
-    '.m4v',
-    '.webm',
-    '.avi',
-    '.mkv',
-    '.3gp',
-  };
-
   @override
   void dispose() {
     _focusNode.dispose();
@@ -108,30 +99,6 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
       (defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.linux);
-
-  bool _isVideoPath(String path) {
-    final lower = path.toLowerCase();
-    return _videoExtensions.any(lower.endsWith);
-  }
-
-  String _fileNameOf(String path) {
-    final parts = path.split(RegExp(r'[/\\]'));
-    return parts.isEmpty ? path : parts.last;
-  }
-
-  String _formatFileSize(File file) {
-    try {
-      if (!file.existsSync()) return '파일 정보 없음';
-      final bytes = file.lengthSync();
-      if (bytes < 1024) return '$bytes B';
-      if (bytes < 1024 * 1024) {
-        return '${(bytes / 1024).toStringAsFixed(1)} KB';
-      }
-      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-    } catch (_) {
-      return '파일 정보 없음';
-    }
-  }
 
   Future<void> _pasteFromClipboard() async {
     final pasted = await ClipboardImageHelper.tryReadClipboardImageFile();
@@ -300,110 +267,6 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
     );
   }
 
-  void _openFullScreenViewer(String path) {
-    final isVideo = _isVideoPath(path);
-    final file = File(path);
-    final fileName = _fileNameOf(path);
-
-    showDialog<void>(
-      context: context,
-      useRootNavigator: true,
-      builder: (ctx) {
-        final cs = Theme.of(ctx).colorScheme;
-        final tt = Theme.of(ctx).textTheme;
-        return Dialog.fullscreen(
-          backgroundColor: cs.scrim.withValues(alpha: 0.94),
-          child: SafeArea(
-            child: Stack(
-              children: [
-                Center(
-                  child: isVideo
-                      ? Container(
-                          margin: const EdgeInsets.all(TdaySpace.s24),
-                          padding: const EdgeInsets.all(TdaySpace.s24),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(TdayRadius.xl),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.play_circle_fill_rounded,
-                                size: 64,
-                                color: cs.primary,
-                              ),
-                              const SizedBox(height: TdaySpace.s12),
-                              Text(
-                                fileName,
-                                style: tt.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: TdaySpace.s4),
-                              Text(
-                                _formatFileSize(file),
-                                style: tt.bodySmall?.tabular.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: TdaySpace.s8),
-                              Text(
-                                path,
-                                style: tt.labelSmall?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                ),
-                                textAlign: TextAlign.center,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        )
-                      : InteractiveViewer(
-                          minScale: 0.5,
-                          maxScale: 4.0,
-                          child: Image.file(
-                            file,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.broken_image_outlined,
-                                  size: 48,
-                                  color: cs.onInverseSurface,
-                                ),
-                                const SizedBox(height: TdaySpace.s8),
-                                Text(
-                                  fileName,
-                                  style: tt.bodyMedium?.copyWith(
-                                    color: cs.onInverseSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                ),
-                Positioned(
-                  top: TdaySpace.s12,
-                  right: TdaySpace.s12,
-                  child: IconButton.filledTonal(
-                    tooltip: '닫기',
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -535,13 +398,17 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
                       }
 
                       final path = widget.photoPaths[i];
-                      final isVideo = _isVideoPath(path);
-                      final fileName = _fileNameOf(path);
+                      final isVideo = isTdayVideoPath(path);
+                      final fileName = path.split(RegExp(r'[/\\]')).last;
 
                       return Stack(
                         children: [
                           InkWell(
-                            onTap: () => _openFullScreenViewer(path),
+                            onTap: () => showTdayMediaViewer(
+                              context,
+                              paths: widget.photoPaths,
+                              initialIndex: i,
+                            ),
                             borderRadius: BorderRadius.circular(TdayRadius.md),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(

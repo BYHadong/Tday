@@ -5,6 +5,7 @@ export 'tday_brand_header.dart';
 export 'tday_category_icon.dart';
 export 'tday_command_palette.dart';
 export 'tday_date_time_picker.dart';
+export 'tday_media_viewer.dart';
 export 'tday_photo_attachment_field.dart';
 export 'tday_pill_tab_bar.dart';
 export 'tday_sheets.dart';
