@@ -92,11 +92,14 @@ data class RecorderSnapshot(
     val skippedSilentCount: Int = 0,
     val todayCount: Int = 0,
     val pendingCount: Int = 0,
+    val unsentCount: Int = 0,
+    val onPhoneCount: Int = 0,
     val pendingBytes: Long = 0L,
     val ackLeaseCount: Int = 0,
     val transcribedCount: Int = 0,
     val batteryPercent: Int = 100,
     val phoneReachable: Boolean = false,
+    val isSyncing: Boolean = false,
     val lastStatusMessage: String? = null,
 ) {
     val complicationStatus: ComplicationStatus

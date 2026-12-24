@@ -57,10 +57,24 @@ class ChunkRepository private constructor(
     fun canAcceptChunk(incomingBytes: Long = 0L): Boolean =
         DeletionPolicyEngine.canAcceptNewChunk(getPendingBytes(), incomingBytes)
 
-    fun getPendingForUpload(): List<VoiceChunkRecord> = synchronized(lock) {
+    fun getPendingForUpload(nowUtcMs: Long = System.currentTimeMillis()): List<VoiceChunkRecord> = synchronized(lock) {
         _chunksFlow.value.filter {
             !it.tombstoned &&
-                (it.syncState == VoiceSyncState.WATCH_QUEUED || it.syncState == VoiceSyncState.ON_PHONE)
+                (it.syncState == VoiceSyncState.WATCH_QUEUED ||
+                    (it.syncState == VoiceSyncState.ON_PHONE &&
+                        (it.ackLeaseExpiresAtUtcMs == null || nowUtcMs >= it.ackLeaseExpiresAtUtcMs)))
+        }
+    }
+
+    fun getUnsentCount(nowUtcMs: Long = System.currentTimeMillis()): Int =
+        getPendingForUpload(nowUtcMs).size
+
+    fun getOnPhoneCount(nowUtcMs: Long = System.currentTimeMillis()): Int = synchronized(lock) {
+        _chunksFlow.value.count {
+            !it.tombstoned &&
+                it.syncState == VoiceSyncState.ON_PHONE &&
+                it.ackLeaseExpiresAtUtcMs != null &&
+                nowUtcMs < it.ackLeaseExpiresAtUtcMs
         }
     }
 

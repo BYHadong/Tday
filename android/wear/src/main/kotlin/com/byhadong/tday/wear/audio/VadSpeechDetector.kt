@@ -40,7 +40,7 @@ class VadSpeechDetector(
 
     companion object {
         const val SAMPLE_INTERVAL_MS: Long = 250L
-        const val DEFAULT_SPEECH_THRESHOLD: Int = 1200
+        const val DEFAULT_SPEECH_THRESHOLD: Int = 700
         const val DEFAULT_HANGOVER_MS: Long = 4_000L
     }
 }

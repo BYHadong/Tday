@@ -105,6 +105,7 @@ class WearAudioRecorderService : LifecycleService() {
                 }
             }
             ACTION_STOP -> stopAndFinalize("저장 후 종료됨")
+            ACTION_STOP_AND_SEND -> stopAndSendNow()
             ACTION_TOGGLE_MUTE -> toggleMute()
             ACTION_REVOKE_RECENT -> {
                 val forceRevoke = intent.getBooleanExtra(EXTRA_FORCE_REVOKE, false)
@@ -282,12 +283,40 @@ class WearAudioRecorderService : LifecycleService() {
 
     private fun triggerSyncNow() {
         lifecycleScope.launch(Dispatchers.IO) {
-            val sent = dataLayerSync.syncPendingChunks()
-            val reachable = dataLayerSync.isPhoneReachable()
-            refreshCounts(
-                if (reachable) "폰 전송 시도 완료 (${sent}건)"
-                else "폰 미연결 — 로컬 암호화 큐 보관 중",
+            updateSnapshot { copy(isSyncing = true, lastStatusMessage = "폰으로 세션 전송 중...") }
+            if (_snapshot.value.isRecording && !isMuted) {
+                finalizeCurrentChunk()
+                startNextChunk()
+            }
+            val report = dataLayerSync.syncPendingChunksWithReport()
+            refreshCounts(report.messageKo)
+            updateSnapshot { copy(isSyncing = false) }
+            if (!_snapshot.value.isRecording) {
+                stopSelf()
+            }
+        }
+    }
+
+    private fun stopAndSendNow() {
+        tickerJob?.cancel()
+        finalizeCurrentChunk()
+        updateSnapshot {
+            copy(
+                isRecording = false,
+                isMuted = false,
+                amplitudeLevel = 0f,
+                isSpeechActive = false,
+                isSyncing = true,
+                lastStatusMessage = "저장 완료 · 폰으로 전송 중...",
             )
+        }
+        notifySurfaces()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val report = dataLayerSync.syncPendingChunksWithReport()
+            refreshCounts(report.messageKo)
+            updateSnapshot { copy(isSyncing = false) }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
     }
 
@@ -361,13 +390,16 @@ class WearAudioRecorderService : LifecycleService() {
 
     private fun refreshCounts(statusMessage: String) {
         val list = repository.chunksFlow.value
-        val pending = repository.getPendingForUpload()
+        val unsent = repository.getUnsentCount()
+        val onPhone = repository.getOnPhoneCount()
         updateSnapshot {
             copy(
                 todayCount = repository.getTodayCount(),
-                pendingCount = pending.size,
+                pendingCount = unsent,
+                unsentCount = unsent,
+                onPhoneCount = onPhone,
                 pendingBytes = repository.getPendingBytes(),
-                ackLeaseCount = list.count { !it.tombstoned && it.ackLeaseExpiresAtUtcMs != null && it.transcribedAtUtcMs == null },
+                ackLeaseCount = onPhone,
                 transcribedCount = list.count { it.transcribedAtUtcMs != null && it.integrityVerified },
                 phoneReachable = WatchDataLayerSync.phoneReachableFlow.value,
                 lastStatusMessage = statusMessage,
@@ -425,6 +457,7 @@ class WearAudioRecorderService : LifecycleService() {
         const val ACTION_START = "com.byhadong.tday.wear.action.START"
         const val ACTION_TOGGLE_VAD = "com.byhadong.tday.wear.action.TOGGLE_VAD"
         const val ACTION_STOP = "com.byhadong.tday.wear.action.STOP"
+        const val ACTION_STOP_AND_SEND = "com.byhadong.tday.wear.action.STOP_AND_SEND"
         const val ACTION_TOGGLE_MUTE = "com.byhadong.tday.wear.action.TOGGLE_MUTE"
         const val ACTION_REVOKE_RECENT = "com.byhadong.tday.wear.action.REVOKE_RECENT"
         const val ACTION_SYNC_NOW = "com.byhadong.tday.wear.action.SYNC_NOW"
@@ -463,6 +496,26 @@ class WearAudioRecorderService : LifecycleService() {
                 putExtra(EXTRA_FORCE_REVOKE, forceRevoke)
             }
             context.startService(intent)
+        }
+
+        fun notifyExternalRepoUpdate(context: Context, statusMessage: String) {
+            val repo = ChunkRepository.getInstance(context.applicationContext)
+            val list = repo.chunksFlow.value
+            val unsent = repo.getUnsentCount()
+            val onPhone = repo.getOnPhoneCount()
+            updateSnapshot {
+                copy(
+                    todayCount = repo.getTodayCount(),
+                    pendingCount = unsent,
+                    unsentCount = unsent,
+                    onPhoneCount = onPhone,
+                    pendingBytes = repo.getPendingBytes(),
+                    ackLeaseCount = onPhone,
+                    transcribedCount = list.count { it.transcribedAtUtcMs != null && it.integrityVerified },
+                    phoneReachable = WatchDataLayerSync.phoneReachableFlow.value,
+                    lastStatusMessage = statusMessage,
+                )
+            }
         }
     }
 }

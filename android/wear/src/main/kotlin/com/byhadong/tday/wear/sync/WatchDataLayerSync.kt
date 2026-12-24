@@ -5,13 +5,18 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.Uri
 import android.util.Log
 import com.byhadong.tday.wear.crypto.WatchCryptoManager
 import com.byhadong.tday.wear.data.ChunkRepository
 import com.byhadong.tday.wear.model.VoiceChunkRecord
+import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.CapabilityInfo
+import com.google.android.gms.wearable.DataClient
+import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,14 +27,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+
+data class SyncReport(
+    val attempted: Int,
+    val ackedCount: Int,
+    val spooledCount: Int,
+    val messageKo: String,
+)
 
 /**
  * Wearable Data Layer client for streaming raw Ogg/Opus bytes (unsealed in memory only
- * from AndroidKeyStore .opus.enc) via ChannelClient (/voice/chunk), plus
- * ConnectivityManager + CapabilityClient auto-flush when Phone or Wi-Fi recovers.
+ * from AndroidKeyStore .opus.enc) via ChannelClient (/voice/chunk) with a DataClient +
+ * Asset fallback (/voice/chunk_asset/<chunkId>) and ConnectivityManager + CapabilityClient
+ * auto-flush when Phone or Wi-Fi recovers.
  */
 class WatchDataLayerSync(
     private val context: Context,
@@ -38,35 +53,61 @@ class WatchDataLayerSync(
 ) {
     private val capabilityClient by lazy { Wearable.getCapabilityClient(context) }
     private val channelClient by lazy { Wearable.getChannelClient(context) }
+    private val dataClient by lazy { Wearable.getDataClient(context) }
     private val messageClient by lazy { Wearable.getMessageClient(context) }
     private val nodeClient by lazy { Wearable.getNodeClient(context) }
 
     suspend fun isPhoneReachable(): Boolean = resolvePhoneNodeId() != null
 
-    suspend fun syncPendingChunks(): Int = syncMutex.withLock {
-        val pending = repository.getPendingForUpload()
-        if (pending.isEmpty()) return 0
+    suspend fun syncPendingChunks(): Int = syncPendingChunksWithReport().let { it.ackedCount + it.spooledCount }
 
-        val nodeId = resolvePhoneNodeId()
-        if (nodeId == null) {
+    suspend fun syncPendingChunksWithReport(): SyncReport = syncMutex.withLock {
+        val pending = repository.getPendingForUpload()
+        if (pending.isEmpty()) {
+            return SyncReport(0, 0, 0, "보낼 녹음 세션이 없습니다")
+        }
+
+        val connectedNodes = try {
+            nodeClient.connectedNodes.await()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val capNodes = try {
+            capabilityClient.getCapability(PHONE_CAPABILITY, CapabilityClient.FILTER_ALL).await().nodes
+        } catch (_: Exception) {
+            emptySet()
+        }
+
+        if (connectedNodes.isEmpty()) {
             _phoneReachableFlow.value = false
             Log.i(TAG, "Phone node unreachable; retaining ${pending.size} encrypted chunks in WATCH_QUEUED")
-            return 0
+            return SyncReport(pending.size, 0, 0, "폰 블루투스/Wi-Fi 미연결 (큐 보관)")
         }
         _phoneReachableFlow.value = true
 
-        var sent = 0
+        val nodeId = resolvePhoneNodeId() ?: connectedNodes.firstOrNull { it.isNearby }?.id ?: connectedNodes.first().id
+        var acked = 0
+        var spooled = 0
+
         for (chunk in pending) {
             val file = File(chunk.filePath)
             if (!file.exists()) continue
-            if (streamChunk(nodeId, chunk, file)) {
-                sent++
+            when (streamOrSpoolChunk(nodeId, chunk, file)) {
+                TransferOutcome.ACKED -> acked++
+                TransferOutcome.SPOOLED -> spooled++
+                TransferOutcome.FAILED -> Unit
             }
         }
-        if (sent > 0) {
-            Log.i(TAG, "Streamed $sent/${pending.size} chunks to phone node")
+
+        val msg = when {
+            acked > 0 && spooled == 0 -> "폰 전송 완료 (${acked}건 확인됨)"
+            acked > 0 && spooled > 0 -> "전송 ${acked}건 확인 · ${spooled}건 백그라운드 대기"
+            capNodes.isEmpty() -> "폰 Tday 앱 v0.2.4 업데이트 필요 (${spooled}건 대기)"
+            spooled > 0 -> "폰 백그라운드 전송 등록 (${spooled}건)"
+            else -> "폰 전송 실패 — 폰 Tday 앱을 열어주세요"
         }
-        return sent
+        Log.i(TAG, "Sync report: attempted=${pending.size} acked=$acked spooled=$spooled")
+        SyncReport(pending.size, acked, spooled, msg)
     }
 
     suspend fun sendRevokeRecent(
@@ -90,15 +131,20 @@ class WatchDataLayerSync(
         }
     }
 
+    private enum class TransferOutcome { ACKED, SPOOLED, FAILED }
+
     /**
      * Unseals encrypted .opus.enc in memory ONLY (zero plaintext on disk) and streams:
      * [4B big-endian headerLen][UTF-8 headerJson][raw Ogg/Opus bytes].
+     * Does NOT close ChannelClient immediately after outputStream flush so the phone's
+     * background executor can finish reading and send /voice/ack. Falls back to
+     * DataClient + Asset if ChannelClient fails or ACK times out.
      */
-    private suspend fun streamChunk(
+    private suspend fun streamOrSpoolChunk(
         nodeId: String,
         chunk: VoiceChunkRecord,
         encryptedFile: File,
-    ): Boolean {
+    ): TransferOutcome {
         var rawAudioBytes: ByteArray? = null
         return try {
             val envelopeBytes = encryptedFile.readBytes()
@@ -110,37 +156,86 @@ class WatchDataLayerSync(
                 WatchCryptoManager.sha256Hex(rawAudioBytes)
             }
 
-            val channel = channelClient.openChannel(nodeId, PATH_CHUNK).await()
-            val headerJson = JSONObject().apply {
-                put("chunkId", chunk.chunkId)
-                put("sessionId", chunk.sessionId)
-                put("chunkSeq", chunk.chunkSeq)
-                put("captureMode", chunk.captureMode.wireName)
-                put("startedAtUtcMs", chunk.startedAtUtcMs)
-                put("durationMs", chunk.durationMs)
-                put("byteSize", chunk.byteSize)
-                put("audioByteSize", audioByteSize)
-                put("audioSha256", audioSha256)
-                put("sha256", chunk.sha256)
-                put("keyVersion", chunk.keyVersion)
-                put("epoch", chunk.epoch)
-            }.toString().toByteArray(Charsets.UTF_8)
+            val ackDeferred = CompletableDeferred<Boolean>()
+            pendingAckWaiters[chunk.chunkId] = ackDeferred
 
-            val outputStream = channelClient.getOutputStream(channel).await()
-            outputStream.use { out ->
-                val lenPrefix = ByteBuffer.allocate(4).putInt(headerJson.size).array()
-                out.write(lenPrefix)
-                out.write(headerJson)
-                out.write(rawAudioBytes)
-                out.flush()
+            var channelAcked = false
+            try {
+                val channel = channelClient.openChannel(nodeId, PATH_CHUNK).await()
+                val headerJson = JSONObject().apply {
+                    put("chunkId", chunk.chunkId)
+                    put("sessionId", chunk.sessionId)
+                    put("chunkSeq", chunk.chunkSeq)
+                    put("captureMode", chunk.captureMode.wireName)
+                    put("startedAtUtcMs", chunk.startedAtUtcMs)
+                    put("durationMs", chunk.durationMs)
+                    put("byteSize", chunk.byteSize)
+                    put("audioByteSize", audioByteSize)
+                    put("audioSha256", audioSha256)
+                    put("sha256", chunk.sha256)
+                    put("keyVersion", chunk.keyVersion)
+                    put("epoch", chunk.epoch)
+                }.toString().toByteArray(Charsets.UTF_8)
+
+                val outputStream = channelClient.getOutputStream(channel).await()
+                outputStream.use { out ->
+                    val lenPrefix = ByteBuffer.allocate(4).putInt(headerJson.size).array()
+                    out.write(lenPrefix)
+                    out.write(headerJson)
+                    out.write(rawAudioBytes)
+                    out.flush()
+                }
+                channelAcked = withTimeoutOrNull(ACK_WAIT_TIMEOUT_MS) {
+                    ackDeferred.await()
+                } == true
+            } catch (e: Exception) {
+                Log.w(TAG, "ChannelClient stream failed for ${chunk.chunkId}: ${e.javaClass.simpleName}")
+            } finally {
+                pendingAckWaiters.remove(chunk.chunkId)
             }
-            channelClient.close(channel).await()
-            true
+
+            if (channelAcked) {
+                return TransferOutcome.ACKED
+            }
+
+            val spooled = spoolChunkViaDataClient(chunk, rawAudioBytes, audioByteSize, audioSha256)
+            if (spooled) TransferOutcome.SPOOLED else TransferOutcome.FAILED
         } catch (e: Exception) {
-            Log.w(TAG, "streamChunk failed for ${chunk.chunkId}: ${e.javaClass.simpleName}")
-            false
+            Log.w(TAG, "streamOrSpoolChunk failed for ${chunk.chunkId}: ${e.javaClass.simpleName}")
+            TransferOutcome.FAILED
         } finally {
             rawAudioBytes?.fill(0)
+        }
+    }
+
+    private suspend fun spoolChunkViaDataClient(
+        chunk: VoiceChunkRecord,
+        rawAudioBytes: ByteArray,
+        audioByteSize: Long,
+        audioSha256: String,
+    ): Boolean {
+        return try {
+            val req = PutDataMapRequest.create("$PATH_CHUNK_ASSET_PREFIX${chunk.chunkId}").apply {
+                dataMap.putString("chunkId", chunk.chunkId)
+                dataMap.putString("sessionId", chunk.sessionId)
+                dataMap.putInt("chunkSeq", chunk.chunkSeq)
+                dataMap.putString("captureMode", chunk.captureMode.wireName)
+                dataMap.putLong("startedAtUtcMs", chunk.startedAtUtcMs)
+                dataMap.putLong("durationMs", chunk.durationMs)
+                dataMap.putLong("byteSize", chunk.byteSize)
+                dataMap.putLong("audioByteSize", audioByteSize)
+                dataMap.putString("audioSha256", audioSha256)
+                dataMap.putString("sha256", chunk.sha256)
+                dataMap.putInt("keyVersion", chunk.keyVersion)
+                dataMap.putLong("epoch", chunk.epoch)
+                dataMap.putAsset("audio", Asset.createFromBytes(rawAudioBytes))
+            }.asPutDataRequest().setUrgent()
+            dataClient.putDataItem(req).await()
+            Log.i(TAG, "Spooled chunk ${chunk.chunkId} via DataClient Asset fallback")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "DataClient spool failed for ${chunk.chunkId}: ${e.javaClass.simpleName}")
+            false
         }
     }
 
@@ -161,14 +256,17 @@ class WatchDataLayerSync(
 
     companion object {
         private const val TAG = "WatchDataLayerSync"
+        private const val ACK_WAIT_TIMEOUT_MS = 6_000L
         const val PHONE_CAPABILITY = "tday_phone_collector"
         const val PATH_CHUNK = "/voice/chunk"
+        const val PATH_CHUNK_ASSET_PREFIX = "/voice/chunk_asset/"
         const val PATH_ACK = "/voice/ack"
         const val PATH_TRANSCRIBED = "/voice/transcribed"
         const val PATH_REVOKE_RECENT = "/voice/revoke_recent"
 
         private val syncMutex = Mutex()
         private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val pendingAckWaiters = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
         @Volatile
         private var listenersRegistered = false
@@ -176,11 +274,19 @@ class WatchDataLayerSync(
         private val _phoneReachableFlow = MutableStateFlow(false)
         val phoneReachableFlow: StateFlow<Boolean> = _phoneReachableFlow.asStateFlow()
 
-        /**
-         * Registers ConnectivityManager.NetworkCallback (Wi-Fi/network available) and
-         * CapabilityClient.OnCapabilityChangedListener (tday_phone_collector) once so
-         * queued chunks auto-flush when phone or Wi-Fi connectivity recovers.
-         */
+        fun onAckReceived(context: Context, chunkId: String) {
+            pendingAckWaiters.remove(chunkId)?.complete(true)
+            coordinatorScope.launch {
+                try {
+                    val uri = Uri.parse("wear://*$PATH_CHUNK_ASSET_PREFIX$chunkId")
+                    Wearable.getDataClient(context.applicationContext)
+                        .deleteDataItems(uri, DataClient.FILTER_PREFIX)
+                        .await()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
         fun ensureConnectivityAutoFlush(context: Context) {
             if (listenersRegistered) return
             synchronized(this) {

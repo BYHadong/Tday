@@ -220,7 +220,44 @@ private fun TdayWearApp(
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
                     }
+                    if (repository.getUnsentCount() > 0 || snapshot.unsentCount > 0) {
+                        val unsent = maxOf(repository.getUnsentCount(), snapshot.unsentCount)
+                        item {
+                            Chip(
+                                onClick = {
+                                    if (!snapshot.isSyncing) {
+                                        WearAudioRecorderService.sendAction(
+                                            context,
+                                            WearAudioRecorderService.ACTION_SYNC_NOW,
+                                        )
+                                    }
+                                },
+                                enabled = !snapshot.isSyncing,
+                                label = {
+                                    Text(
+                                        if (snapshot.isSyncing) "폰으로 전송 중..."
+                                        else "미전송 세션 보내기 (${unsent}건)",
+                                    )
+                                },
+                                colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF0D9488)),
+                                modifier = Modifier.fillMaxWidth(0.9f),
+                            )
+                        }
+                    }
                 } else {
+                    item {
+                        Chip(
+                            onClick = {
+                                WearAudioRecorderService.sendAction(
+                                    context,
+                                    WearAudioRecorderService.ACTION_STOP_AND_SEND,
+                                )
+                            },
+                            label = { Text("저장 후 폰으로 보내기") },
+                            colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF0D9488)),
+                            modifier = Modifier.fillMaxWidth(0.9f),
+                        )
+                    }
                     item {
                         Chip(
                             onClick = {
@@ -235,7 +272,7 @@ private fun TdayWearApp(
                                     else "저장 후 종료",
                                 )
                             },
-                            colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFFDC2626)),
+                            colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF991B1B)),
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
                     }
@@ -304,7 +341,8 @@ private fun TdayWearApp(
                 val usedMb = pendingBytes / (1024f * 1024f)
                 val maxMb = DeletionPolicyEngine.MAX_PENDING_QUEUE_BYTES / (1024f * 1024f)
                 val ratio = (usedMb / maxMb).coerceIn(0f, 1f)
-                val ackLeaseCount = pendingList.count { it.ackLeaseExpiresAtUtcMs != null && it.transcribedAtUtcMs == null }
+                val unsentCount = repository.getUnsentCount()
+                val onPhoneCount = repository.getOnPhoneCount()
                 val transcribedCount = pendingList.count { it.transcribedAtUtcMs != null && it.integrityVerified }
 
                 item {
@@ -317,8 +355,8 @@ private fun TdayWearApp(
                             .padding(10.dp),
                     ) {
                         Text(
-                            text = "대기 청크 ${pendingList.size}건 · 오늘 ${repository.getTodayCount()}건",
-                            fontSize = 12.sp,
+                            text = "미전송 ${unsentCount}건 · 폰 전달됨 ${onPhoneCount}건",
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                         )
@@ -345,7 +383,7 @@ private fun TdayWearApp(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "ackLease: ${ackLeaseCount}건 · 전사완료: ${transcribedCount}건",
+                            text = "전사완료 ${transcribedCount}건 · 오늘 ${repository.getTodayCount()}건",
                             fontSize = 10.sp,
                             color = Color(0xFFCBD5E1),
                         )
@@ -354,11 +392,20 @@ private fun TdayWearApp(
                 item {
                     Chip(
                         onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                WatchDataLayerSync(context, repository).syncPendingChunks()
+                            if (!snapshot.isSyncing) {
+                                WearAudioRecorderService.sendAction(
+                                    context,
+                                    WearAudioRecorderService.ACTION_SYNC_NOW,
+                                )
                             }
                         },
-                        label = { Text("지금 폰으로 전송") },
+                        enabled = !snapshot.isSyncing,
+                        label = {
+                            Text(
+                                if (snapshot.isSyncing) "폰으로 전송 중..."
+                                else "세션 지금 폰으로 보내기",
+                            )
+                        },
                         colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF0284C7)),
                         modifier = Modifier.fillMaxWidth(0.9f),
                     )
