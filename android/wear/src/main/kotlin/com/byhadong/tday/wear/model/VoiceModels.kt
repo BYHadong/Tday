@@ -60,6 +60,23 @@ enum class ComplicationStatus(val shortLabel: String) {
     MUTE("MUTE"),
 }
 
+enum class VadPowerProfile(
+    val wireName: String,
+    val labelKo: String,
+    val silenceSleepMs: Long,
+    val deepEcoSleepMs: Long,
+    val tailHangoverMs: Long,
+) {
+    ECO("eco", "초절전", silenceSleepMs = 1_500L, deepEcoSleepMs = 3_500L, tailHangoverMs = 4_000L),
+    BALANCED("balanced", "표준", silenceSleepMs = 500L, deepEcoSleepMs = 1_500L, tailHangoverMs = 5_000L),
+    ;
+
+    companion object {
+        fun fromWireName(value: String?): VadPowerProfile =
+            entries.firstOrNull { it.wireName == value } ?: ECO
+    }
+}
+
 data class VoiceChunkRecord(
     val chunkId: String,
     val sessionId: String,
@@ -86,9 +103,12 @@ data class RecorderSnapshot(
     val isRecording: Boolean = false,
     val isMuted: Boolean = false,
     val mode: VoiceCaptureMode = VoiceCaptureMode.VAD,
+    val vadProfile: VadPowerProfile = VadPowerProfile.ECO,
     val elapsedMs: Long = 0L,
     val amplitudeLevel: Float = 0f,
     val isSpeechActive: Boolean = false,
+    val isSentinelStandby: Boolean = false,
+    val isOffBodyPaused: Boolean = false,
     val skippedSilentCount: Int = 0,
     val todayCount: Int = 0,
     val pendingCount: Int = 0,

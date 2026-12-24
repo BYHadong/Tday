@@ -47,6 +47,7 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import com.byhadong.tday.wear.audio.WearAudioRecorderService
 import com.byhadong.tday.wear.data.ChunkRepository
 import com.byhadong.tday.wear.model.RecorderSnapshot
+import com.byhadong.tday.wear.model.VadPowerProfile
 import com.byhadong.tday.wear.model.VoiceCaptureMode
 import com.byhadong.tday.wear.policy.DeletionPolicyEngine
 import com.byhadong.tday.wear.sync.WatchDataLayerSync
@@ -192,6 +193,24 @@ private fun TdayWearApp(
                             }
                         }
                     }
+                    if (selectedMode == VoiceCaptureMode.VAD) {
+                        item {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth(0.92f),
+                            ) {
+                                VadPowerProfile.entries.forEach { profile ->
+                                    ModePill(
+                                        label = "${profile.labelKo} VAD",
+                                        selected = snapshot.vadProfile == profile,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        WearAudioRecorderService.setVadProfile(context, profile)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         Chip(
                             onClick = {
@@ -245,6 +264,24 @@ private fun TdayWearApp(
                         }
                     }
                 } else {
+                    if (selectedMode == VoiceCaptureMode.VAD) {
+                        item {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth(0.92f),
+                            ) {
+                                VadPowerProfile.entries.forEach { profile ->
+                                    ModePill(
+                                        label = "${profile.labelKo} VAD",
+                                        selected = snapshot.vadProfile == profile,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        WearAudioRecorderService.setVadProfile(context, profile)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         Chip(
                             onClick = {
@@ -257,6 +294,24 @@ private fun TdayWearApp(
                             colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF0D9488)),
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
+                    }
+                    if (selectedMode == VoiceCaptureMode.VAD) {
+                        item {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth(0.92f),
+                            ) {
+                                VadPowerProfile.entries.forEach { profile ->
+                                    ModePill(
+                                        label = "${profile.labelKo} VAD",
+                                        selected = snapshot.vadProfile == profile,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        WearAudioRecorderService.setVadProfile(context, profile)
+                                    }
+                                }
+                            }
+                        }
                     }
                     item {
                         Chip(
@@ -275,6 +330,24 @@ private fun TdayWearApp(
                             colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF991B1B)),
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
+                    }
+                    if (selectedMode == VoiceCaptureMode.VAD) {
+                        item {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth(0.92f),
+                            ) {
+                                VadPowerProfile.entries.forEach { profile ->
+                                    ModePill(
+                                        label = "${profile.labelKo} VAD",
+                                        selected = snapshot.vadProfile == profile,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        WearAudioRecorderService.setVadProfile(context, profile)
+                                    }
+                                }
+                            }
+                        }
                     }
                     item {
                         Chip(
@@ -451,6 +524,19 @@ private fun StatusHeaderCard(snapshot: RecorderSnapshot) {
             fontSize = 10.sp,
             color = Color(0xFFCBD5E1),
         )
+        val powerSublabel = when {
+            snapshot.isOffBodyPaused -> "손목 탈착·충전 자동절전 (0mW)"
+            snapshot.isRecording && snapshot.isSentinelStandby -> "${snapshot.vadProfile.labelKo} 감시 중 (인코더 OFF)"
+            snapshot.isRecording -> "음성 포착 녹음 중 (12kbps)"
+            else -> null
+        }
+        if (powerSublabel != null) {
+            Text(
+                text = powerSublabel,
+                fontSize = 9.sp,
+                color = if (snapshot.isSentinelStandby || snapshot.isOffBodyPaused) Color(0xFF34D399) else Color(0xFF38BDF8),
+            )
+        }
         if (snapshot.skippedSilentCount > 0 || snapshot.isSpeechActive) {
             Text(
                 text = if (snapshot.isSpeechActive) "음성 감지됨 · 무음 스킵 ${snapshot.skippedSilentCount}"
