@@ -86,7 +86,9 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
               unawaited(ref.read(lanClientProvider.notifier).syncNow());
             }
           }
-          unawaited(ref.read(googleDriveLiveSyncProvider.notifier).syncNow());
+          unawaited(
+            ref.read(googleDriveLiveSyncProvider.notifier).onAppResume(),
+          );
         });
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;

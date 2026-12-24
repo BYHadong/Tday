@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tday/app/tday_shell.dart';
 import 'package:tday/core/data/data.dart';
 import 'package:tday/core/domain/domain.dart';
+import 'package:tday/core/widgets/widgets.dart';
 import 'package:tday/core/platform/google/google_sync_controller.dart';
 import 'package:tday/core/platform/oauth/oauth_session.dart';
 import 'package:tday/features/calendar/presentation/calendar_screen.dart';
@@ -267,10 +268,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2027년 1월'), findsOneWidget);
 
-      // Tapping month header opens DatePickerDialog.
+      // Tapping month header opens TdayDatePickerDialog.
       await tester.tap(headerPicker);
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
+      expect(find.byType(TdayDatePickerDialog), findsOneWidget);
     },
   );
 

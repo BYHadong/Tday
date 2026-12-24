@@ -43,12 +43,21 @@ class OAuthException implements Exception {
   String toString() => 'OAuthException: $message';
 }
 
+/// Thrown when background/non-interactive token refresh cannot proceed without
+/// user interaction.
+class OAuthSilentRefreshFailedException extends OAuthException {
+  const OAuthSilentRefreshFailedException([
+    super.message = '인증이 만료되었습니다. 설정에서 다시 연결해 주세요.',
+  ]) : super(needsReauth: true);
+}
+
 abstract interface class OAuthSession {
   Future<OAuthAccount?> currentAccount();
   Future<OAuthAccount> signIn({required Set<String> scopes});
   Future<String> accessToken({
     required Set<String> scopes,
     bool forceRefresh = false,
+    bool interactive = false,
   });
   Future<void> signOut();
   Stream<OAuthAccount?> get accountChanges;
@@ -75,6 +84,7 @@ class NotConfiguredOAuthSession implements OAuthSession {
   Future<String> accessToken({
     required Set<String> scopes,
     bool forceRefresh = false,
+    bool interactive = false,
   }) async {
     throw OAuthException(
       '${provider.name} OAuth is not configured yet.',

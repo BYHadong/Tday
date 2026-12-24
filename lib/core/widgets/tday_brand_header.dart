@@ -93,63 +93,61 @@ class TdayAiQuickCaptureButton extends StatelessWidget {
       child: Semantics(
         button: true,
         label: tooltip,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onPressed,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(TdayRadius.full),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 38, minWidth: 48),
-              child: Ink(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TdaySpace.s12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(TdayRadius.full),
-                  border: Border.all(
-                    color: onHero.withValues(alpha: 0.22),
-                    width: 1,
+            border: Border.all(color: onHero.withValues(alpha: 0.22), width: 1),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [tday.heroGradientStart, tday.heroGradientEnd],
+            ),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: BorderRadius.circular(TdayRadius.full),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: BorderRadius.circular(TdayRadius.full),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 38, minWidth: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                    vertical: 6,
                   ),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [tday.heroGradientStart, tday.heroGradientEnd],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tday.heroGradientStart.withValues(alpha: 0.26),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: onHero.withValues(alpha: 0.22),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(Icons.auto_awesome, size: 13, color: onHero),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.labelLarge?.copyWith(
+                  child: Row(
+                    mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: onHero.withValues(alpha: 0.22),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.auto_awesome,
+                          size: 13,
                           color: onHero,
-                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.labelLarge?.copyWith(
+                            color: onHero,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tday/core/data/data.dart';
 import 'package:tday/core/domain/domain.dart';
+import 'package:tday/core/widgets/widgets.dart';
 import 'package:tday/features/timeline/presentation/timeline_screen.dart';
 import 'package:tday/theme/tday_theme.dart';
 
@@ -149,12 +150,12 @@ void main() {
   );
 
   testWidgets(
-    'Mobile 390x844 renders timeline-3 ruler, switches slot, and handles 1.3x text scale',
+    'TimelineScreen hides MobileTimeline3Card and hides mobile tray when unlinked is empty',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final store = TdayStore(clock: () => fixedNow);
+      final store = TdayStore(clock: () => fixedNow, seed: false);
       await tester.pumpTday(
         store: store,
         MediaQuery(
@@ -167,44 +168,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('07시'), findsOneWidget);
-      expect(find.text('18시'), findsOneWidget);
-      await tester.tap(find.text('18시'));
-      await tester.pumpAndSettle();
-      expect(find.text('18:00'), findsOneWidget);
+      expect(find.text('오늘의 하루, 시간의 흐름대로.'), findsNothing);
+      expect(find.textContaining('수집된 결제 알림'), findsNothing);
     },
   );
 
   testWidgets(
-    'TimelineScreen at 360x840 fits all 6 time slots inside viewport without clipping',
-    (tester) async {
-      const size = Size(360, 840);
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      await tester.binding.setSurfaceSize(size);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final store = TdayStore(clock: () => fixedNow);
-      await tester.pumpTday(
-        store: store,
-        wrap(TimelineScreen(clock: () => fixedNow)),
-      );
-      await tester.pumpAndSettle();
-
-      for (final slot in ['07시', '10시', '12시', '15시', '18시', '21시']) {
-        final finder = find.text(slot);
-        expect(finder, findsOneWidget);
-        final rect = tester.getRect(finder);
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(360));
-      }
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'TimelineScreen header date opens DatePickerDialog and updates selected day',
+    'TimelineScreen header date opens TdayDatePickerDialog and updates selected day',
     (tester) async {
       const size = Size(390, 844);
       tester.view.physicalSize = size;
@@ -224,11 +194,11 @@ void main() {
         find.byKey(const ValueKey('timeline_header_date_picker_button')),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
+      expect(find.byType(TdayDatePickerDialog), findsOneWidget);
 
-      await tester.tap(find.text('15'));
+      await tester.tap(find.text('15').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('OK'));
+      await tester.tap(find.text('완료'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('15일'), findsOneWidget);

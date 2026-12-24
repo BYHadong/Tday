@@ -47,6 +47,7 @@ class FakeOAuthSession implements OAuthSession {
   Future<String> accessToken({
     required Set<String> scopes,
     bool forceRefresh = false,
+    bool interactive = false,
   }) async {
     if (nextError != null) {
       final err = nextError!;

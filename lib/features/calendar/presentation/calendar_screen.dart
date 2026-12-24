@@ -85,7 +85,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   }
 
   Future<void> _pickCalendarDate() async {
-    final picked = await showDatePicker(
+    final picked = await showTdayDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2020),

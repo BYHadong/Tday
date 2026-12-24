@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 
@@ -35,8 +36,8 @@ class _DesktopInlineBlockAuthoringCardState
     extends State<DesktopInlineBlockAuthoringCard> {
   final _titleController = TextEditingController();
   late String _selectedCategoryId;
-  TimeOfDay _startTime = const TimeOfDay(hour: 19, minute: 0);
-  TimeOfDay _endTime = const TimeOfDay(hour: 20, minute: 30);
+  late TimeOfDay _startTime;
+  late TimeOfDay _endTime;
 
   @override
   void initState() {
@@ -44,27 +45,44 @@ class _DesktopInlineBlockAuthoringCardState
     _selectedCategoryId = widget.store.categories.isNotEmpty
         ? widget.store.categories.first.id
         : '';
+    _applyAutoSlot();
+  }
+
+  @override
+  void didUpdateWidget(DesktopInlineBlockAuthoringCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedDayStart != widget.selectedDayStart) {
+      _applyAutoSlot();
+    }
+  }
+
+  void _applyAutoSlot() {
+    final dayStart = widget.selectedDayStart;
+    final dayEnd = dayStart.add(const Duration(days: 1));
+    final dayBlocks = widget.store.activities.where((a) {
+      final s = a.startUtc.toLocal();
+      final e = a.endUtc.toLocal();
+      return !a.isDeleted && e.isAfter(dayStart) && s.isBefore(dayEnd);
+    }).toList();
+    final slot = resolveNextTimelineSlot(
+      dayBlocks: dayBlocks,
+      selectedDayStart: dayStart,
+      nowLocal: DateTime.now(),
+    );
+    _startTime = TimeOfDay(
+      hour: slot.startLocal.hour,
+      minute: slot.startLocal.minute,
+    );
+    _endTime = TimeOfDay(
+      hour: slot.endLocal.hour,
+      minute: slot.endLocal.minute,
+    );
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     super.dispose();
-  }
-
-  Future<void> _pickTime({required bool isStart}) async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: isStart ? _startTime : _endTime,
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      if (isStart) {
-        _startTime = picked;
-      } else {
-        _endTime = picked;
-      }
-    });
   }
 
   void _saveBlock() {
@@ -103,12 +121,10 @@ class _DesktopInlineBlockAuthoringCardState
       ),
     );
     _titleController.clear();
+    setState(_applyAutoSlot);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text('"$title" 일과 블록을 저장했습니다.')));
   }
-
-  String _fmtTime(TimeOfDay t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -278,18 +294,20 @@ class _DesktopInlineBlockAuthoringCardState
             Row(
               children: [
                 Expanded(
-                  child: _TimeFieldBox(
+                  child: TdayTimePickerField(
                     label: '시작 시각',
-                    value: _fmtTime(_startTime),
-                    onTap: () => _pickTime(isStart: true),
+                    time: _startTime,
+                    title: '시작 시각',
+                    onChanged: (t) => setState(() => _startTime = t),
                   ),
                 ),
                 const SizedBox(width: TdaySpace.s8),
                 Expanded(
-                  child: _TimeFieldBox(
+                  child: TdayTimePickerField(
                     label: '종료 시각',
-                    value: _fmtTime(_endTime),
-                    onTap: () => _pickTime(isStart: false),
+                    time: _endTime,
+                    title: '종료 시각',
+                    onChanged: (t) => setState(() => _endTime = t),
                   ),
                 ),
                 const SizedBox(width: TdaySpace.s8),
@@ -336,52 +354,6 @@ class _QuickModalChip extends StatelessWidget {
       avatar: Icon(icon, size: 15),
       label: Text(label),
       onPressed: onTap,
-    );
-  }
-}
-
-class _TimeFieldBox extends StatelessWidget {
-  const _TimeFieldBox({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(TdayRadius.md),
-      child: Container(
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(TdayRadius.md),
-          border: Border.all(color: cs.outline),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            Text(
-              value,
-              style: tt.bodyMedium?.tabular.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

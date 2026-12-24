@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart';
+import '../data/tday_store.dart';
 import '../domain/domain.dart';
+import '../services/quick_capture_parser.dart';
 import '../utils/utils.dart';
 import 'tday_authoring_card.dart';
+import 'tday_date_time_picker.dart';
 
 /// 3-second quick-capture modal sheet for notes, optional amount, mood, and receipt.
 class QuickCaptureSheet extends StatefulWidget {
@@ -11,6 +14,8 @@ class QuickCaptureSheet extends StatefulWidget {
     super.key,
     required this.onSaveNote,
     this.onSaveRichNote,
+    this.initialDate,
+    this.store,
   });
 
   final ValueChanged<String> onSaveNote;
@@ -21,6 +26,8 @@ class QuickCaptureSheet extends StatefulWidget {
     String? receiptPath,
   })?
   onSaveRichNote;
+  final DateTime? initialDate;
+  final TdayStore? store;
 
   @override
   State<QuickCaptureSheet> createState() => _QuickCaptureSheetState();
@@ -30,8 +37,16 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
   final _controller = TextEditingController();
   final _amountController = TextEditingController();
   final Set<String> _selectedTags = {'학업/일정', '카페·간식'};
+  late DateTime _targetDate;
   String? _selectedMood;
   String? _receiptPath;
+
+  @override
+  void initState() {
+    super.initState();
+    final base = widget.initialDate ?? DateTime.now();
+    _targetDate = DateTime(base.year, base.month, base.day);
+  }
 
   static const _quickTemplates = ['아메리카노 한 잔', '점심 식사', '지하철 이동', '저녁 산책'];
   static const _tagOptions = ['학업/일정', '카페·간식', '식비', '루틴'];
@@ -91,6 +106,26 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
     final amount = _parsedAmount();
+    if (widget.store != null) {
+      final count = QuickCaptureParser.commitToStore(
+        widget.store!,
+        rawText: text,
+        targetDate: _targetDate,
+        explicitAmount: amount,
+        mood: _selectedMood,
+        receiptPath: _receiptPath,
+      );
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      Navigator.of(context).pop();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            count > 1 ? '$count개 시간대 일과로 분할 저장되었습니다.' : '빠른 기록이 저장되었습니다.',
+          ),
+        ),
+      );
+      return;
+    }
     if (widget.onSaveRichNote != null) {
       widget.onSaveRichNote!(
         text,
@@ -106,6 +141,9 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     messenger?.showSnackBar(const SnackBar(content: Text('빠른 기록이 저장되었습니다.')));
   }
 
+  String _hhmm(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     final tday = context.tdayColors;
@@ -113,6 +151,11 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     final tt = Theme.of(context).textTheme;
     final parsedAmt = _parsedAmount();
     final scheduleTitle = _parsedScheduleTitle();
+    final multiParse = QuickCaptureParser.parse(
+      _controller.text,
+      targetDate: _targetDate,
+      explicitAmountOverride: parsedAmt,
+    );
 
     return TdayAuthoringShell(
       heroIcon: Icons.bolt_rounded,
@@ -132,15 +175,24 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              TdayDatePickerField(
+                key: const ValueKey('quick_capture_date_field'),
+                label: '기록 날짜',
+                date: _targetDate,
+                onChanged: (d) => setState(() => _targetDate = d),
+              ),
+              const SizedBox(height: TdaySpace.s8),
               TextField(
                 controller: _controller,
                 autofocus: true,
-                maxLines: 2,
+                minLines: 2,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
                 onChanged: (_) => setState(() {}),
                 decoration:
                     TdayAuthoringInputDecoration.of(
                       context,
-                      hintText: '내일 오후 2시 공학관 402호 팀 최종 발표, 끝나고 카페 4,500원',
+                      hintText: '예: 00시부터 6시까지 게임하고 오후 2시까지 개발 작업, 카페 4,500원',
                       prefixIcon: Icons.auto_awesome,
                     ).copyWith(
                       enabledBorder: OutlineInputBorder(
@@ -183,63 +235,97 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
               ),
               const SizedBox(height: TdaySpace.s12),
               Text(
-                'AI 실시간 파싱 결과',
+                multiParse.slots.isNotEmpty
+                    ? 'AI 실시간 파싱 결과 (${multiParse.slots.length}개 구간 분할)'
+                    : 'AI 실시간 파싱 결과',
                 style: tt.labelSmall?.copyWith(
                   color: cs.primary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: TdaySpace.s8),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isNarrow = constraints.maxWidth < 420;
-                  final scheduleCard = _QuickParsePreviewCard(
-                    accentColor: cs.tertiary,
-                    bgColor: tday.lavender.withValues(alpha: 0.35),
-                    borderColor: cs.tertiary.withValues(alpha: 0.35),
-                    badgeBg: tday.lavender,
-                    badgeFg: tday.onPastel,
-                    badgeLabel: _controller.text.trim().isEmpty ? '메모' : '예정',
-                    title: scheduleTitle,
-                    subtitle: '로컬 일정 · 메모 자동 분류',
-                  );
-                  final expenseCard = _QuickParsePreviewCard(
-                    accentColor: cs.secondary,
-                    bgColor: tday.mint.withValues(alpha: 0.35),
-                    borderColor: cs.secondary.withValues(alpha: 0.35),
-                    badgeBg: tday.mint,
-                    badgeFg: tday.onPastel,
-                    badgeLabel: '지출',
-                    title: parsedAmt != null
-                        ? formatKrw(parsedAmt)
-                        : '금액 자동 감지',
-                    subtitle: _receiptPath != null ? '영수증 첨부됨' : '오늘 지출 자동 반영',
-                    isTabularTitle: true,
-                    onTap: () => setState(
-                      () => _receiptPath = _receiptPath == null
-                          ? 'local://receipt_${DateTime.now().millisecondsSinceEpoch}.jpg'
-                          : null,
-                    ),
-                  );
-                  if (isNarrow) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+              if (multiParse.slots.isNotEmpty)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < multiParse.slots.length; i++) ...[
+                      if (i > 0) const SizedBox(height: TdaySpace.s8),
+                      Builder(
+                        builder: (context) {
+                          final slot = multiParse.slots[i];
+                          final rangeText = slot.crossesMidnight
+                              ? '${_hhmm(slot.startLocal)} ~ 익일 ${_hhmm(slot.endLocal)}'
+                              : '${_hhmm(slot.startLocal)} ~ ${_hhmm(slot.endLocal)}';
+                          return _QuickParsePreviewCard(
+                            accentColor: cs.primary,
+                            bgColor: tday.sky.withValues(alpha: 0.35),
+                            borderColor: cs.primary.withValues(alpha: 0.35),
+                            badgeBg: tday.sky,
+                            badgeFg: tday.onPastel,
+                            badgeLabel: slot.categoryLabel,
+                            title: slot.title,
+                            subtitle: slot.amount != null
+                                ? '$rangeText · ${formatKrw(slot.amount!)}'
+                                : rangeText,
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                )
+              else
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isNarrow = constraints.maxWidth < 420;
+                    final scheduleCard = _QuickParsePreviewCard(
+                      accentColor: cs.tertiary,
+                      bgColor: tday.lavender.withValues(alpha: 0.35),
+                      borderColor: cs.tertiary.withValues(alpha: 0.35),
+                      badgeBg: tday.lavender,
+                      badgeFg: tday.onPastel,
+                      badgeLabel: _controller.text.trim().isEmpty ? '메모' : '예정',
+                      title: scheduleTitle,
+                      subtitle: '로컬 일정 · 메모 자동 분류',
+                    );
+                    final expenseCard = _QuickParsePreviewCard(
+                      accentColor: cs.secondary,
+                      bgColor: tday.mint.withValues(alpha: 0.35),
+                      borderColor: cs.secondary.withValues(alpha: 0.35),
+                      badgeBg: tday.mint,
+                      badgeFg: tday.onPastel,
+                      badgeLabel: '지출',
+                      title: parsedAmt != null
+                          ? formatKrw(parsedAmt)
+                          : '금액 자동 감지',
+                      subtitle: _receiptPath != null
+                          ? '영수증 첨부됨'
+                          : '오늘 지출 자동 반영',
+                      isTabularTitle: true,
+                      onTap: () => setState(
+                        () => _receiptPath = _receiptPath == null
+                            ? 'local://receipt_${DateTime.now().millisecondsSinceEpoch}.jpg'
+                            : null,
+                      ),
+                    );
+                    if (isNarrow) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          scheduleCard,
+                          const SizedBox(height: TdaySpace.s8),
+                          expenseCard,
+                        ],
+                      );
+                    }
+                    return Row(
                       children: [
-                        scheduleCard,
-                        const SizedBox(height: TdaySpace.s8),
-                        expenseCard,
+                        Expanded(child: scheduleCard),
+                        const SizedBox(width: TdaySpace.s8),
+                        Expanded(child: expenseCard),
                       ],
                     );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: scheduleCard),
-                      const SizedBox(width: TdaySpace.s8),
-                      Expanded(child: expenseCard),
-                    ],
-                  );
-                },
-              ),
+                  },
+                ),
             ],
           ),
         ),

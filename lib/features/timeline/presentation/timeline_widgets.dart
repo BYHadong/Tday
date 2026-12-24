@@ -77,21 +77,27 @@ class TimelineBlockCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: TdaySpace.s8,
-                    runSpacing: TdaySpace.s4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  Row(
                     children: [
-                      Text(
-                        timeLabel,
-                        style: tt.labelLarge?.tabular.copyWith(
-                          color: cs.primary,
-                        ),
-                      ),
-                      Text(
-                        durationLabel,
-                        style: tt.labelSmall?.tabular.copyWith(
-                          color: cs.onSurfaceVariant,
+                      Expanded(
+                        child: Wrap(
+                          spacing: TdaySpace.s8,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              timeLabel,
+                              style: tt.labelLarge?.tabular.copyWith(
+                                color: cs.primary,
+                              ),
+                            ),
+                            Text(
+                              durationLabel,
+                              style: tt.labelSmall?.tabular.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       if (onAdjustEndMinutes != null) ...[
@@ -121,21 +127,33 @@ class TimelineBlockCard extends StatelessWidget {
                           icon: const Icon(Icons.add_circle_outline, size: 16),
                         ),
                       ],
-                      if (crosses)
-                        _StatusPill(
-                          label: isFromPrevDay ? '전일 연결' : '익일 연결',
-                          bg: cs.tertiaryContainer,
-                          fg: cs.onTertiaryContainer,
-                        ),
-                      if (hasOverlap)
-                        _StatusPill(
-                          label: '시간 겹침',
-                          bg: cs.errorContainer,
-                          fg: cs.onErrorContainer,
-                        ),
-                      _SourceBadge(sourceVersion: block.sourceVersion),
                     ],
                   ),
+                  if (crosses ||
+                      hasOverlap ||
+                      block.sourceVersion == SourceVersion.aiDraft) ...[
+                    const SizedBox(height: TdaySpace.s4),
+                    Wrap(
+                      spacing: TdaySpace.s8,
+                      runSpacing: TdaySpace.s4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (crosses)
+                          _StatusPill(
+                            label: isFromPrevDay ? '전일 연결' : '익일 연결',
+                            bg: cs.tertiaryContainer,
+                            fg: cs.onTertiaryContainer,
+                          ),
+                        if (hasOverlap)
+                          _StatusPill(
+                            label: '시간 겹침',
+                            bg: cs.errorContainer,
+                            fg: cs.onErrorContainer,
+                          ),
+                        _SourceBadge(sourceVersion: block.sourceVersion),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: TdaySpace.s8),
                   Row(
                     children: [

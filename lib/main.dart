@@ -6,11 +6,17 @@ import 'package:material_ui/material_ui.dart';
 import 'app/tday_app.dart';
 import 'core/data/data.dart';
 import 'core/platform/platform.dart';
+import 'core/services/custom_icon_processor.dart';
 
 const String _vaultKey = 'tday_store_v1';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await CustomCategoryIconProcessor.ensureInitialized();
+  } catch (_) {
+    // Non-fatal if path_provider is unavailable in a test/headless host.
+  }
   final vault = await openLocalVaultStorage();
   Map<String, Object?>? saved;
   try {

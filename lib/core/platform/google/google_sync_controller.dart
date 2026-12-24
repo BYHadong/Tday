@@ -417,6 +417,7 @@ final googleCalendarServiceProvider = Provider<GoogleCalendarService>((ref) {
     getToken: ({bool forceRefresh = false}) => session.accessToken(
       scopes: OAuthScopes.googleCalendarEvents,
       forceRefresh: forceRefresh,
+      interactive: false,
     ),
   );
   return HttpGoogleCalendarService(client: client, endpoints: endpoints);
@@ -429,6 +430,7 @@ final googleTasksServiceProvider = Provider<GoogleTasksService>((ref) {
     getToken: ({bool forceRefresh = false}) => session.accessToken(
       scopes: OAuthScopes.googleTasks,
       forceRefresh: forceRefresh,
+      interactive: false,
     ),
   );
   return HttpGoogleTasksService(client: client, endpoints: endpoints);
@@ -441,6 +443,7 @@ final gmailSuggestionServiceProvider = Provider<GmailSuggestionService>((ref) {
     getToken: ({bool forceRefresh = false}) => session.accessToken(
       scopes: OAuthScopes.gmailReadonly,
       forceRefresh: forceRefresh,
+      interactive: false,
     ),
   );
   return HttpGmailSuggestionService(client: client, endpoints: endpoints);

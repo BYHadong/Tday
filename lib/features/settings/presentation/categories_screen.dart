@@ -1,9 +1,15 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
+import '../../../core/services/custom_icon_processor.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart' hide TdayTone;
 import '../../../theme/tday_theme.dart' as theme show TdayTone;
@@ -823,49 +829,132 @@ class _IconGridPicker extends StatelessWidget {
   final String selectedIcon;
   final ValueChanged<String> onSelect;
 
+  Future<void> _pickAndAddCustomIcon(BuildContext context) async {
+    try {
+      Uint8List? bytes;
+      final isDesktop =
+          !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux);
+      if (isDesktop) {
+        final files = await FilePicker.pickFiles(type: FileType.image);
+        final path = files.firstOrNull?.path;
+        if (path != null && path.isNotEmpty) {
+          bytes = await File(path).readAsBytes();
+        }
+      } else {
+        final picked = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+        );
+        if (picked != null) {
+          bytes = await picked.readAsBytes();
+        }
+      }
+      if (bytes == null || bytes.isEmpty) return;
+      final customKey = await CustomCategoryIconProcessor.saveCustomIconBytes(
+        bytes,
+      );
+      onSelect(customKey);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(content: Text('커스텀 아이콘 이미지를 처리하지 못했습니다.')),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final specs = TdayCategoryIconCatalog.all.take(12).toList();
+    final specs = TdayCategoryIconCatalog.all;
+    final customKeys = <String>{
+      ...CustomCategoryIconRegistry.listCustomIconKeys(),
+      if (selectedIcon.startsWith('custom:')) selectedIcon,
+    }.toList();
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final tileWidth = ((constraints.maxWidth - (TdaySpace.s8 * 3)) / 4)
             .clamp(48.0, 88.0);
-        return Wrap(
-          spacing: TdaySpace.s8,
-          runSpacing: TdaySpace.s8,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final spec in specs)
-              InkWell(
-                key: ValueKey('category_icon_${spec.key}'),
-                onTap: () => onSelect(spec.key),
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  width: tileWidth,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selectedIcon == spec.key
-                        ? cs.primaryContainer.withValues(alpha: 0.7)
-                        : cs.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: selectedIcon == spec.key
-                          ? cs.primary
-                          : cs.outlineVariant,
-                      width: selectedIcon == spec.key ? 1.5 : 1,
-                    ),
-                  ),
-                  child: TdayCategoryIcon(
-                    iconName: spec.key,
-                    size: 18,
-                    color: selectedIcon == spec.key
-                        ? cs.primary
-                        : cs.onSurfaceVariant,
-                  ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 152),
+              child: SingleChildScrollView(
+                primary: false,
+                child: Wrap(
+                  spacing: TdaySpace.s8,
+                  runSpacing: TdaySpace.s8,
+                  children: [
+                    for (final spec in specs)
+                      InkWell(
+                        key: ValueKey('category_icon_${spec.key}'),
+                        onTap: () => onSelect(spec.key),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          width: tileWidth,
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: selectedIcon == spec.key
+                                ? cs.primaryContainer.withValues(alpha: 0.7)
+                                : cs.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: selectedIcon == spec.key
+                                  ? cs.primary
+                                  : cs.outlineVariant,
+                              width: selectedIcon == spec.key ? 1.5 : 1,
+                            ),
+                          ),
+                          child: TdayCategoryIcon(
+                            iconName: spec.key,
+                            size: 20,
+                            color: selectedIcon == spec.key
+                                ? cs.primary
+                                : cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    for (final cKey in customKeys)
+                      InkWell(
+                        key: ValueKey('category_icon_$cKey'),
+                        onTap: () => onSelect(cKey),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          width: tileWidth,
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: selectedIcon == cKey
+                                ? cs.primaryContainer.withValues(alpha: 0.7)
+                                : cs.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: selectedIcon == cKey
+                                  ? cs.primary
+                                  : cs.outlineVariant,
+                              width: selectedIcon == cKey ? 1.5 : 1,
+                            ),
+                          ),
+                          child: TdayCategoryIcon(iconName: cKey, size: 22),
+                        ),
+                      ),
+                  ],
                 ),
               ),
+            ),
+            const SizedBox(height: TdaySpace.s8),
+            OutlinedButton.icon(
+              key: const ValueKey('add_custom_category_icon_btn'),
+              onPressed: () => _pickAndAddCustomIcon(context),
+              icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+              label: const Text('+ 이미지 아이콘 추가 (24dp 비율 유지)'),
+            ),
           ],
         );
       },
@@ -1071,7 +1160,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
         TdayAuthoringSectionCard(
           icon: Icons.interests_outlined,
           title: '아이콘',
-          badgeText: '12종',
+          badgeText: '${TdayCategoryIconCatalog.all.length}종',
           child: _IconGridPicker(
             selectedIcon: _icon,
             onSelect: (key) => setState(() => _icon = key),

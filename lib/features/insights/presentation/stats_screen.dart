@@ -75,134 +75,123 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
         );
         final insights = _store.leakInsights();
 
-        final hideAppBar =
+        final isWideShell =
             TdayDesktopShellScope.isActive(context) &&
             MediaQuery.sizeOf(context).width >= 1024;
 
         return Scaffold(
-          appBar: hideAppBar
-              ? null
-              : AppBar(
-                  title: const Text('통계 & 3축 교차 분석'),
-                  actions: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: TdaySpace.s12),
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => context.push(TdayRoute.exportImport),
-                        icon: const Icon(Icons.ios_share, size: 18),
-                        label: const Text('리포트 내보내기'),
-                      ),
-                    ),
-                  ],
-                ),
-          body: TdayStateView(
-            mode: ref.watch(uiStateModeProvider),
-            emptyTitle: '분석할 기록이 아직 없습니다',
-            emptySubtitle: '활동이나 지출을 기록하면 3축 교차 분석이 시작됩니다.',
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final isWide = width >= 1024;
-                final isTablet = width >= 600 && width < 1024;
+          body: SafeArea(
+            top: !isWideShell,
+            child: TdayStateView(
+              mode: ref.watch(uiStateModeProvider),
+              emptyTitle: '분석할 기록이 아직 없습니다',
+              emptySubtitle: '활동이나 지출을 기록하면 3축 교차 분석이 시작됩니다.',
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final isWide = width >= 1024;
+                  final isTablet = width >= 600 && width < 1024;
 
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(
-                    TdaySpace.s16,
-                    TdaySpace.s16,
-                    TdaySpace.s16,
-                    TdaySpace.listBottom,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (width < 600) ...[
-                        TdayPillTabBar<bool>(
-                          compact: true,
-                          items: const [
-                            TdayPillTabItem(value: false, label: '가계부'),
-                            TdayPillTabItem(value: true, label: '통계'),
-                          ],
-                          selected: true,
-                          onChanged: (v) {
-                            if (!v) context.go(TdayRoute.ledger);
-                          },
-                        ),
-                        const SizedBox(height: TdaySpace.s12),
-                      ],
-                      if (hideAppBar) ...[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            FilledButton.tonalIcon(
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      TdaySpace.s16,
+                      TdaySpace.s16,
+                      TdaySpace.s16,
+                      TdaySpace.listBottom,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!isWideShell) ...[
+                          LedgerStatsTitleTabs(
+                            isLedgerSelected: false,
+                            onSelectLedger: () => context.go(TdayRoute.ledger),
+                            onSelectStats: () {},
+                            trailing: FilledButton.tonalIcon(
                               onPressed: () =>
                                   context.push(TdayRoute.exportImport),
                               icon: const Icon(Icons.ios_share, size: 18),
                               label: const Text('리포트 내보내기'),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: TdaySpace.s12),
-                      ],
-                      _FilterBar(
-                        period: _period,
-                        axis: _axis,
-                        isWide: isWide || isTablet,
-                        onPeriodChanged: _selectPeriod,
-                        onAxisChanged: (a) => setState(() => _axis = a),
-                      ),
-                      const SizedBox(height: TdaySpace.s16),
-                      TdaySwipeTabView(
-                        selectedIndex: _period.index,
-                        tabCount: StatsPeriod.values.length,
-                        enabled: !isWide,
-                        onSelectIndex: (idx) =>
-                            _selectPeriod(StatsPeriod.values[idx]),
-                        child: Column(
-                          key: ValueKey('stats_period_${_period.name}'),
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (insights.isNotEmpty) ...[
-                              _LeakInsightSection(insights: insights),
-                              const SizedBox(height: TdaySpace.s16),
+                          ),
+                          const SizedBox(height: TdaySpace.s12),
+                        ] else ...[
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              FilledButton.tonalIcon(
+                                onPressed: () =>
+                                    context.push(TdayRoute.exportImport),
+                                icon: const Icon(Icons.ios_share, size: 18),
+                                label: const Text('리포트 내보내기'),
+                              ),
                             ],
-                            WeeklyThreeAxisCorrelationCard(
-                              store: _store,
-                              nowLocal: nowLocal,
-                            ),
-                            const SizedBox(height: TdaySpace.s16),
-                            if (isWide)
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: _CategoryComparisonCard(
-                                      stats: stats,
-                                      axis: _axis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: TdaySpace.s16),
-                                  Expanded(
-                                    flex: 2,
-                                    child: _DayHourHeatmapCard(cells: heatmap),
-                                  ),
-                                ],
-                              )
-                            else ...[
-                              _CategoryComparisonCard(
-                                stats: stats,
-                                axis: _axis,
+                          ),
+                          const SizedBox(height: TdaySpace.s12),
+                        ],
+                        _FilterBar(
+                          period: _period,
+                          axis: _axis,
+                          isWide: isWide || isTablet,
+                          onPeriodChanged: _selectPeriod,
+                          onAxisChanged: (a) => setState(() => _axis = a),
+                        ),
+                        const SizedBox(height: TdaySpace.s16),
+                        TdaySwipeTabView(
+                          selectedIndex: _period.index,
+                          tabCount: StatsPeriod.values.length,
+                          enabled: !isWide,
+                          onSelectIndex: (idx) =>
+                              _selectPeriod(StatsPeriod.values[idx]),
+                          child: Column(
+                            key: ValueKey('stats_period_${_period.name}'),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (insights.isNotEmpty) ...[
+                                _LeakInsightSection(insights: insights),
+                                const SizedBox(height: TdaySpace.s16),
+                              ],
+                              WeeklyThreeAxisCorrelationCard(
+                                store: _store,
+                                nowLocal: nowLocal,
                               ),
                               const SizedBox(height: TdaySpace.s16),
-                              _DayHourHeatmapCard(cells: heatmap),
+                              if (isWide)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      flex: 3,
+                                      child: _CategoryComparisonCard(
+                                        stats: stats,
+                                        axis: _axis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: TdaySpace.s16),
+                                    Expanded(
+                                      flex: 2,
+                                      child: _DayHourHeatmapCard(
+                                        cells: heatmap,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else ...[
+                                _CategoryComparisonCard(
+                                  stats: stats,
+                                  axis: _axis,
+                                ),
+                                const SizedBox(height: TdaySpace.s16),
+                                _DayHourHeatmapCard(cells: heatmap),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         );

@@ -29,7 +29,13 @@ void main() {
     await tester.pumpWidget(tdayRoutedApp(deepLink: '#/stats'));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationDrawer), findsOneWidget);
-    expect(find.text('오프라인 · 대기 큐 2건'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(NavigationDrawer),
+        matching: find.text('PC미연결 · 대기 2건'),
+      ),
+      findsOneWidget,
+    );
     expect(find.byType(StatsScreen), findsOneWidget);
   });
 

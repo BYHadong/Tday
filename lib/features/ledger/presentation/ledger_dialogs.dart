@@ -315,7 +315,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
     final maxDay = DateTime(year, month + 1, 0).day;
     final day = (int.tryParse(_dayController.text.trim()) ?? currentLocal.day)
         .clamp(1, maxDay);
-    final picked = await showDatePicker(
+    final picked = await showTdayDatePicker(
       context: context,
       initialDate: DateTime(year, month, day),
       firstDate: DateTime(2020),
@@ -739,6 +739,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
                 const SizedBox(height: TdaySpace.s8),
               ],
               DropdownButtonFormField<String?>(
+                isExpanded: true,
                 initialValue: activities.any((a) => a.id == _activityBlockId)
                     ? _activityBlockId
                     : null,
@@ -746,12 +747,16 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
                 items: [
                   const DropdownMenuItem<String?>(
                     value: null,
-                    child: Text('연결 안 함'),
+                    child: Text('연결 안 함', overflow: TextOverflow.ellipsis),
                   ),
                   ...activities.map(
                     (a) => DropdownMenuItem<String?>(
                       value: a.id,
-                      child: Text(a.title, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        a.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ],
@@ -1526,19 +1531,22 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
 
 /// Dialog for manually adding a new expense payment.
 class ManualExpenseAddDialog extends StatefulWidget {
-  const ManualExpenseAddDialog({super.key, required this.store});
+  const ManualExpenseAddDialog({
+    super.key,
+    required this.store,
+    this.initialDate,
+  });
 
   final TdayStore store;
+  final DateTime? initialDate;
 
   @override
   State<ManualExpenseAddDialog> createState() => _ManualExpenseAddDialogState();
 }
 
 class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
-  late TextEditingController _yearCtrl;
-  late TextEditingController _monthCtrl;
-  late TextEditingController _dayCtrl;
-  late TextEditingController _timeCtrl;
+  late DateTime _selectedDate;
+  late TimeOfDay _selectedTime;
   late TextEditingController _merchantCtrl;
   late TextEditingController _amountCtrl;
   late String _categoryId;
@@ -1548,12 +1556,10 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _yearCtrl = TextEditingController(text: now.year.toString());
-    _monthCtrl = TextEditingController(text: now.month.toString());
-    _dayCtrl = TextEditingController(text: now.day.toString());
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    _timeCtrl = TextEditingController(text: '$hh:$mm');
+    final base = widget.initialDate ?? now;
+    _selectedDate = DateTime(base.year, base.month, base.day);
+    final flooredMin = (now.minute ~/ 15) * 15;
+    _selectedTime = TimeOfDay(hour: now.hour, minute: flooredMin);
     _merchantCtrl = TextEditingController();
     _amountCtrl = TextEditingController();
     final cats = widget.store.categories
@@ -1566,69 +1572,24 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
 
   @override
   void dispose() {
-    _yearCtrl.dispose();
-    _monthCtrl.dispose();
-    _dayCtrl.dispose();
-    _timeCtrl.dispose();
     _merchantCtrl.dispose();
     _amountCtrl.dispose();
     super.dispose();
   }
 
-  String? get _dateError {
-    final year = int.tryParse(_yearCtrl.text.trim()) ?? DateTime.now().year;
-    return validateMonthDayInput(
-      monthText: _monthCtrl.text,
-      dayText: _dayCtrl.text,
-      year: year,
-    );
-  }
-
-  Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final year = int.tryParse(_yearCtrl.text.trim()) ?? now.year;
-    final month = (int.tryParse(_monthCtrl.text.trim()) ?? now.month).clamp(
-      1,
-      12,
-    );
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = (int.tryParse(_dayCtrl.text.trim()) ?? now.day).clamp(
-      1,
-      maxDay,
-    );
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime(year, month, day),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null && mounted) {
-      setState(() {
-        _yearCtrl.text = picked.year.toString();
-        _monthCtrl.text = picked.month.toString();
-        _dayCtrl.text = picked.day.toString();
-      });
-    }
-  }
-
   void _save() {
-    if (_dateError != null) return;
     final merchant = _merchantCtrl.text.trim();
     final amount =
         int.tryParse(_amountCtrl.text.trim().replaceAll(',', '')) ?? 0;
     if (merchant.isEmpty || amount <= 0) return;
 
-    final year = int.tryParse(_yearCtrl.text.trim()) ?? DateTime.now().year;
-    final month = int.parse(_monthCtrl.text.trim());
-    final day = int.parse(_dayCtrl.text.trim());
-    final timeParts = _timeCtrl.text.trim().split(':');
-    final hour = timeParts.isNotEmpty
-        ? (int.tryParse(timeParts[0]) ?? 12).clamp(0, 23)
-        : 12;
-    final minute = timeParts.length > 1
-        ? (int.tryParse(timeParts[1]) ?? 0).clamp(0, 59)
-        : 0;
-    final occurredAtUtc = DateTime(year, month, day, hour, minute).toUtc();
+    final occurredAtUtc = DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+      _selectedTime.hour,
+      _selectedTime.minute,
+    ).toUtc();
 
     final id = 'pay_manual_${DateTime.now().microsecondsSinceEpoch}';
     widget.store.upsertPayment(
@@ -1657,7 +1618,7 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
       heroIcon: Icons.add_card_outlined,
       title: '지출 추가',
       subtitle: '직접 결제 내역을 기록합니다.',
-      onSubmit: _dateError != null ? null : _save,
+      onSubmit: _save,
       children: [
         TdayAuthoringSectionCard(
           icon: Icons.storefront_outlined,
@@ -1704,87 +1665,49 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
         TdayAuthoringSectionCard(
           icon: Icons.schedule_outlined,
           title: '일시 및 연결 일과',
-          trailing: IconButton(
-            tooltip: '달력에서 선택',
-            onPressed: _pickDate,
-            icon: const Icon(Icons.calendar_today_outlined, size: 18),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  SizedBox(
-                    width: 82,
-                    child: TextField(
-                      controller: _yearCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: '년',
-                        suffixText: '년',
-                      ),
+                  Expanded(
+                    child: TdayDatePickerField(
+                      key: const ValueKey('expense_add_date_field'),
+                      label: '날짜',
+                      date: _selectedDate,
+                      onChanged: (d) => setState(() => _selectedDate = d),
                     ),
                   ),
                   const SizedBox(width: TdaySpace.s8),
                   Expanded(
-                    child: TextField(
-                      key: const ValueKey('expense_add_month_field'),
-                      controller: _monthCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: '월 (1~12)',
-                        suffixText: '월',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('expense_add_day_field'),
-                      controller: _dayCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: '일 (1~31)',
-                        suffixText: '일',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  SizedBox(
-                    width: 92,
-                    child: TextField(
-                      controller: _timeCtrl,
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: 'HH:mm',
-                      ),
+                    child: TdayTimePickerField(
+                      key: const ValueKey('expense_add_time_field'),
+                      label: '시간',
+                      time: _selectedTime,
+                      title: '지출 시각',
+                      onChanged: (t) => setState(() => _selectedTime = t),
                     ),
                   ),
                 ],
               ),
-              if (_dateError != null) ...[
-                const SizedBox(height: TdaySpace.s8),
-                _DateValidationWarningBanner(message: _dateError!),
-              ],
               const SizedBox(height: TdaySpace.s12),
               DropdownButtonFormField<String?>(
+                isExpanded: true,
                 initialValue: _activityId,
                 decoration: TdayAuthoringInputDecoration.of(context),
                 items: [
                   const DropdownMenuItem<String?>(
                     value: null,
-                    child: Text('연결 안 함'),
+                    child: Text('연결 안 함', overflow: TextOverflow.ellipsis),
                   ),
                   ...widget.store.activities.map(
                     (a) => DropdownMenuItem<String?>(
                       value: a.id,
-                      child: Text(a.title, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        a.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ],
@@ -2034,7 +1957,7 @@ class _DebtLoanEditDialogState extends State<DebtLoanEditDialog> {
   Future<void> _pickDueDate() async {
     final now = DateTime.now();
     final initial = _dueDateLocal ?? now;
-    final picked = await showDatePicker(
+    final picked = await showTdayDatePicker(
       context: context,
       initialDate: initial,
       firstDate: DateTime(now.year - 2),

@@ -62,7 +62,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   }
 
   Future<void> _pickFocusedMonth() async {
-    final picked = await showDatePicker(
+    final picked = await showTdayDatePicker(
       context: context,
       initialDate: _focusedMonth,
       firstDate: DateTime(2020),
@@ -478,23 +478,17 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   }
 
   Widget _buildMobileTitleRow(BuildContext context, {required bool isMobile}) {
-    final scheme = Theme.of(context).colorScheme;
     final strings = TdayStrings(languageCode: _store.appSettings.languageCode);
-    return Row(
-      children: [
-        Text(strings.ledger, style: Theme.of(context).textTheme.headlineSmall),
-        if (isMobile) ...[
-          const SizedBox(width: TdaySpace.s8),
-          TextButton(
-            onPressed: () => context.go(TdayRoute.stats),
-            child: Text(
-              strings.stats,
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ),
-        ],
-      ],
+    if (!isMobile) {
+      return Text(
+        strings.ledger,
+        style: Theme.of(context).textTheme.headlineSmall,
+      );
+    }
+    return LedgerStatsTitleTabs(
+      isLedgerSelected: true,
+      onSelectLedger: () {},
+      onSelectStats: () => context.go(TdayRoute.stats),
     );
   }
 

@@ -13,7 +13,6 @@ import '../../calendar/presentation/todo_authoring_modal.dart';
 import '../../integrations/data/integration_settings.dart';
 import '../../ledger/presentation/ledger_dialogs.dart';
 import 'block_editor_modal.dart';
-import 'timeline_authoring_hub.dart';
 import 'timeline_inline_authoring_card.dart';
 import 'timeline_reactbits_views.dart';
 import 'timeline_widgets.dart';
@@ -51,7 +50,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   }
 
   Future<void> _pickHeaderDate() async {
-    final picked = await showDatePicker(
+    final picked = await showTdayDatePicker(
       context: context,
       initialDate: _selectedDayStart,
       firstDate: DateTime(2020),
@@ -164,34 +163,11 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= 1024;
-                final notes = _store.quickNotes
-                    .where((n) => !n.isProcessed)
-                    .toList();
-                final hub = TimelineQuickAuthoringHubCard(
-                  quickNotes: notes,
-                  unlinkedCount: unlinked.length,
-                  onAuthorTodo: () => _openTodoModal(CalendarDetailTab.todo),
-                  onAuthorSchedule: () =>
-                      _openTodoModal(CalendarDetailTab.schedule),
-                  onAuthorHabit: () => _openTodoModal(CalendarDetailTab.habit),
-                  onAuthorExpense: () => _addManualPayment(dayBlocks),
-                  onAuthorBlock: () => _openBlockEditor(null),
-                  onOpenQuickCapture: _openQuickCaptureModal,
-                  onConvertQuickNote: _store.convertQuickNoteToActivity,
-                  onSubmitQuickNote: (text) {
-                    _store.addQuickNote(text);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('"$text" 빠른 기록을 저장했습니다.')),
-                    );
-                  },
-                );
                 if (!isWide) {
                   final list = _TimelineBlockList(
                     store: _store,
                     blocks: dayBlocks,
                     selectedDayStart: _selectedDayStart,
-                    nowLocal: widget.clock().toLocal(),
-                    headerHub: hub,
                     onTapBlock: _openBlockEditor,
                     onLinkPayment: _linkPaymentToBlock,
                     onEditPayment: _editPayment,
@@ -200,10 +176,11 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                   return Column(
                     children: [
                       Expanded(child: list),
-                      _MobileTrayBar(
-                        count: unlinked.length,
-                        onOpen: () => _openMobileTray(unlinked, dayBlocks),
-                      ),
+                      if (unlinked.isNotEmpty)
+                        _MobileTrayBar(
+                          count: unlinked.length,
+                          onOpen: () => _openMobileTray(unlinked, dayBlocks),
+                        ),
                     ],
                   );
                 }
@@ -273,20 +250,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                                 ),
                                 const SizedBox(height: TdaySpace.s12),
                                 OutlinedButton.icon(
-                                  onPressed: () => _openBlockEditor(
-                                    ActivityBlock(
-                                      id: '',
-                                      title: '',
-                                      startUtc: _selectedDayStart
-                                          .add(const Duration(hours: 15))
-                                          .toUtc(),
-                                      endUtc: _selectedDayStart
-                                          .add(const Duration(hours: 16))
-                                          .toUtc(),
-                                      categoryId: _store.categories.first.id,
-                                      updatedAtUtc: DateTime.now().toUtc(),
-                                    ),
-                                  ),
+                                  onPressed: () => _openBlockEditor(null),
                                   icon: const Icon(Icons.add),
                                   label: const Text('빈 시간 — 탭하여 일과 추가'),
                                 ),
@@ -542,6 +506,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     showTdayAuthoringModal<void>(
       context: context,
       builder: (_) => QuickCaptureSheet(
+        initialDate: _selectedDayStart,
+        store: _store,
         onSaveNote: _store.addQuickNote,
         onSaveRichNote: _store.addQuickNote,
       ),
@@ -571,8 +537,6 @@ class _TimelineBlockList extends StatelessWidget {
     required this.store,
     required this.blocks,
     required this.selectedDayStart,
-    required this.nowLocal,
-    required this.headerHub,
     required this.onTapBlock,
     required this.onLinkPayment,
     required this.onEditPayment,
@@ -582,9 +546,7 @@ class _TimelineBlockList extends StatelessWidget {
   final TdayStore store;
   final List<ActivityBlock> blocks;
   final DateTime selectedDayStart;
-  final DateTime nowLocal;
-  final Widget headerHub;
-  final ValueChanged<ActivityBlock> onTapBlock;
+  final ValueChanged<ActivityBlock?> onTapBlock;
   final void Function(PaymentLog payment, ActivityBlock block) onLinkPayment;
   final ValueChanged<PaymentLog> onEditPayment;
   final ValueChanged<PaymentLog> onDeletePayment;
@@ -600,16 +562,6 @@ class _TimelineBlockList extends StatelessWidget {
         TdaySpace.listBottom,
       ),
       children: [
-        headerHub,
-        const SizedBox(height: TdaySpace.s12),
-        MobileTimeline3Card(
-          blocks: blocks,
-          payments: store.payments,
-          nowLocal: nowLocal,
-          onEditPayment: onEditPayment,
-          onDeletePayment: onDeletePayment,
-        ),
-        const SizedBox(height: TdaySpace.s12),
         if (blocks.isEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: TdaySpace.s12),
@@ -655,16 +607,7 @@ class _TimelineBlockList extends StatelessWidget {
           const SizedBox(height: TdaySpace.s8),
         ],
         OutlinedButton.icon(
-          onPressed: () => onTapBlock(
-            ActivityBlock(
-              id: '',
-              title: '',
-              startUtc: selectedDayStart.add(const Duration(hours: 15)).toUtc(),
-              endUtc: selectedDayStart.add(const Duration(hours: 16)).toUtc(),
-              categoryId: store.categories.first.id,
-              updatedAtUtc: DateTime.now().toUtc(),
-            ),
-          ),
+          onPressed: () => onTapBlock(null),
           icon: const Icon(Icons.add),
           label: const Text('빈 시간 — 탭하여 일과 추가'),
         ),
@@ -734,9 +677,8 @@ class _ManualPaymentDialog extends StatefulWidget {
 class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
   late final TextEditingController _merchantCtrl;
   late final TextEditingController _amountCtrl;
-  late final TextEditingController _monthCtrl;
-  late final TextEditingController _dayCtrl;
-  late final TextEditingController _timeCtrl;
+  late DateTime _selectedDate;
+  late TimeOfDay _selectedTime;
   late String _selectedCat;
   String? _selectedBlockId;
 
@@ -745,17 +687,14 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
     super.initState();
     _merchantCtrl = TextEditingController();
     _amountCtrl = TextEditingController(text: '5000');
-    _monthCtrl = TextEditingController(
-      text: widget.selectedDayStart.month.toString(),
-    );
-    _dayCtrl = TextEditingController(
-      text: widget.selectedDayStart.day.toString(),
+    _selectedDate = DateTime(
+      widget.selectedDayStart.year,
+      widget.selectedDayStart.month,
+      widget.selectedDayStart.day,
     );
     final nowLocal = widget.clock().toLocal();
-    _timeCtrl = TextEditingController(
-      text:
-          '${nowLocal.hour.toString().padLeft(2, '0')}:${nowLocal.minute.toString().padLeft(2, '0')}',
-    );
+    final flooredMin = (nowLocal.minute ~/ 15) * 15;
+    _selectedTime = TimeOfDay(hour: nowLocal.hour, minute: flooredMin);
     final expenseCats = widget.store.categories
         .where((c) => c.type != CategoryType.time)
         .toList();
@@ -771,30 +710,17 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
   void dispose() {
     _merchantCtrl.dispose();
     _amountCtrl.dispose();
-    _monthCtrl.dispose();
-    _dayCtrl.dispose();
-    _timeCtrl.dispose();
     super.dispose();
   }
 
-  String? get _dateError => validateMonthDayInput(
-    monthText: _monthCtrl.text,
-    dayText: _dayCtrl.text,
-    year: widget.selectedDayStart.year,
-  );
-
   DateTime _parseTimestamp() {
-    final parts = _timeCtrl.text.trim().split(':');
-    final nowLocal = widget.clock().toLocal();
-    final month = int.parse(_monthCtrl.text.trim());
-    final day = int.parse(_dayCtrl.text.trim());
-    final h = parts.length == 2
-        ? (int.tryParse(parts[0]) ?? nowLocal.hour).clamp(0, 23)
-        : nowLocal.hour;
-    final m = parts.length == 2
-        ? (int.tryParse(parts[1]) ?? nowLocal.minute).clamp(0, 59)
-        : nowLocal.minute;
-    return DateTime(widget.selectedDayStart.year, month, day, h, m).toUtc();
+    return DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+      _selectedTime.hour,
+      _selectedTime.minute,
+    ).toUtc();
   }
 
   void _addAmountChip(String label) {
@@ -812,7 +738,6 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
   }
 
   void _saveManualPayment() {
-    if (_dateError != null) return;
     final merchant = _merchantCtrl.text.trim();
     final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
     if (merchant.isEmpty || amount <= 0) return;
@@ -839,7 +764,7 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
     return TdayAuthoringShell(
       heroIcon: Icons.receipt_long_rounded,
       title: '수동 지출 추가',
-      onSubmit: _dateError != null ? null : _saveManualPayment,
+      onSubmit: _saveManualPayment,
       children: [
         TdayAuthoringSectionCard(
           icon: Icons.storefront_outlined,
@@ -855,89 +780,35 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
                 ).copyWith(labelText: '가맹점'),
               ),
               const SizedBox(height: TdaySpace.s8),
+              TextField(
+                controller: _amountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  suffixText: '원',
+                ).copyWith(labelText: '금액 (원)'),
+              ),
+              const SizedBox(height: TdaySpace.s8),
               Row(
                 children: [
                   Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _amountCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        suffixText: '원',
-                      ).copyWith(labelText: '금액 (원)'),
+                    child: TdayDatePickerField(
+                      label: '날짜',
+                      date: _selectedDate,
+                      onChanged: (d) => setState(() => _selectedDate = d),
                     ),
                   ),
                   const SizedBox(width: TdaySpace.s8),
                   Expanded(
-                    child: TextField(
-                      controller: _monthCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        suffixText: '월',
-                      ).copyWith(labelText: '월 (1~12)'),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: TextField(
-                      controller: _dayCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        suffixText: '일',
-                      ).copyWith(labelText: '일 (1~31)'),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  SizedBox(
-                    width: 90,
-                    child: TextField(
-                      controller: _timeCtrl,
-                      decoration: TdayAuthoringInputDecoration.of(context)
-                          .copyWith(labelText: '시각 (HH:mm)'),
+                    child: TdayTimePickerField(
+                      label: '시각',
+                      time: _selectedTime,
+                      title: '지출 시각',
+                      onChanged: (t) => setState(() => _selectedTime = t),
                     ),
                   ),
                 ],
               ),
-              if (_dateError != null) ...[
-                const SizedBox(height: TdaySpace.s8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TdaySpace.s12,
-                    vertical: TdaySpace.s8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(TdayRadius.md),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                      const SizedBox(width: TdaySpace.s8),
-                      Expanded(
-                        child: Text(
-                          _dateError!,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onErrorContainer,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
               const SizedBox(height: TdaySpace.s8),
               TdayAuthoringQuickChips(
                 labels: const ['+1천', '+5천', '+1만', '+5만'],

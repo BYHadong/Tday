@@ -41,7 +41,7 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _memoCtrl;
   late final TextEditingController _unitCtrl;
-  late final TextEditingController _timeCtrl;
+  late TimeOfDay _selectedTime;
   late TodoType _type;
   late DateTime _date;
   String? _categoryId;
@@ -69,10 +69,9 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
             widget.initialDate.month,
             widget.initialDate.day,
           );
-    final initialTime = localDue != null
-        ? '${localDue.hour.toString().padLeft(2, '0')}:${localDue.minute.toString().padLeft(2, '0')}'
-        : '10:00';
-    _timeCtrl = TextEditingController(text: initialTime);
+    _selectedTime = localDue != null
+        ? TimeOfDay(hour: localDue.hour, minute: localDue.minute)
+        : const TimeOfDay(hour: 10, minute: 0);
     _type =
         existing?.type ??
         switch (widget.initialTab) {
@@ -91,7 +90,6 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
     _titleCtrl.dispose();
     _memoCtrl.dispose();
     _unitCtrl.dispose();
-    _timeCtrl.dispose();
     super.dispose();
   }
 
@@ -193,40 +191,15 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
     return writableProfiles.first.id;
   }
 
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
-    );
-    if (picked != null && mounted) {
-      setState(() => _date = picked);
-    }
-  }
-
-  (int, int) _parseTime(String raw) {
-    final parts = raw.trim().split(':');
-    if (parts.length == 2) {
-      final h = int.tryParse(parts[0]);
-      final m = int.tryParse(parts[1]);
-      if (h != null && m != null && h >= 0 && h < 24 && m >= 0 && m < 60) {
-        return (h, m);
-      }
-    }
-    return (10, 0);
-  }
-
   void _submit(List<GoogleCalendarInfo> allCalendars) {
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) return;
-    final (hour, minute) = _parseTime(_timeCtrl.text);
     final due = DateTime(
       _date.year,
       _date.month,
       _date.day,
-      hour,
-      minute,
+      _selectedTime.hour,
+      _selectedTime.minute,
     ).toUtc();
     final existing = widget.existing;
     final memoText = _memoCtrl.text.trim();
@@ -347,8 +320,6 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
     );
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final dateLabel =
-        '${_date.year}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
 
     return TdayAuthoringShell(
       heroIcon: switch (_type) {
@@ -482,26 +453,22 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
             children: [
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final dateBtn = OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                    label: Text(
-                      dateLabel,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: const TextStyle().tabular,
-                    ),
+                  final dateField = TdayDatePickerField(
+                    label: '날짜',
+                    date: _date,
+                    onChanged: (d) => setState(() => _date = d),
                   );
-                  final timeField = TextField(
-                    controller: _timeCtrl,
-                    decoration: TdayAuthoringInputDecoration.of(context)
-                        .copyWith(labelText: '시간 (HH:mm)'),
+                  final timeField = TdayTimePickerField(
+                    label: '시간',
+                    time: _selectedTime,
+                    title: '시간 선택',
+                    onChanged: (t) => setState(() => _selectedTime = t),
                   );
                   if (constraints.maxWidth < 320) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        dateBtn,
+                        dateField,
                         const SizedBox(height: TdaySpace.s8),
                         timeField,
                       ],
@@ -509,7 +476,7 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
                   }
                   return Row(
                     children: [
-                      Expanded(child: dateBtn),
+                      Expanded(child: dateField),
                       const SizedBox(width: TdaySpace.s8),
                       Expanded(child: timeField),
                     ],
@@ -519,7 +486,12 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
               const SizedBox(height: TdaySpace.s8),
               TdayAuthoringQuickChips(
                 labels: _timePresets,
-                onTap: (preset) => setState(() => _timeCtrl.text = preset),
+                onTap: (preset) {
+                  final parts = preset.split(':');
+                  final h = int.tryParse(parts[0]) ?? 10;
+                  final m = int.tryParse(parts[1]) ?? 0;
+                  setState(() => _selectedTime = TimeOfDay(hour: h, minute: m));
+                },
               ),
             ],
           ),

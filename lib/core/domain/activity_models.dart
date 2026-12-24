@@ -10,6 +10,7 @@ class ActivityBlock {
     required this.categoryId,
     this.locationVisitId,
     this.note = '',
+    this.photoPaths = const [],
     this.sourceVersion = SourceVersion.manual,
     this.isDeleted = false,
     required this.updatedAtUtc,
@@ -22,6 +23,7 @@ class ActivityBlock {
   final String categoryId;
   final String? locationVisitId;
   final String note;
+  final List<String> photoPaths;
   final SourceVersion sourceVersion;
   final bool isDeleted;
   final DateTime updatedAtUtc;
@@ -56,6 +58,7 @@ class ActivityBlock {
     String? categoryId,
     String? locationVisitId,
     String? note,
+    List<String>? photoPaths,
     SourceVersion? sourceVersion,
     bool? isDeleted,
     DateTime? updatedAtUtc,
@@ -68,6 +71,7 @@ class ActivityBlock {
       categoryId: categoryId ?? this.categoryId,
       locationVisitId: locationVisitId ?? this.locationVisitId,
       note: note ?? this.note,
+      photoPaths: photoPaths ?? this.photoPaths,
       sourceVersion: sourceVersion ?? this.sourceVersion,
       isDeleted: isDeleted ?? this.isDeleted,
       updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
@@ -82,6 +86,7 @@ class ActivityBlock {
     'categoryId': categoryId,
     'locationVisitId': locationVisitId,
     'note': note,
+    'photoPaths': photoPaths,
     'sourceVersion': sourceVersion.name,
     'isDeleted': isDeleted,
     'updatedAtUtc': updatedAtUtc.toIso8601String(),
@@ -95,6 +100,7 @@ class ActivityBlock {
     categoryId: json['categoryId'] as String,
     locationVisitId: json['locationVisitId'] as String?,
     note: json['note'] as String? ?? '',
+    photoPaths: _parsePhotoPaths(json),
     sourceVersion: SourceVersion.values.byName(
       json['sourceVersion'] as String? ?? 'manual',
     ),
@@ -113,6 +119,7 @@ class ActivityBlock {
           categoryId == other.categoryId &&
           locationVisitId == other.locationVisitId &&
           note == other.note &&
+          _listEquals(photoPaths, other.photoPaths) &&
           sourceVersion == other.sourceVersion &&
           isDeleted == other.isDeleted &&
           updatedAtUtc == other.updatedAtUtc;
@@ -126,10 +133,32 @@ class ActivityBlock {
     categoryId,
     locationVisitId,
     note,
+    Object.hashAll(photoPaths),
     sourceVersion,
     isDeleted,
     updatedAtUtc,
   );
+
+  static List<String> _parsePhotoPaths(Map<String, Object?> json) {
+    final raw = json['photoPaths'];
+    if (raw is List) {
+      return raw.whereType<String>().where((e) => e.isNotEmpty).toList();
+    }
+    final single = json['photoPath'];
+    if (single is String && single.isNotEmpty) {
+      return [single];
+    }
+    return const [];
+  }
+
+  static bool _listEquals(List<String> a, List<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
 /// Geofence or place visit recorded on device.

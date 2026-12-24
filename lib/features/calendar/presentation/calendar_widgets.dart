@@ -649,9 +649,7 @@ class _CalendarDayCell extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context)
         .scale(1.0)
         .clamp(1.0, 1.35);
-    final cellHeight =
-        (isDesktop ? (isWeekly ? 168.0 : 104.0) : (isWeekly ? 124.0 : 78.0)) *
-        textScale;
+    final cellHeight = (isDesktop ? 104.0 : 78.0) * textScale;
     const maxPills = 2;
     final visiblePills = pills.take(maxPills).toList();
     final overflowCount = pills.length - visiblePills.length;

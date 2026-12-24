@@ -684,36 +684,53 @@ class UpcomingSubscriptionsCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Text(
-                    '다가오는 구독 결제',
-                    style: tt.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '다가오는 구독 결제',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: TdaySpace.s8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.primaryContainer,
+                            borderRadius: BorderRadius.circular(
+                              TdayRadius.full,
+                            ),
+                          ),
+                          child: Text(
+                            '${activeSubs.length}건',
+                            style: tt.labelSmall?.tabular.copyWith(
+                              color: cs.onPrimaryContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: TdaySpace.s8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.primaryContainer,
-                      borderRadius: BorderRadius.circular(TdayRadius.full),
-                    ),
+                  Flexible(
+                    flex: 0,
                     child: Text(
-                      '${activeSubs.length}건',
-                      style: tt.labelSmall?.tabular.copyWith(
-                        color: cs.onPrimaryContainer,
+                      '월 환산 ${formatKrw(monthlyEq)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tt.labelMedium?.tabular.copyWith(
+                        color: cs.primary,
                         fontWeight: FontWeight.w700,
                       ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '월 환산 ${formatKrw(monthlyEq)}',
-                    style: tt.labelMedium?.tabular.copyWith(
-                      color: cs.primary,
-                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -726,10 +743,12 @@ class UpcomingSubscriptionsCard extends StatelessWidget {
                 )
               else if (expandHeight)
                 Expanded(child: buildList(shrinkWrap: false))
+              else if (activeSubs.length <= 5)
+                buildList(shrinkWrap: true)
               else
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 240),
-                  child: buildList(shrinkWrap: true),
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: buildList(shrinkWrap: false),
                 ),
             ],
           ),

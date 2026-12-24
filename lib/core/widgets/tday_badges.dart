@@ -99,6 +99,17 @@ class TdayAiBadge extends StatelessWidget {
   }
 }
 
+/// Formats PC LAN connection status consistently across Home and Shell.
+String formatPcSyncStatusLabel({
+  required bool isConnected,
+  int pendingCount = 0,
+}) {
+  if (isConnected) {
+    return pendingCount > 0 ? 'PC 연결 · 대기 $pendingCount건' : 'PC 연결';
+  }
+  return pendingCount > 0 ? 'PC미연결 · 대기 $pendingCount건' : 'PC미연결';
+}
+
 /// Status pill showing local-only / LAN sync state.
 class TdaySyncStatusPill extends StatelessWidget {
   const TdaySyncStatusPill({super.key, required this.isConnected, this.label});
@@ -111,7 +122,7 @@ class TdaySyncStatusPill extends StatelessWidget {
     final tday = context.tdayColors;
     final cs = Theme.of(context).colorScheme;
     final dotColor = isConnected ? tday.success : cs.outline;
-    final text = label ?? (isConnected ? '100% 로컬 처리 · 연결됨' : '100% 로컬 처리');
+    final text = label ?? formatPcSyncStatusLabel(isConnected: isConnected);
 
     return Container(
       padding: const EdgeInsets.symmetric(

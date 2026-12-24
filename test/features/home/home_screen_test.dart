@@ -152,8 +152,56 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('오늘, 12월 16일 (수)'), findsOneWidget);
-      expect(find.text('대기 2건'), findsOneWidget);
+      expect(find.text('PC미연결 · 대기 2건'), findsOneWidget);
       expect(find.textContaining('오프라인 · 대기 큐'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'HomeScreen navigates dates and bounds lists to 5 visible items',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime(2026, 12, 16, 10, 0);
+      final store = TdayStore(clock: () => now, seed: false);
+      for (var i = 0; i < 7; i++) {
+        store.upsertActivity(
+          ActivityBlock(
+            id: 'b_$i',
+            title: '블록 $i',
+            startUtc: DateTime(2026, 12, 16, 8 + i, 0).toUtc(),
+            endUtc: DateTime(2026, 12, 16, 8 + i, 45).toUtc(),
+            categoryId: store.categories.first.id,
+            updatedAtUtc: now.toUtc(),
+          ),
+        );
+      }
+
+      await tester.pumpTday(
+        store: store,
+        wrap(Scaffold(body: HomeScreen(clock: () => now))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('✦ 무엇을 기록할까요?'), findsOneWidget);
+      // Newest block is ordered first.
+      expect(
+        tester.getTopLeft(find.text('블록 6')).dy,
+        lessThan(tester.getTopLeft(find.text('블록 5')).dy),
+      );
+
+      // Navigate to previous day -> shows date & '오늘' quick reset button.
+      await tester.tap(find.byTooltip('이전 날'));
+      await tester.pumpAndSettle();
+      expect(find.text('2026년 12월 15일 (화)'), findsOneWidget);
+      expect(find.text('오늘'), findsOneWidget);
+
+      await tester.tap(find.text('오늘'));
+      await tester.pumpAndSettle();
+      expect(find.text('오늘, 12월 16일 (수)'), findsOneWidget);
     },
   );
 }

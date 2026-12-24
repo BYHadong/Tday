@@ -20,6 +20,7 @@ final googleDriveBackupTargetProvider = Provider<CloudBackupTarget>((ref) {
     getToken: ({bool forceRefresh = false}) => session.accessToken(
       scopes: OAuthScopes.googleDrive,
       forceRefresh: forceRefresh,
+      interactive: false,
     ),
   );
   ref.onDispose(client.close);
@@ -33,6 +34,7 @@ final oneDriveBackupTargetProvider = Provider<CloudBackupTarget>((ref) {
     getToken: ({bool forceRefresh = false}) => session.accessToken(
       scopes: OAuthScopes.oneDrive,
       forceRefresh: forceRefresh,
+      interactive: false,
     ),
   );
   ref.onDispose(client.close);

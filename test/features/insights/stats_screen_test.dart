@@ -27,7 +27,8 @@ void main() {
       store: store,
     );
 
-    expect(find.text('통계 & 3축 교차 분석'), findsOneWidget);
+    expect(find.text('가계부'), findsOneWidget);
+    expect(find.text('통계'), findsOneWidget);
     expect(find.text('PC 로컬 LLM 3축 누수 탐지'), findsOneWidget);
     expect(find.text('카테고리별 시간 vs 지출 비교'), findsOneWidget);
     expect(find.text('요일 × 시간대 소비·활동 히트맵'), findsOneWidget);

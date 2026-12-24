@@ -17,6 +17,7 @@ class TimelineQuickAuthoringHubCard extends StatefulWidget {
     required this.onOpenQuickCapture,
     required this.onConvertQuickNote,
     this.onSubmitQuickNote,
+    this.onTapUnlinkedBanner,
   });
 
   final List<QuickNote> quickNotes;
@@ -29,6 +30,7 @@ class TimelineQuickAuthoringHubCard extends StatefulWidget {
   final VoidCallback onOpenQuickCapture;
   final ValueChanged<String> onConvertQuickNote;
   final ValueChanged<String>? onSubmitQuickNote;
+  final VoidCallback? onTapUnlinkedBanner;
 
   @override
   State<TimelineQuickAuthoringHubCard> createState() =>
@@ -150,6 +152,49 @@ class _TimelineQuickAuthoringHubCardState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (widget.unlinkedCount > 0) ...[
+                  Material(
+                    color: cs.primaryContainer.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(TdayRadius.md),
+                    child: InkWell(
+                      onTap: widget.onTapUnlinkedBanner,
+                      borderRadius: BorderRadius.circular(TdayRadius.md),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: TdaySpace.s12,
+                          vertical: TdaySpace.s8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.notifications_active_outlined,
+                              size: 18,
+                              color: cs.primary,
+                            ),
+                            const SizedBox(width: TdaySpace.s8),
+                            Expanded(
+                              child: Text(
+                                '수집된 결제 알림 ${widget.unlinkedCount}건',
+                                style: tt.labelLarge?.tabular.copyWith(
+                                  color: cs.onPrimaryContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '연결하기 →',
+                              style: tt.labelMedium?.copyWith(
+                                color: cs.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: TdaySpace.s12),
+                ],
                 Row(
                   children: [
                     for (var i = 0; i < items.length; i++) ...[
@@ -193,16 +238,6 @@ class _TimelineQuickAuthoringHubCardState
                     ),
                   ],
                 ),
-                if (widget.unlinkedCount > 0) ...[
-                  const SizedBox(height: TdaySpace.s8),
-                  Text(
-                    '결제 알림 ${widget.unlinkedCount}건 대기 · 타임라인에 자동 연결',
-                    style: tt.labelSmall?.tabular.copyWith(
-                      color: cs.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
                 if (widget.quickNotes.isNotEmpty) ...[
                   const SizedBox(height: TdaySpace.s12),
                   Wrap(

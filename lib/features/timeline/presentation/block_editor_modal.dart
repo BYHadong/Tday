@@ -28,12 +28,11 @@ class BlockEditorModal extends StatefulWidget {
 class _BlockEditorModalState extends State<BlockEditorModal> {
   late final TextEditingController _titleController;
   late final TextEditingController _noteController;
-  late final TextEditingController _startController;
-  late final TextEditingController _endController;
+  late TimeOfDay _startTime;
+  late TimeOfDay _endTime;
   late String _categoryId;
-  bool _hasReceipt = false;
+  late List<String> _photoPaths;
   bool _endsNextDay = false;
-  int _focusLevel = 4; // 1..5 -> 20%..100%
 
   @override
   void initState() {
@@ -41,17 +40,38 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
     final existing = widget.existing;
     _titleController = TextEditingController(text: existing?.title ?? '');
     _noteController = TextEditingController(text: existing?.note ?? '');
-    final startLocal =
-        (existing?.startUtc ??
-                widget.selectedDayStart.add(const Duration(hours: 14)))
-            .toLocal();
-    final endLocal =
-        (existing?.endUtc ??
-                widget.selectedDayStart.add(const Duration(hours: 15)))
-            .toLocal();
-    _startController = TextEditingController(text: _hhmm(startLocal));
-    _endController = TextEditingController(text: _hhmm(endLocal));
-    _endsNextDay = existing?.crossesLocalMidnight ?? false;
+    _photoPaths = List<String>.from(existing?.photoPaths ?? const []);
+
+    final DateTime startLocal;
+    final DateTime endLocal;
+    if (existing != null && existing.id.isNotEmpty) {
+      startLocal = existing.startUtc.toLocal();
+      endLocal = existing.endUtc.toLocal();
+      _endsNextDay = existing.crossesLocalMidnight;
+    } else {
+      final dayBase = DateTime(
+        widget.selectedDayStart.year,
+        widget.selectedDayStart.month,
+        widget.selectedDayStart.day,
+      );
+      final dayEnd = dayBase.add(const Duration(days: 1));
+      final dayBlocks = widget.store.activities.where((a) {
+        final s = a.startUtc.toLocal();
+        final e = a.endUtc.toLocal();
+        return !a.isDeleted && e.isAfter(dayBase) && s.isBefore(dayEnd);
+      }).toList();
+      final slot = resolveNextTimelineSlot(
+        dayBlocks: dayBlocks,
+        selectedDayStart: dayBase,
+        nowLocal: widget.clock().toLocal(),
+      );
+      startLocal = slot.startLocal;
+      endLocal = slot.endLocal;
+      _endsNextDay = slot.crossesMidnight;
+    }
+    _startTime = TimeOfDay(hour: startLocal.hour, minute: startLocal.minute);
+    _endTime = TimeOfDay(hour: endLocal.hour, minute: endLocal.minute);
+
     final timeCats = widget.store.categories
         .where((c) => c.type != CategoryType.expense)
         .toList();
@@ -62,36 +82,26 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
             : widget.store.categories.first.id);
   }
 
-  String _hhmm(DateTime dt) =>
-      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-
   @override
   void dispose() {
     _titleController.dispose();
     _noteController.dispose();
-    _startController.dispose();
-    _endController.dispose();
     super.dispose();
   }
 
-  DateTime _parseHhmm(String text, DateTime dayBase, {bool nextDay = false}) {
-    final parts = text.split(':');
-    final h = parts.isNotEmpty ? (int.tryParse(parts[0]) ?? 14) : 14;
-    final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+  DateTime _toDateTime(
+    TimeOfDay time,
+    DateTime dayBase, {
+    bool nextDay = false,
+  }) {
     final base = nextDay ? dayBase.add(const Duration(days: 1)) : dayBase;
-    return DateTime(
-      base.year,
-      base.month,
-      base.day,
-      h.clamp(0, 23),
-      m.clamp(0, 59),
-    );
+    return DateTime(base.year, base.month, base.day, time.hour, time.minute);
   }
 
   int _computedDurationMinutes() {
-    final start = _parseHhmm(_startController.text, widget.selectedDayStart);
-    var end = _parseHhmm(
-      _endController.text,
+    final start = _toDateTime(_startTime, widget.selectedDayStart);
+    var end = _toDateTime(
+      _endTime,
       widget.selectedDayStart,
       nextDay: _endsNextDay,
     );
@@ -107,12 +117,9 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
     final now = widget.clock().toUtc();
     final existing = widget.existing;
     final isNew = existing == null || existing.id.isEmpty;
-    final start = _parseHhmm(
-      _startController.text,
-      widget.selectedDayStart,
-    ).toUtc();
-    var end = _parseHhmm(
-      _endController.text,
+    final start = _toDateTime(_startTime, widget.selectedDayStart).toUtc();
+    var end = _toDateTime(
+      _endTime,
       widget.selectedDayStart,
       nextDay: _endsNextDay,
     ).toUtc();
@@ -143,9 +150,6 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
       );
       if (proceed != true || !mounted) return;
     }
-    final note = _hasReceipt
-        ? '${_noteController.text.trim()} [영수증 첨부]'.trim()
-        : _noteController.text.trim();
 
     widget.store.upsertActivity(
       ActivityBlock(
@@ -154,7 +158,8 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
         startUtc: start,
         endUtc: end,
         categoryId: _categoryId,
-        note: note,
+        note: _noteController.text.trim(),
+        photoPaths: _photoPaths,
         sourceVersion: isNew ? SourceVersion.manual : SourceVersion.userEdited,
         updatedAtUtc: now,
       ),
@@ -220,19 +225,6 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
     );
   }
 
-  Future<void> _pickTime(TextEditingController controller) async {
-    final parsed = _parseHhmm(controller.text, widget.selectedDayStart);
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: parsed.hour, minute: parsed.minute),
-    );
-    if (picked == null || !mounted) return;
-    setState(() {
-      controller.text =
-          '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-    });
-  }
-
   void _applyDurationChip(String label) {
     final minutes = switch (label) {
       '+30분' => 30,
@@ -241,17 +233,14 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
       '2시간' => 120,
       _ => 60,
     };
-    final startLocal = _parseHhmm(
-      _startController.text,
-      widget.selectedDayStart,
-    );
+    final startLocal = _toDateTime(_startTime, widget.selectedDayStart);
     final endLocal = startLocal.add(Duration(minutes: minutes));
     final crossesMidnight =
         endLocal.day != startLocal.day ||
         endLocal.month != startLocal.month ||
         endLocal.year != startLocal.year;
     setState(() {
-      _endController.text = _hhmm(endLocal);
+      _endTime = TimeOfDay(hour: endLocal.hour, minute: endLocal.minute);
       _endsNextDay = crossesMidnight;
     });
   }
@@ -276,7 +265,7 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
     return TdayAuthoringShell(
       heroIcon: Icons.schedule_rounded,
       title: isEditing ? '일과 블록 수정 · 삭제' : '새 일과 추가',
-      subtitle: '시간 구간, 활동 카테고리·몰입도 및 연결된 지출을 편집하거나 삭제합니다',
+      subtitle: '시간 구간, 활동 카테고리 및 연결된 지출을 편집하거나 삭제합니다',
       leadingFooterAction: isEditing
           ? TdayAuthoringDestructiveButton(
               label: '블록 삭제',
@@ -300,55 +289,55 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
               Row(
                 children: [
                   Expanded(
-                    child: _TimeSummaryBox(
+                    child: TdayTimePickerField(
                       label: '시작 시각',
-                      value: _startController.text,
-                      onTap: () => _pickTime(_startController),
+                      time: _startTime,
+                      title: '시작 시각',
+                      onChanged: (t) => setState(() => _startTime = t),
                     ),
                   ),
                   const SizedBox(width: TdaySpace.s8),
                   Expanded(
-                    child: _TimeSummaryBox(
+                    child: TdayTimePickerField(
                       label: '종료 시각',
-                      value: _endController.text,
-                      onTap: () => _pickTime(_endController),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: TdaySpace.s12,
-                        vertical: TdaySpace.s8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tday.mint.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: tday.success.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '총 소요 시간',
-                            style: tt.labelSmall?.copyWith(
-                              color: tday.authoringCardMutedFg,
-                            ),
-                          ),
-                          Text(
-                            formatDurationMinutes(durationMinutes),
-                            style: tt.labelLarge?.tabular.copyWith(
-                              color: tday.success,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
+                      time: _endTime,
+                      title: '종료 시각',
+                      onChanged: (t) => setState(() => _endTime = t),
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s12,
+                  vertical: TdaySpace.s8,
+                ),
+                decoration: BoxDecoration(
+                  color: tday.mint.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: tday.success.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '총 소요 시간',
+                      style: tt.labelSmall?.copyWith(
+                        color: tday.authoringCardMutedFg,
+                      ),
+                    ),
+                    Text(
+                      formatDurationMinutes(durationMinutes),
+                      style: tt.labelLarge?.tabular.copyWith(
+                        color: tday.success,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: TdaySpace.s8),
               TdayAuthoringQuickChips(
@@ -386,52 +375,6 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
             ],
           ),
         ),
-        TdayAuthoringSectionCard(
-          icon: Icons.category_outlined,
-          title: '카테고리',
-          badgeText: '집중 몰입도',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TdayAuthoringCategoryPicker(
-                categories: timeCats,
-                selectedId: _categoryId,
-                onSelected: (cat) => setState(() => _categoryId = cat.id),
-              ),
-              const SizedBox(height: TdaySpace.s12),
-              _FocusImmersionBar(
-                level: _focusLevel,
-                onChanged: (v) => setState(() => _focusLevel = v),
-              ),
-              const SizedBox(height: TdaySpace.s12),
-              TextField(
-                controller: _noteController,
-                maxLines: 2,
-                decoration: TdayAuthoringInputDecoration.of(
-                  context,
-                  hintText: '일과 메모를 입력하세요',
-                ).copyWith(labelText: '메모'),
-              ),
-              const SizedBox(height: TdaySpace.s8),
-              Material(
-                color: tday.authoringFieldBg,
-                borderRadius: BorderRadius.circular(TdayRadius.md),
-                child: SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: TdaySpace.s12,
-                  ),
-                  secondary: Icon(
-                    Icons.receipt_long_outlined,
-                    color: tday.authoringCardFg,
-                  ),
-                  title: const Text('영수증 사진 첨부'),
-                  value: _hasReceipt,
-                  onChanged: (v) => setState(() => _hasReceipt = v),
-                ),
-              ),
-            ],
-          ),
-        ),
         if (isEditing && linkedPayments.isNotEmpty)
           TdayAuthoringSectionCard(
             icon: Icons.receipt_long_outlined,
@@ -455,119 +398,35 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
               ],
             ),
           ),
+        TdayAuthoringSectionCard(
+          icon: Icons.category_outlined,
+          title: '카테고리',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TdayAuthoringCategoryPicker(
+                categories: timeCats,
+                selectedId: _categoryId,
+                onSelected: (cat) => setState(() => _categoryId = cat.id),
+              ),
+              const SizedBox(height: TdaySpace.s12),
+              TextField(
+                controller: _noteController,
+                maxLines: 2,
+                decoration: TdayAuthoringInputDecoration.of(
+                  context,
+                  hintText: '일과 메모를 입력하세요',
+                ).copyWith(labelText: '메모'),
+              ),
+              const SizedBox(height: TdaySpace.s12),
+              TdayPhotoAttachmentField(
+                photoPaths: _photoPaths,
+                onChanged: (next) => setState(() => _photoPaths = next),
+              ),
+            ],
+          ),
+        ),
       ],
-    );
-  }
-}
-
-class _TimeSummaryBox extends StatelessWidget {
-  const _TimeSummaryBox({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tday = context.tdayColors;
-    final tt = Theme.of(context).textTheme;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: TdaySpace.s12,
-          vertical: TdaySpace.s8,
-        ),
-        decoration: BoxDecoration(
-          color: tday.authoringAccentBg.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: tday.luminousBorder.withValues(alpha: 0.6)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: tt.labelSmall?.copyWith(color: tday.authoringCardMutedFg),
-            ),
-            Text(
-              value,
-              style: tt.labelLarge?.tabular.copyWith(
-                color: tday.authoringCardFg,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FocusImmersionBar extends StatelessWidget {
-  const _FocusImmersionBar({required this.level, required this.onChanged});
-
-  final int level;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final tday = context.tdayColors;
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final pct = level * 20;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: TdaySpace.s12,
-        vertical: TdaySpace.s8,
-      ),
-      decoration: BoxDecoration(
-        color: tday.authoringFieldBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tday.authoringCardBorder),
-      ),
-      child: Wrap(
-        spacing: TdaySpace.s8,
-        runSpacing: TdaySpace.s8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            '집중 몰입도',
-            style: tt.labelSmall?.copyWith(color: tday.authoringCardMutedFg),
-          ),
-          for (var step = 1; step <= 5; step++)
-            InkWell(
-              onTap: () => onChanged(step),
-              borderRadius: BorderRadius.circular(TdayRadius.full),
-              child: Container(
-                width: 24,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: step <= level
-                      ? (step <= 2
-                            ? tday.heroGradientStart
-                            : tday.heroGradientMid)
-                      : cs.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(TdayRadius.full),
-                ),
-              ),
-            ),
-          Text(
-            '$pct% · ${level >= 4 ? '고집중' : '여유'}',
-            style: tt.labelSmall?.tabular.copyWith(
-              color: cs.primary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

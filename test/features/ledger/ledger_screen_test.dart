@@ -288,28 +288,19 @@ void main() {
       await tester.tap(find.text('지출 추가'));
       await tester.pumpAndSettle();
 
-      final monthFinder = find.byKey(const ValueKey('expense_add_month_field'));
-      await tester.ensureVisible(monthFinder);
-      await tester.enterText(monthFinder, '13');
-      await tester.pumpAndSettle();
-      expect(find.text('월은 1~12 사이로 입력해 주세요.'), findsOneWidget);
-      await tester.tap(find.text('저장'));
-      await tester.pumpAndSettle();
-      expect(store.payments, isEmpty);
-
-      final dayFinder = find.byKey(const ValueKey('expense_add_day_field'));
-      await tester.enterText(monthFinder, '12');
-      await tester.enterText(dayFinder, '35');
-      await tester.pumpAndSettle();
-      expect(find.text('일은 1~31 사이로 입력해 주세요.'), findsOneWidget);
-
-      await tester.enterText(dayFinder, '25');
+      expect(
+        find.byKey(const ValueKey('expense_add_date_field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('expense_add_time_field')),
+        findsOneWidget,
+      );
       final merchantFinder = find.widgetWithText(TextField, '가맹점 / 내용');
       await tester.ensureVisible(merchantFinder);
       await tester.enterText(merchantFinder, '검증카페');
       await tester.enterText(find.widgetWithText(TextField, '금액'), '4500');
       await tester.pumpAndSettle();
-      expect(find.text('일은 1~31 사이로 입력해 주세요.'), findsNothing);
 
       await tester.tap(find.text('저장'));
       await tester.pumpAndSettle();

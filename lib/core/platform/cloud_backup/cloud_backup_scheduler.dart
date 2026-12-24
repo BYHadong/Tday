@@ -156,10 +156,12 @@ class CloudBackupState {
 /// Manages scheduled and manual encrypted cloud backups to Google Drive and OneDrive.
 class CloudBackupScheduler extends Notifier<CloudBackupState> {
   static const String _metaKey = 'cloud_backup_meta';
+  static const Duration _resumeCooldown = Duration(minutes: 3);
 
   Timer? _hourlyTimer;
   Future<void>? _inFlight;
   bool _initialized = false;
+  DateTime? _lastAutoCheckUtc;
 
   SecretStore get _secrets => ref.read(secretStoreProvider);
   TdayStore get _store => ref.read(tdayStoreProvider);
@@ -300,6 +302,7 @@ class CloudBackupScheduler extends Notifier<CloudBackupState> {
   /// Called once on app start; starts the hourly timer and runs due backups.
   Future<void> onAppStart() async {
     await ensureLoaded();
+    _lastAutoCheckUtc = _nowUtc();
     _hourlyTimer ??= Timer.periodic(
       const Duration(hours: 1),
       (_) => unawaited(runDueBackups()),
@@ -307,9 +310,15 @@ class CloudBackupScheduler extends Notifier<CloudBackupState> {
     await runDueBackups();
   }
 
-  /// Called when the app returns to foreground.
+  /// Called when the app returns to foreground (throttled to 3-min cooldown).
   Future<void> onAppResume() async {
     await ensureLoaded();
+    final now = _nowUtc();
+    if (_lastAutoCheckUtc != null &&
+        now.difference(_lastAutoCheckUtc!) < _resumeCooldown) {
+      return;
+    }
+    _lastAutoCheckUtc = now;
     await runDueBackups();
   }
 

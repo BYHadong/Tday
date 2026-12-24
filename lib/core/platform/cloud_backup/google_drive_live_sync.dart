@@ -245,6 +245,7 @@ final googleDriveLiveSyncTargetProvider = Provider<GoogleDriveLiveSyncTarget?>((
     getToken: ({bool forceRefresh = false}) => session.accessToken(
       scopes: OAuthScopes.googleDrive,
       forceRefresh: forceRefresh,
+      interactive: false,
     ),
   );
   ref.onDispose(client.close);
@@ -257,22 +258,26 @@ class GoogleDriveLiveSyncState {
     this.isSyncing = false,
     this.lastSyncedAtUtc,
     this.lastError,
+    this.needsReauth = false,
   });
 
   final bool isSyncing;
   final DateTime? lastSyncedAtUtc;
   final String? lastError;
+  final bool needsReauth;
 
   GoogleDriveLiveSyncState copyWith({
     bool? isSyncing,
     DateTime? lastSyncedAtUtc,
     String? lastError,
     bool clearError = false,
+    bool? needsReauth,
   }) {
     return GoogleDriveLiveSyncState(
       isSyncing: isSyncing ?? this.isSyncing,
       lastSyncedAtUtc: lastSyncedAtUtc ?? this.lastSyncedAtUtc,
       lastError: clearError ? null : (lastError ?? this.lastError),
+      needsReauth: needsReauth ?? this.needsReauth,
     );
   }
 }
@@ -280,9 +285,12 @@ class GoogleDriveLiveSyncState {
 /// Keeps `TdayStore` and `IntegrationSettings` synchronized across devices
 /// via Google Drive whenever Google Drive integration is active.
 class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
+  static const Duration _resumeCooldown = Duration(minutes: 3);
+
   Timer? _debounce;
   Future<void>? _inFlight;
   bool _applyingRemote = false;
+  DateTime? _lastAutoSyncUtc;
 
   TdayStore get _store => ref.read(tdayStoreProvider);
 
@@ -291,11 +299,30 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
     final store = ref.read(tdayStoreProvider);
     void listener() => _onStoreChanged();
     store.addListener(listener);
+    final sub = ref.read(googleOAuthSessionProvider).accountChanges.listen((
+      account,
+    ) {
+      if (account != null && state.needsReauth) {
+        state = state.copyWith(needsReauth: false, clearError: true);
+      }
+    });
     ref.onDispose(() {
       _debounce?.cancel();
       store.removeListener(listener);
+      unawaited(sub.cancel());
     });
     return const GoogleDriveLiveSyncState();
+  }
+
+  /// Background resume sync throttled by [_resumeCooldown] (3 minutes).
+  Future<void> onAppResume() async {
+    final now = DateTime.now().toUtc();
+    if (_lastAutoSyncUtc != null &&
+        now.difference(_lastAutoSyncUtc!) < _resumeCooldown) {
+      return;
+    }
+    _lastAutoSyncUtc = now;
+    await syncNow();
   }
 
   void _onStoreChanged() {
@@ -324,6 +351,7 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
   }
 
   Future<void> _executeSync({required bool pushAfterMerge}) async {
+    if (state.needsReauth) return;
     final target = ref.read(googleDriveLiveSyncTargetProvider);
     if (target == null) return;
     final intNotifier = ref.read(integrationSettingsProvider.notifier);
@@ -376,12 +404,18 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
         );
         await target.writeLatest(payload);
       }
+      _lastAutoSyncUtc = DateTime.now().toUtc();
       state = state.copyWith(
         isSyncing: false,
-        lastSyncedAtUtc: DateTime.now().toUtc(),
+        lastSyncedAtUtc: _lastAutoSyncUtc,
+        needsReauth: false,
       );
     } on CloudBackupException catch (e) {
-      state = state.copyWith(isSyncing: false, lastError: e.message);
+      state = state.copyWith(
+        isSyncing: false,
+        lastError: e.message,
+        needsReauth: e.needsReauth,
+      );
     } catch (e) {
       state = state.copyWith(isSyncing: false, lastError: '동기화 오류: $e');
     }

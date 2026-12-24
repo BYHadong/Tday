@@ -99,41 +99,43 @@ class AndroidGoogleOAuthSession implements OAuthSession {
   Future<String> accessToken({
     required Set<String> scopes,
     bool forceRefresh = false,
+    bool interactive = false,
   }) async {
-    await _ensureInitialized();
     final raw = await _secretStore.read(
       SecretKeys.oauthTokens(OAuthProviderId.google.name),
     );
     final existing = OAuthTokenSet.tryParse(raw);
     if (existing == null) {
-      throw const OAuthException('Google 계정이 연결되어 있지 않습니다.', needsReauth: true);
+      throw const OAuthSilentRefreshFailedException('Google 계정이 연결되어 있지 않습니다.');
     }
     if (!forceRefresh &&
         !existing.isExpiredOrExpiringSoon &&
         OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
       return existing.accessToken;
     }
+    if (!interactive &&
+        !OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
+      throw const OAuthSilentRefreshFailedException(
+        '추가 권한이 필요합니다. 설정에서 계정을 다시 연결해 주세요.',
+      );
+    }
+    await _ensureInitialized();
     try {
-      final user = await GoogleSignIn.instance
-          .attemptLightweightAuthentication();
+      var user = await GoogleSignIn.instance.attemptLightweightAuthentication();
       if (user == null) {
-        throw const OAuthException(
-          '인증이 만료되었습니다. 다시 연결해 주세요.',
-          needsReauth: true,
-        );
+        if (!interactive) {
+          throw const OAuthSilentRefreshFailedException();
+        }
+        user = await GoogleSignIn.instance.authenticate();
       }
       var authz = await user.authorizationClient.authorizationForScopes(
         scopes.toList(),
       );
-      if (authz == null &&
-          OAuthScopes.hasAllScopes(existing.grantedScopes, scopes)) {
+      if (authz == null && interactive) {
         authz = await user.authorizationClient.authorizeScopes(scopes.toList());
       }
       if (authz == null) {
-        throw const OAuthException(
-          '추가 권한이 필요합니다. "권한 허용"을 눌러 승인해 주세요.',
-          needsReauth: true,
-        );
+        throw const OAuthSilentRefreshFailedException();
       }
       final updated = existing.copyWith(
         accessToken: authz.accessToken,
@@ -147,6 +149,9 @@ class AndroidGoogleOAuthSession implements OAuthSession {
       return updated.accessToken;
     } on GoogleSignInException catch (e) {
       final cancelled = e.code == GoogleSignInExceptionCode.canceled;
+      if (!interactive) {
+        throw const OAuthSilentRefreshFailedException();
+      }
       throw OAuthException(
         cancelled ? '로그인이 취소되었습니다.' : (e.description ?? 'Google 인증 갱신 실패'),
         cancelled: cancelled,
@@ -313,6 +318,7 @@ class AndroidMicrosoftOAuthSession implements OAuthSession {
   Future<String> accessToken({
     required Set<String> scopes,
     bool forceRefresh = false,
+    bool interactive = false,
   }) async {
     final existing = OAuthTokenSet.tryParse(
       await _secretStore.read(_secretKey),

@@ -235,6 +235,7 @@ class PkceLoopbackOAuthSession implements OAuthSession {
   Future<String> accessToken({
     required Set<String> scopes,
     bool forceRefresh = false,
+    bool interactive = false,
   }) async {
     final existing = await _readTokens();
     if (existing == null) {

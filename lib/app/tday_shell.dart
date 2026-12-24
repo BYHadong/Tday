@@ -11,6 +11,7 @@ import '../core/platform/google/google_sync_controller.dart';
 import '../core/utils/utils.dart';
 import '../core/widgets/widgets.dart';
 import '../features/calendar/presentation/calendar_shell_state.dart';
+import '../features/home/presentation/home_providers.dart';
 import '../theme/tday_theme.dart';
 
 class _NavItem {
@@ -55,10 +56,13 @@ class _AdaptiveShell extends ConsumerWidget {
   final String currentPath;
   final Widget body;
 
-  void _openQuickCapture(BuildContext context, TdayStore store) {
+  void _openQuickCapture(BuildContext context, WidgetRef ref, TdayStore store) {
+    final selectedHomeDate = ref.read(homeSelectedDateProvider);
     showTdayAuthoringModal<void>(
       context: context,
       builder: (_) => QuickCaptureSheet(
+        initialDate: selectedHomeDate ?? DateTime.now(),
+        store: store,
         onSaveNote: store.addQuickNote,
         onSaveRichNote: store.addQuickNote,
       ),
@@ -96,7 +100,10 @@ class _AdaptiveShell extends ConsumerWidget {
 
     final isLan = store.appSettings.isLanConnected;
     final pending = store.pendingQueueCount;
-    final syncLabel = pending > 0 ? '오프라인 · 대기 큐 $pending건' : '외부 서버 전송 0건';
+    final syncLabel = formatPcSyncStatusLabel(
+      isConnected: isLan,
+      pendingCount: pending,
+    );
 
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 1024;
@@ -231,7 +238,7 @@ class _AdaptiveShell extends ConsumerWidget {
                       onOpenSearch: () => showTdayCommandPalette(context),
                       onOpenPairing: () => context.push(TdayRoute.pairing),
                       onOpenQuickCapture: () =>
-                          _openQuickCapture(context, store),
+                          _openQuickCapture(context, ref, store),
                       onBackToSettings: () => context.go(TdayRoute.settings),
                     ),
                     Expanded(child: TdayDesktopShellScope(child: body)),
@@ -274,7 +281,7 @@ class _AdaptiveShell extends ConsumerWidget {
               child: TdayAiQuickCaptureButton(
                 label: 'AI 작성',
                 tooltip: s.quickCapture,
-                onPressed: () => _openQuickCapture(context, store),
+                onPressed: () => _openQuickCapture(context, ref, store),
               ),
             ),
             searchAction,
@@ -315,7 +322,7 @@ class _AdaptiveShell extends ConsumerWidget {
             child: TdayAiQuickCaptureButton(
               label: 'AI 작성',
               tooltip: s.quickCapture,
-              onPressed: () => _openQuickCapture(context, store),
+              onPressed: () => _openQuickCapture(context, ref, store),
             ),
           ),
           searchAction,
@@ -417,6 +424,8 @@ class _DesktopTopUtilityBar extends ConsumerWidget {
           Expanded(
             child: currentPath == TdayRoute.calendar
                 ? _DesktopCalendarHeaderTitle(ref: ref)
+                : currentPath == TdayRoute.home
+                ? _DesktopHomeHeaderTitle(ref: ref)
                 : Text(
                     title,
                     style: tt.headlineSmall?.tabular.copyWith(
@@ -496,7 +505,10 @@ class _DesktopTopUtilityBar extends ConsumerWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    isLan ? 'LAN 연결됨' : '대기 $pendingCount건',
+                    formatPcSyncStatusLabel(
+                      isConnected: isLan,
+                      pendingCount: pendingCount,
+                    ),
                     style: tt.labelMedium?.tabular.copyWith(
                       color: isLan
                           ? cs.onSecondaryContainer
@@ -562,7 +574,7 @@ class _DesktopCalendarHeaderTitle extends StatelessWidget {
                       calState.focusedMonth.month,
                       1,
                     );
-                final picked = await showDatePicker(
+                final picked = await showTdayDatePicker(
                   context: context,
                   initialDate: initial,
                   firstDate: DateTime(2020),
@@ -666,6 +678,104 @@ class _DesktopCalendarHeaderTitle extends StatelessWidget {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopHomeHeaderTitle extends StatelessWidget {
+  const _DesktopHomeHeaderTitle({required this.ref});
+
+  final WidgetRef ref;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final now = DateTime.now().toLocal();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final selectedRaw = ref.watch(homeSelectedDateProvider);
+    final dayStart = selectedRaw != null
+        ? DateTime(selectedRaw.year, selectedRaw.month, selectedRaw.day)
+        : todayStart;
+    final isToday =
+        dayStart.year == todayStart.year &&
+        dayStart.month == todayStart.month &&
+        dayStart.day == todayStart.day;
+    const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
+    final weekday = weekdays[dayStart.weekday - 1];
+    final dateText = isToday
+        ? '오늘, ${dayStart.month}월 ${dayStart.day}일 ($weekday)'
+        : '${dayStart.year}년 ${dayStart.month}월 ${dayStart.day}일 ($weekday)';
+
+    void selectDate(DateTime d) {
+      final norm = DateTime(d.year, d.month, d.day);
+      if (norm == todayStart) {
+        ref.read(homeSelectedDateProvider.notifier).resetToToday();
+      } else {
+        ref.read(homeSelectedDateProvider.notifier).selectDate(norm);
+      }
+    }
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '이전 날',
+              onPressed: () =>
+                  selectDate(dayStart.subtract(const Duration(days: 1))),
+              icon: const Icon(Icons.chevron_left_rounded),
+            ),
+            InkWell(
+              onTap: () async {
+                final picked = await showTdayDatePicker(
+                  context: context,
+                  initialDate: dayStart,
+                  resetDate: todayStart,
+                );
+                if (picked != null) selectDate(picked);
+              },
+              borderRadius: BorderRadius.circular(TdayRadius.sm),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s4,
+                  vertical: 2,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      dateText,
+                      style: tt.headlineSmall?.tabular.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                  ],
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: '다음 날',
+              onPressed: () =>
+                  selectDate(dayStart.add(const Duration(days: 1))),
+              icon: const Icon(Icons.chevron_right_rounded),
+            ),
+            if (!isToday) ...[
+              const SizedBox(width: TdaySpace.s4),
+              TextButton(
+                onPressed: () =>
+                    ref.read(homeSelectedDateProvider.notifier).resetToToday(),
+                child: const Text('오늘'),
+              ),
+            ],
           ],
         ),
       ),

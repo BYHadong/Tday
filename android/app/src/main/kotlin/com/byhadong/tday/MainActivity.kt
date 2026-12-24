@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -123,6 +124,26 @@ class MainActivity : FlutterActivity() {
                         putExtra(Intent.EXTRA_TITLE, suggestedName)
                     }
                     startActivityForResult(intent, REQUEST_SAVE_FILE)
+                }
+
+                "readClipboardImage" -> {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clip = clipboard?.primaryClip
+                    var bytes: ByteArray? = null
+                    if (clip != null && clip.itemCount > 0) {
+                        val uri = clip.getItemAt(0).uri
+                        if (uri != null) {
+                            val mime = contentResolver.getType(uri) ?: ""
+                            if (mime.startsWith("image/")) {
+                                bytes = try {
+                                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                        }
+                    }
+                    result.success(bytes)
                 }
 
                 else -> result.notImplemented()

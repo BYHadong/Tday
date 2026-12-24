@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart' hide TdayTone;
 import '../domain/domain.dart';
+import '../services/custom_icon_processor.dart';
 
 /// Metadata for a bespoke vector category icon.
 class TdayCategoryIconSpec {
@@ -31,6 +32,22 @@ abstract final class TdayCategoryIconCatalog {
     TdayCategoryIconSpec(key: 'finance', labelKo: '금융'),
     TdayCategoryIconSpec(key: 'social', labelKo: '모임'),
     TdayCategoryIconSpec(key: 'pet', labelKo: '반려'),
+    TdayCategoryIconSpec(key: 'gamepad', labelKo: '게임'),
+    TdayCategoryIconSpec(key: 'code', labelKo: '개발'),
+    TdayCategoryIconSpec(key: 'music', labelKo: '음악'),
+    TdayCategoryIconSpec(key: 'movie', labelKo: '영상'),
+    TdayCategoryIconSpec(key: 'school', labelKo: '학교'),
+    TdayCategoryIconSpec(key: 'flight', labelKo: '여행'),
+    TdayCategoryIconSpec(key: 'car', labelKo: '차량'),
+    TdayCategoryIconSpec(key: 'bike', labelKo: '자전거'),
+    TdayCategoryIconSpec(key: 'wellness', labelKo: '휴식'),
+    TdayCategoryIconSpec(key: 'cooking', labelKo: '요리'),
+    TdayCategoryIconSpec(key: 'cleaning', labelKo: '청소'),
+    TdayCategoryIconSpec(key: 'gift_box', labelKo: '선물'),
+    TdayCategoryIconSpec(key: 'camera', labelKo: '사진'),
+    TdayCategoryIconSpec(key: 'meeting', labelKo: '회의'),
+    TdayCategoryIconSpec(key: 'star', labelKo: '중요'),
+    TdayCategoryIconSpec(key: 'brush', labelKo: '취미'),
     TdayCategoryIconSpec(key: 'label', labelKo: '기타'),
   ];
 
@@ -125,6 +142,34 @@ class TdayCategoryIcon extends StatelessWidget {
       iconName,
       categoryName: categoryName,
     );
+
+    if (iconName.trim().startsWith('custom:')) {
+      final file = CustomCategoryIconRegistry.resolveFile(iconName.trim());
+      if (file != null && file.existsSync()) {
+        return SizedBox(
+          width: size,
+          height: size,
+          child: Image.file(
+            file,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) => SizedBox(
+              width: size,
+              height: size,
+              child: CustomPaint(
+                painter: _TdayCategoryIconPainter(
+                  iconKey: 'label',
+                  strokeColor: strokeColor,
+                  accentColor: fillColor,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
 
     return SizedBox(
       width: size,
@@ -288,22 +333,31 @@ class _TdayCategoryIconPainter extends CustomPainter {
         canvas.drawLine(const Offset(7, 12), const Offset(17, 12), stroke);
 
       case 'bedtime':
-        final moon = Path()
-          ..moveTo(14.5, 4.2)
-          ..arcToPoint(
-            const Offset(19.8, 14.5),
-            radius: const Radius.circular(8),
-            clockwise: false,
-          )
-          ..arcToPoint(
-            const Offset(14.5, 4.2),
-            radius: const Radius.circular(6.5),
-            clockwise: true,
-          )
-          ..close();
-        canvas.drawPath(moon, fill);
-        canvas.drawPath(moon, stroke);
-        canvas.drawCircle(const Offset(17.5, 6.5), 0.9, stroke);
+        // Headboard, footboard, mattress, and pillow (24x24 bed icon).
+        canvas.drawLine(
+          const Offset(3.5, 6.5),
+          const Offset(3.5, 18.5),
+          stroke,
+        );
+        canvas.drawLine(
+          const Offset(20.5, 11.5),
+          const Offset(20.5, 18.5),
+          stroke,
+        );
+        canvas.drawLine(const Offset(3.5, 16), const Offset(20.5, 16), stroke);
+        final mattress = RRect.fromRectAndCorners(
+          const Rect.fromLTWH(3.5, 11.5, 17, 4.5),
+          topLeft: const Radius.circular(1),
+          topRight: const Radius.circular(2.5),
+        );
+        canvas.drawRRect(mattress, fill);
+        canvas.drawRRect(mattress, stroke);
+        final pillow = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(5.2, 8.8, 4.6, 2.7),
+          const Radius.circular(1.2),
+        );
+        canvas.drawRRect(pillow, fill);
+        canvas.drawRRect(pillow, stroke);
 
       case 'restaurant':
         canvas.drawCircle(const Offset(12, 12.5), 6.5, fill);
@@ -458,6 +512,251 @@ class _TdayCategoryIconPainter extends CustomPainter {
         canvas.drawCircle(const Offset(10.5, 6.5), 1.4, stroke);
         canvas.drawCircle(const Offset(13.5, 6.5), 1.4, stroke);
         canvas.drawCircle(const Offset(17, 8.5), 1.4, stroke);
+
+      case 'gamepad':
+        final pad = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(3.5, 7.5, 17, 9.5),
+          const Radius.circular(4.5),
+        );
+        canvas.drawRRect(pad, fill);
+        canvas.drawRRect(pad, stroke);
+        canvas.drawLine(
+          const Offset(6.5, 12.2),
+          const Offset(10.5, 12.2),
+          stroke,
+        );
+        canvas.drawLine(
+          const Offset(8.5, 10.2),
+          const Offset(8.5, 14.2),
+          stroke,
+        );
+        canvas.drawCircle(const Offset(15.2, 11), 0.9, stroke);
+        canvas.drawCircle(const Offset(17.4, 13.2), 0.9, stroke);
+
+      case 'code':
+        canvas.drawPath(
+          Path()
+            ..moveTo(8.5, 7.5)
+            ..lineTo(4, 12)
+            ..lineTo(8.5, 16.5),
+          stroke,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(15.5, 7.5)
+            ..lineTo(20, 12)
+            ..lineTo(15.5, 16.5),
+          stroke,
+        );
+        canvas.drawLine(const Offset(13.5, 6), const Offset(10.5, 18), stroke);
+
+      case 'music':
+        canvas.drawCircle(const Offset(7.5, 17.5), 2.5, fill);
+        canvas.drawCircle(const Offset(7.5, 17.5), 2.5, stroke);
+        canvas.drawCircle(const Offset(16.5, 15.5), 2.5, fill);
+        canvas.drawCircle(const Offset(16.5, 15.5), 2.5, stroke);
+        canvas.drawPath(
+          Path()
+            ..moveTo(10, 17.5)
+            ..lineTo(10, 6.5)
+            ..lineTo(19, 4.5)
+            ..lineTo(19, 15.5),
+          stroke,
+        );
+
+      case 'movie':
+        final frame = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(3.5, 5.5, 17, 13),
+          const Radius.circular(2.5),
+        );
+        canvas.drawRRect(frame, fill);
+        canvas.drawRRect(frame, stroke);
+        canvas.drawPath(
+          Path()
+            ..moveTo(10, 9)
+            ..lineTo(15.5, 12)
+            ..lineTo(10, 15)
+            ..close(),
+          stroke,
+        );
+
+      case 'school':
+        final cap = Path()
+          ..moveTo(12, 5.5)
+          ..lineTo(21, 9.5)
+          ..lineTo(12, 13.5)
+          ..lineTo(3, 9.5)
+          ..close();
+        canvas.drawPath(cap, fill);
+        canvas.drawPath(cap, stroke);
+        canvas.drawPath(
+          Path()
+            ..moveTo(6.5, 11.2)
+            ..lineTo(6.5, 16.5)
+            ..quadraticBezierTo(12, 19.5, 17.5, 16.5)
+            ..lineTo(17.5, 11.2),
+          stroke,
+        );
+
+      case 'flight':
+        canvas.drawPath(
+          Path()
+            ..moveTo(12, 3.5)
+            ..lineTo(12, 20.5)
+            ..moveTo(4.5, 13)
+            ..lineTo(12, 9.5)
+            ..lineTo(19.5, 13)
+            ..moveTo(9, 19)
+            ..lineTo(12, 17.5)
+            ..lineTo(15, 19),
+          stroke,
+        );
+
+      case 'car':
+        final body = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(4, 10.5, 16, 6),
+          const Radius.circular(2),
+        );
+        canvas.drawRRect(body, fill);
+        canvas.drawRRect(body, stroke);
+        canvas.drawPath(
+          Path()
+            ..moveTo(6.5, 10.5)
+            ..lineTo(8.5, 6.5)
+            ..lineTo(15.5, 6.5)
+            ..lineTo(17.5, 10.5),
+          stroke,
+        );
+        canvas.drawCircle(const Offset(7.5, 16.8), 1.6, stroke);
+        canvas.drawCircle(const Offset(16.5, 16.8), 1.6, stroke);
+
+      case 'bike':
+        canvas.drawCircle(const Offset(6.5, 16.5), 3.2, stroke);
+        canvas.drawCircle(const Offset(17.5, 16.5), 3.2, stroke);
+        canvas.drawPath(
+          Path()
+            ..moveTo(6.5, 16.5)
+            ..lineTo(11, 10)
+            ..lineTo(16, 10)
+            ..lineTo(17.5, 16.5)
+            ..moveTo(11, 10)
+            ..lineTo(13, 16.5),
+          stroke,
+        );
+
+      case 'wellness':
+        canvas.drawOval(const Rect.fromLTWH(8.5, 5, 7, 13), fill);
+        canvas.drawOval(const Rect.fromLTWH(8.5, 5, 7, 13), stroke);
+        canvas.drawArc(
+          const Rect.fromLTWH(4.5, 8.5, 7.5, 9),
+          math.pi * 0.4,
+          math.pi * 1.1,
+          false,
+          stroke,
+        );
+        canvas.drawArc(
+          const Rect.fromLTWH(12, 8.5, 7.5, 9),
+          -math.pi * 0.5,
+          math.pi * 1.1,
+          false,
+          stroke,
+        );
+
+      case 'cooking':
+        final pot = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(5, 10.5, 14, 8.5),
+          const Radius.circular(2.5),
+        );
+        canvas.drawRRect(pot, fill);
+        canvas.drawRRect(pot, stroke);
+        canvas.drawLine(
+          const Offset(3.5, 10.5),
+          const Offset(20.5, 10.5),
+          stroke,
+        );
+        canvas.drawLine(const Offset(9, 6), const Offset(9, 8.2), stroke);
+        canvas.drawLine(const Offset(12, 5), const Offset(12, 8.2), stroke);
+        canvas.drawLine(const Offset(15, 6), const Offset(15, 8.2), stroke);
+
+      case 'cleaning':
+        canvas.drawLine(const Offset(15.5, 4), const Offset(9.5, 14), stroke);
+        final brushHead = Path()
+          ..moveTo(6.5, 13)
+          ..lineTo(12.5, 16)
+          ..lineTo(10, 20)
+          ..lineTo(4, 17)
+          ..close();
+        canvas.drawPath(brushHead, fill);
+        canvas.drawPath(brushHead, stroke);
+
+      case 'gift_box':
+        final box = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(4.5, 9.5, 15, 10),
+          const Radius.circular(2),
+        );
+        canvas.drawRRect(box, fill);
+        canvas.drawRRect(box, stroke);
+        canvas.drawLine(const Offset(12, 9.5), const Offset(12, 19.5), stroke);
+        canvas.drawLine(
+          const Offset(4.5, 13.5),
+          const Offset(19.5, 13.5),
+          stroke,
+        );
+        canvas.drawCircle(const Offset(9.5, 7.5), 2, stroke);
+        canvas.drawCircle(const Offset(14.5, 7.5), 2, stroke);
+
+      case 'camera':
+        final cam = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(3.5, 7.5, 17, 12),
+          const Radius.circular(2.5),
+        );
+        canvas.drawRRect(cam, fill);
+        canvas.drawRRect(cam, stroke);
+        canvas.drawCircle(const Offset(12, 13.5), 3.2, stroke);
+        canvas.drawLine(const Offset(9, 7.5), const Offset(10.5, 5.5), stroke);
+        canvas.drawLine(
+          const Offset(10.5, 5.5),
+          const Offset(13.5, 5.5),
+          stroke,
+        );
+        canvas.drawLine(const Offset(13.5, 5.5), const Offset(15, 7.5), stroke);
+
+      case 'meeting':
+        final bubble = RRect.fromRectAndRadius(
+          const Rect.fromLTWH(4, 5.5, 16, 11.5),
+          const Radius.circular(3),
+        );
+        canvas.drawRRect(bubble, fill);
+        canvas.drawRRect(bubble, stroke);
+        canvas.drawLine(const Offset(8, 10), const Offset(16, 10), stroke);
+        canvas.drawLine(const Offset(8, 13), const Offset(13, 13), stroke);
+
+      case 'star':
+        final star = Path()
+          ..moveTo(12, 4)
+          ..lineTo(14.3, 9.2)
+          ..lineTo(20, 9.8)
+          ..lineTo(15.6, 13.5)
+          ..lineTo(16.9, 19.2)
+          ..lineTo(12, 16.2)
+          ..lineTo(7.1, 19.2)
+          ..lineTo(8.4, 13.5)
+          ..lineTo(4, 9.8)
+          ..lineTo(9.7, 9.2)
+          ..close();
+        canvas.drawPath(star, fill);
+        canvas.drawPath(star, stroke);
+
+      case 'brush':
+        final palette = Path()
+          ..moveTo(15.5, 5.5)
+          ..lineTo(18.5, 8.5)
+          ..lineTo(10, 17)
+          ..lineTo(6, 18)
+          ..lineTo(7, 14)
+          ..close();
+        canvas.drawPath(palette, fill);
+        canvas.drawPath(palette, stroke);
 
       case 'label':
       default:
