@@ -7,6 +7,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/platform.dart';
 import '../../../theme/tday_theme.dart';
+import '../data/collected_data_ingest.dart';
 import '../data/lan_client_controller.dart';
 import '../data/lan_providers.dart';
 import 'manual_pairing_dialog.dart';
@@ -52,6 +53,19 @@ class _ClientActions {
   final BuildContext context;
 
   LanClientController get _client => ref.read(lanClientProvider.notifier);
+
+  Future<bool> togglePhoneVad() async {
+    final bridge = ref.read(collectorBridgeProvider);
+    final res = await bridge.togglePhoneVoiceCapture();
+    await ingestCollectedData(ref.read(tdayStoreProvider), bridge);
+    final active = res['isRecording'] == true;
+    if (context.mounted) {
+      _show(
+        active ? '폰 저전력 VAD 수집을 시작했습니다 (워치 배터리 절약).' : '폰 저전력 VAD 수집을 중지했습니다.',
+      );
+    }
+    return active;
+  }
 
   Future<void> scan() async {
     final raw = await context.push<String>(TdayRoute.pairingScan);
@@ -128,6 +142,8 @@ class _UnpairedBody extends StatelessWidget {
           _WatchInboxBanner(voiceChunkCount: voiceChunkCount),
           const SizedBox(height: TdaySpace.s12),
         ],
+        _PhoneVadOffloadCard(actions: actions),
+        const SizedBox(height: TdaySpace.s12),
         Icon(Icons.qr_code_scanner, size: _heroIcon, color: scheme.primary),
         const SizedBox(height: TdaySpace.s12),
         Text(
@@ -188,6 +204,8 @@ class _PairedBody extends StatelessWidget {
           _WatchInboxBanner(voiceChunkCount: voiceChunkCount),
           const SizedBox(height: TdaySpace.s12),
         ],
+        _PhoneVadOffloadCard(actions: actions),
+        const SizedBox(height: TdaySpace.s12),
         Text(PairingStrings.syncTitle, style: text.titleMedium),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -261,6 +279,89 @@ class _WatchInboxBanner extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PhoneVadOffloadCard extends ConsumerStatefulWidget {
+  const _PhoneVadOffloadCard({required this.actions});
+
+  final _ClientActions actions;
+
+  @override
+  ConsumerState<_PhoneVadOffloadCard> createState() =>
+      _PhoneVadOffloadCardState();
+}
+
+class _PhoneVadOffloadCardState extends ConsumerState<_PhoneVadOffloadCard> {
+  bool _isRecording = false;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      final status = await ref
+          .read(collectorBridgeProvider)
+          .getPhoneVoiceCaptureStatus();
+      if (mounted) {
+        setState(() => _isRecording = status['isRecording'] == true);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(TdaySpace.s12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(TdaySpace.s12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            _isRecording ? Icons.mic : Icons.mic_none,
+            color: _isRecording ? scheme.error : scheme.primary,
+          ),
+          const SizedBox(width: TdaySpace.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('폰 저전력 VAD 수집 (워치 배터리 절약)', style: text.titleSmall),
+                const SizedBox(height: TdaySpace.s4),
+                Text(
+                  _isRecording
+                      ? '폰 마이크로 초절전 음성 감시 중'
+                      : '회의·책상 작업 시 워치 대신 폰 마이크로 수집',
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: TdaySpace.s8),
+          FilledButton.tonal(
+            onPressed: _loading
+                ? null
+                : () async {
+                    setState(() => _loading = true);
+                    final next = await widget.actions.togglePhoneVad();
+                    if (mounted) {
+                      setState(() {
+                        _isRecording = next;
+                        _loading = false;
+                      });
+                    }
+                  },
+            child: Text(_isRecording ? '중지' : '켜기'),
           ),
         ],
       ),

@@ -76,6 +76,12 @@ abstract interface class CollectorPlatformBridge {
     required bool forceRevoke,
     List<String> chunkIds = const [],
   });
+
+  /// Returns current Phone low-power 2-stage VAD capture status.
+  Future<Map<String, Object?>> getPhoneVoiceCaptureStatus();
+
+  /// Toggles Phone low-power 2-stage VAD capture (offloads watch battery).
+  Future<Map<String, Object?>> togglePhoneVoiceCapture();
 }
 
 /// MethodChannel-backed [CollectorPlatformBridge] for Android.
@@ -367,6 +373,34 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
     }
   }
 
+  @override
+  Future<Map<String, Object?>> getPhoneVoiceCaptureStatus() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getPhoneVoiceCaptureStatus',
+      );
+      return raw == null ? const {} : _stringKeyMap(raw);
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
+  @override
+  Future<Map<String, Object?>> togglePhoneVoiceCapture() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'togglePhoneVoiceCapture',
+      );
+      return raw == null ? const {} : _stringKeyMap(raw);
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
   Future<bool> _invokeBool(String method) async {
     try {
       final result = await _channel.invokeMethod<bool>(method);
@@ -609,5 +643,20 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
       out[id] = 'FORCE_REVOKED_WIPED';
     }
     return out;
+  }
+
+  bool _phoneVadRecording = false;
+
+  @override
+  Future<Map<String, Object?>> getPhoneVoiceCaptureStatus() async => {
+    'isRecording': _phoneVadRecording,
+    'isSpeechActive': false,
+    'savedChunkCount': _voiceChunks.length,
+  };
+
+  @override
+  Future<Map<String, Object?>> togglePhoneVoiceCapture() async {
+    _phoneVadRecording = !_phoneVadRecording;
+    return getPhoneVoiceCaptureStatus();
   }
 }

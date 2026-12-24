@@ -146,6 +146,50 @@ class MainActivity : FlutterActivity() {
                     result.success(bytes)
                 }
 
+                "getPhoneVoiceCaptureStatus" -> {
+                    result.success(TdayPhoneVoiceRecorderService.currentStatusMap())
+                }
+
+                "togglePhoneVoiceCapture" -> {
+                    if (TdayPhoneVoiceRecorderService.isRecordingState) {
+                        val intent = Intent(this, TdayPhoneVoiceRecorderService::class.java).apply {
+                            action = TdayPhoneVoiceRecorderService.ACTION_STOP
+                        }
+                        startService(intent)
+                        result.success(
+                            mapOf(
+                                "isRecording" to false,
+                                "isSpeechActive" to false,
+                                "savedChunkCount" to TdayPhoneVoiceRecorderService.savedChunkCountState,
+                            ),
+                        )
+                    } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        val intent = Intent(this, TdayPhoneVoiceRecorderService::class.java).apply {
+                            action = TdayPhoneVoiceRecorderService.ACTION_START
+                        }
+                        ContextCompat.startForegroundService(this, intent)
+                        result.success(
+                            mapOf(
+                                "isRecording" to true,
+                                "isSpeechActive" to false,
+                                "savedChunkCount" to TdayPhoneVoiceRecorderService.savedChunkCountState,
+                            ),
+                        )
+                    } else {
+                        if (pendingPermissionResult != null) {
+                            result.error("PERMISSION_IN_PROGRESS", "Permission request already active", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingPermissionResult = result
+                        pendingPermissionRequestCode = REQUEST_RECORD_AUDIO
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.RECORD_AUDIO),
+                            REQUEST_RECORD_AUDIO,
+                        )
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -411,6 +455,50 @@ class MainActivity : FlutterActivity() {
                     )
                 }
 
+                "getPhoneVoiceCaptureStatus" -> {
+                    result.success(TdayPhoneVoiceRecorderService.currentStatusMap())
+                }
+
+                "togglePhoneVoiceCapture" -> {
+                    if (TdayPhoneVoiceRecorderService.isRecordingState) {
+                        val intent = Intent(this, TdayPhoneVoiceRecorderService::class.java).apply {
+                            action = TdayPhoneVoiceRecorderService.ACTION_STOP
+                        }
+                        startService(intent)
+                        result.success(
+                            mapOf(
+                                "isRecording" to false,
+                                "isSpeechActive" to false,
+                                "savedChunkCount" to TdayPhoneVoiceRecorderService.savedChunkCountState,
+                            ),
+                        )
+                    } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        val intent = Intent(this, TdayPhoneVoiceRecorderService::class.java).apply {
+                            action = TdayPhoneVoiceRecorderService.ACTION_START
+                        }
+                        ContextCompat.startForegroundService(this, intent)
+                        result.success(
+                            mapOf(
+                                "isRecording" to true,
+                                "isSpeechActive" to false,
+                                "savedChunkCount" to TdayPhoneVoiceRecorderService.savedChunkCountState,
+                            ),
+                        )
+                    } else {
+                        if (pendingPermissionResult != null) {
+                            result.error("PERMISSION_IN_PROGRESS", "Permission request already active", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingPermissionResult = result
+                        pendingPermissionRequestCode = REQUEST_RECORD_AUDIO
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.RECORD_AUDIO),
+                            REQUEST_RECORD_AUDIO,
+                        )
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -448,6 +536,26 @@ class MainActivity : FlutterActivity() {
                 val ok = TdayLocationDwellTracker.hasBackgroundLocationPermission(this)
                 if (ok) TdayLocationDwellTracker.startIfPermitted(applicationContext)
                 ok
+            }
+            REQUEST_RECORD_AUDIO -> {
+                val ok = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (ok) {
+                    val intent = Intent(this, TdayPhoneVoiceRecorderService::class.java).apply {
+                        action = TdayPhoneVoiceRecorderService.ACTION_START
+                    }
+                    ContextCompat.startForegroundService(this, intent)
+                }
+                callback.success(
+                    mapOf(
+                        "isRecording" to ok,
+                        "isSpeechActive" to false,
+                        "savedChunkCount" to TdayPhoneVoiceRecorderService.savedChunkCountState,
+                    ),
+                )
+                return
             }
             else -> grantResults.any { it == PackageManager.PERMISSION_GRANTED }
         }
@@ -581,6 +689,7 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_POST_NOTIFICATIONS = 4201
         private const val REQUEST_FOREGROUND_LOCATION = 4202
         private const val REQUEST_BACKGROUND_LOCATION = 4203
+        private const val REQUEST_RECORD_AUDIO = 4204
         private const val REMINDER_CHANNEL_ID = "tday_reminders"
     }
 }

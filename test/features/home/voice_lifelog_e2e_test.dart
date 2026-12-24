@@ -501,4 +501,19 @@ void main() {
     expect(store.voiceChunks.first.isTranscribed, isTrue);
     expect(store.voiceChunks.first.transcribedAtUtc, transcribedAt);
   });
+
+  test(
+    'SimulatedCollectorBridge toggles Phone low-power VAD capture state',
+    () async {
+      final bridge = SimulatedCollectorBridge();
+      final initial = await bridge.getPhoneVoiceCaptureStatus();
+      expect(initial['isRecording'], isFalse);
+
+      final started = await bridge.togglePhoneVoiceCapture();
+      expect(started['isRecording'], isTrue);
+
+      final stopped = await bridge.togglePhoneVoiceCapture();
+      expect(stopped['isRecording'], isFalse);
+    },
+  );
 }

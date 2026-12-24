@@ -2,6 +2,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 13+ notification posting & local reminder permission. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional low-power phone VAD voice capture offload (saves watch battery). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Low-power background dwell location collection (100m radius, 15m+ stay). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -65,6 +69,10 @@
                     android:pathPrefix="/voice" />
             </intent-filter>
         </service>
+        <service
+            android:name=".TdayPhoneVoiceRecorderService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <receiver
             android:name=".TdayLocationUpdatesReceiver"
             android:exported="false" />
