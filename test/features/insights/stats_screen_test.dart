@@ -36,7 +36,7 @@ void main() {
     await tester.tap(find.text('월간'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('리포트 내보내기'));
+    await tester.tap(find.byTooltip('리포트 내보내기'));
     await tester.pumpAndSettle();
     expect(currentPath(router), TdayRoute.exportImport);
   });

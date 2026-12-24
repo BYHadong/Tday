@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/logging/structured_file_logger.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/platform.dart';
@@ -47,11 +50,35 @@ const String hubPlatform = 'desktop';
 /// Phone side of LAN sync: pairs with a PC hub from its QR and sends the
 /// collected data. The state is `true` while a request is running.
 class LanClientController extends Notifier<bool> {
+  Timer? _heartbeatTimer;
+
   LanSyncService get _service => ref.read(lanSyncServiceProvider);
   TdayStore get _store => ref.read(tdayStoreProvider);
 
   @override
-  bool build() => false;
+  bool build() {
+    ref.onDispose(() {
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = null;
+    });
+    return false;
+  }
+
+  /// Starts periodic 3-minute heartbeat sync while paired and app is active.
+  void startHeartbeat() {
+    if (_heartbeatTimer != null) return;
+    _heartbeatTimer = Timer.periodic(const Duration(minutes: 3), (_) {
+      if (pairedHub != null && !state) {
+        unawaited(syncNow());
+      }
+    });
+  }
+
+  /// Stops the periodic heartbeat timer when app backgrounds or disposes.
+  void stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
 
   /// The paired PC hub, if any.
   PairedDevice? get pairedHub => _store.pairedDevices
@@ -150,8 +177,16 @@ class LanClientController extends Notifier<bool> {
         }
 
         _markHub(hub, connected: true);
+        TdayLog.info(
+          'LanClientController.syncNow',
+          'Synced with hub (${merged.acceptedCount} accepted)',
+        );
         return LanSynced(received: merged.acceptedCount);
-      } on LanSyncException {
+      } on LanSyncException catch (e) {
+        TdayLog.warning(
+          'LanClientController.syncNow',
+          'Hub sync failed (${e.kind.name})',
+        );
         _markHub(hub, connected: false);
         rethrow;
       }

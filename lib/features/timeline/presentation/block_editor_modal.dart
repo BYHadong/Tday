@@ -5,6 +5,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import 'routine_authoring_form.dart';
 
 /// `MODAL-03` Soft Glass + Aurora ActivityBlock create/edit/delete modal.
 class BlockEditorModal extends StatefulWidget {
@@ -33,6 +34,7 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
   late String _categoryId;
   late List<String> _photoPaths;
   bool _endsNextDay = false;
+  bool _isRoutineTab = false;
 
   @override
   void initState() {
@@ -255,6 +257,20 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
         .toList();
     final existing = widget.existing;
     final isEditing = existing != null && existing.id.isNotEmpty;
+    if (!isEditing && _isRoutineTab) {
+      return RoutineAuthoringForm(
+        store: widget.store,
+        selectedDayStart: widget.selectedDayStart,
+        topHeader: TdayPillTabBar<bool>(
+          items: const [
+            TdayPillTabItem(value: false, label: '일상'),
+            TdayPillTabItem(value: true, label: '루틴'),
+          ],
+          selected: true,
+          onChanged: (v) => setState(() => _isRoutineTab = v),
+        ),
+      );
+    }
     final linkedPayments = isEditing
         ? widget.store.payments
               .where((p) => p.activityBlockId == existing.id)
@@ -276,6 +292,15 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
       submitLabel: isEditing ? '변경 저장' : '저장',
       onSubmit: _save,
       children: [
+        if (!isEditing)
+          TdayPillTabBar<bool>(
+            items: const [
+              TdayPillTabItem(value: false, label: '일상'),
+              TdayPillTabItem(value: true, label: '루틴'),
+            ],
+            selected: false,
+            onChanged: (v) => setState(() => _isRoutineTab = v),
+          ),
         TdayAuthoringSectionCard(
           icon: Icons.schedule_outlined,
           title: '시간 구간 & 활동 제목',

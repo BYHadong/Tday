@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -100,9 +102,15 @@ class _AdaptiveShell extends ConsumerWidget {
 
     final isLan = store.appSettings.isLanConnected;
     final pending = store.pendingQueueCount;
+    final isDesktopHost =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux);
     final syncLabel = formatPcSyncStatusLabel(
       isConnected: isLan,
       pendingCount: pending,
+      isDesktopHub: isDesktopHost,
     );
 
     final width = MediaQuery.sizeOf(context).width;
@@ -508,6 +516,11 @@ class _DesktopTopUtilityBar extends ConsumerWidget {
                     formatPcSyncStatusLabel(
                       isConnected: isLan,
                       pendingCount: pendingCount,
+                      isDesktopHub:
+                          !kIsWeb &&
+                          (defaultTargetPlatform == TargetPlatform.windows ||
+                              defaultTargetPlatform == TargetPlatform.macOS ||
+                              defaultTargetPlatform == TargetPlatform.linux),
                     ),
                     style: tt.labelMedium?.tabular.copyWith(
                       color: isLan

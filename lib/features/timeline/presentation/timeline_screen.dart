@@ -35,6 +35,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   TdayStore get _store => ref.read(tdayStoreProvider);
 
   late DateTime _selectedDayStart;
+  bool _newestFirst = true;
 
   @override
   void initState() {
@@ -143,9 +144,13 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             ),
             actions: [
               TextButton.icon(
-                onPressed: _openTemplateDialog,
-                icon: const Icon(Icons.auto_fix_high, size: 18),
-                label: const Text('템플릿'),
+                key: const ValueKey('timeline_sort_toggle_mobile'),
+                onPressed: () => setState(() => _newestFirst = !_newestFirst),
+                icon: Icon(
+                  _newestFirst ? Icons.south_rounded : Icons.north_rounded,
+                  size: 16,
+                ),
+                label: Text(_newestFirst ? '최신순' : '시간순'),
               ),
               IconButton(
                 onPressed: () => _openBlockEditor(null),
@@ -157,7 +162,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
           body: TdayStateView(
             mode: mode,
             emptyTitle: '이 날의 일과가 없습니다',
-            emptySubtitle: '상단 + 버튼이나 템플릿으로 첫 일과를 추가해보세요.',
+            emptySubtitle: '상단 + 버튼으로 첫 일과를 추가해보세요.',
             onRetry: () =>
                 ref.read(uiStateModeProvider.notifier).set(UiStateMode.content),
             child: LayoutBuilder(
@@ -222,6 +227,9 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                           );
                         },
                         onAddBlock: () => _openBlockEditor(null),
+                        newestFirst: _newestFirst,
+                        onToggleSort: () =>
+                            setState(() => _newestFirst = !_newestFirst),
                         onEditPayment: _editPayment,
                         onDeletePayment: _deletePaymentWithUndo,
                       ),
@@ -247,12 +255,6 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                                   onAuthorExpense: () =>
                                       _addManualPayment(dayBlocks),
                                   onOpenQuickCapture: _openQuickCaptureModal,
-                                ),
-                                const SizedBox(height: TdaySpace.s12),
-                                OutlinedButton.icon(
-                                  onPressed: () => _openBlockEditor(null),
-                                  icon: const Icon(Icons.add),
-                                  label: const Text('빈 시간 — 탭하여 일과 추가'),
                                 ),
                               ],
                             ),
@@ -290,11 +292,17 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
 
   List<ActivityBlock> _blocksForSelectedDay() {
     final dayEnd = _selectedDayStart.add(const Duration(days: 1));
-    return _store.activities.where((a) {
+    final list = _store.activities.where((a) {
       final s = a.startUtc.toLocal();
       final e = a.endUtc.toLocal();
       return e.isAfter(_selectedDayStart) && s.isBefore(dayEnd);
-    }).toList()..sort((a, b) => a.startUtc.compareTo(b.startUtc));
+    }).toList();
+    list.sort(
+      (a, b) => _newestFirst
+          ? b.startUtc.compareTo(a.startUtc)
+          : a.startUtc.compareTo(b.startUtc),
+    );
+    return list;
   }
 
   void _linkPaymentToBlock(PaymentLog payment, ActivityBlock block) {
@@ -410,63 +418,6 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             },
           ),
         ),
-      ),
-    );
-  }
-
-  void _openTemplateDialog() {
-    final timeCats = _store.categories
-        .where((c) => c.type != CategoryType.expense)
-        .toList();
-    final defaultCat = timeCats.isNotEmpty
-        ? timeCats.first.id
-        : _store.categories.first.id;
-    showTdayAuthoringModal<void>(
-      context: context,
-      builder: (context) => RoutineTemplateDialog(
-        templates: _store.routineTemplates,
-        defaultCategoryId: defaultCat,
-        categories: _store.categories,
-        onApplyTemplate: (tpl) {
-          final hasOverlap = tpl.blocks.isEmpty
-              ? _store
-                    .findOverlappingActivities(
-                      _selectedDayStart
-                          .add(Duration(minutes: tpl.preferredStartMinuteOfDay))
-                          .toUtc(),
-                      _selectedDayStart
-                          .add(
-                            Duration(
-                              minutes:
-                                  tpl.preferredStartMinuteOfDay +
-                                  tpl.defaultDurationMinutes,
-                            ),
-                          )
-                          .toUtc(),
-                    )
-                    .isNotEmpty
-              : tpl.blocks.any((b) {
-                  final start = _selectedDayStart
-                      .add(Duration(minutes: b.startMinuteOfDay))
-                      .toUtc();
-                  final end = start.add(Duration(minutes: b.durationMinutes));
-                  return _store
-                      .findOverlappingActivities(start, end)
-                      .isNotEmpty;
-                });
-          _store.applyRoutineTemplate(tpl.id, _selectedDayStart);
-          if (hasOverlap && mounted) {
-            ScaffoldMessenger.of(this.context).showSnackBar(
-              const SnackBar(content: Text('루틴 적용 중 기존 일과와 시간이 겹치는 블록이 있습니다.')),
-            );
-          }
-        },
-        onCreateTemplate: (tpl) {
-          _store.upsertRoutineTemplate(tpl);
-        },
-        onDeleteTemplate: (id) {
-          _store.deleteRoutineTemplate(id);
-        },
       ),
     );
   }
@@ -606,11 +557,6 @@ class _TimelineBlockList extends StatelessWidget {
           ),
           const SizedBox(height: TdaySpace.s8),
         ],
-        OutlinedButton.icon(
-          onPressed: () => onTapBlock(null),
-          icon: const Icon(Icons.add),
-          label: const Text('빈 시간 — 탭하여 일과 추가'),
-        ),
       ],
     );
   }
@@ -832,12 +778,36 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
             title: '연결 일과',
             child: DropdownButtonFormField<String?>(
               initialValue: _selectedBlockId,
+              isExpanded: true,
               decoration: TdayAuthoringInputDecoration.of(context)
                   .copyWith(labelText: '연결 일과'),
-              items: [
-                const DropdownMenuItem(value: null, child: Text('연결 안 함')),
+              selectedItemBuilder: (context) => [
+                const Text(
+                  '연결 안 함',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 for (final b in widget.dayBlocks)
-                  DropdownMenuItem(value: b.id, child: Text(b.title)),
+                  Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+              items: [
+                const DropdownMenuItem(
+                  value: null,
+                  child: Text(
+                    '연결 안 함',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                for (final b in widget.dayBlocks)
+                  DropdownMenuItem(
+                    value: b.id,
+                    child: Text(
+                      b.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
               ],
               onChanged: (v) => setState(() => _selectedBlockId = v),
             ),

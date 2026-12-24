@@ -245,10 +245,8 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
   late TextEditingController _amountController;
   late TextEditingController _refundController;
   late TextEditingController _myShareController;
-  late TextEditingController _yearController;
-  late TextEditingController _monthController;
-  late TextEditingController _dayController;
-  late TextEditingController _timeController;
+  late DateTime _selectedDate;
+  late TimeOfDay _selectedTime;
 
   @override
   void initState() {
@@ -273,13 +271,8 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
       text: (widget.payment.myShareAmount ?? widget.payment.amount).toString(),
     );
     final local = widget.payment.timestampUtc.toLocal();
-    _yearController = TextEditingController(text: local.year.toString());
-    _monthController = TextEditingController(text: local.month.toString());
-    _dayController = TextEditingController(text: local.day.toString());
-    _timeController = TextEditingController(
-      text:
-          '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}',
-    );
+    _selectedDate = DateTime(local.year, local.month, local.day);
+    _selectedTime = TimeOfDay(hour: local.hour, minute: local.minute);
   }
 
   @override
@@ -288,46 +281,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
     _amountController.dispose();
     _refundController.dispose();
     _myShareController.dispose();
-    _yearController.dispose();
-    _monthController.dispose();
-    _dayController.dispose();
-    _timeController.dispose();
     super.dispose();
-  }
-
-  String? get _dateError {
-    final year =
-        int.tryParse(_yearController.text.trim()) ??
-        widget.payment.timestampUtc.toLocal().year;
-    return validateMonthDayInput(
-      monthText: _monthController.text,
-      dayText: _dayController.text,
-      year: year,
-    );
-  }
-
-  Future<void> _pickPaymentDate() async {
-    final currentLocal = widget.payment.timestampUtc.toLocal();
-    final year = int.tryParse(_yearController.text.trim()) ?? currentLocal.year;
-    final month =
-        (int.tryParse(_monthController.text.trim()) ?? currentLocal.month)
-            .clamp(1, 12);
-    final maxDay = DateTime(year, month + 1, 0).day;
-    final day = (int.tryParse(_dayController.text.trim()) ?? currentLocal.day)
-        .clamp(1, maxDay);
-    final picked = await showTdayDatePicker(
-      context: context,
-      initialDate: DateTime(year, month, day),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null && mounted) {
-      setState(() {
-        _yearController.text = picked.year.toString();
-        _monthController.text = picked.month.toString();
-        _dayController.text = picked.day.toString();
-      });
-    }
   }
 
   void _deletePayment() {
@@ -386,64 +340,47 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
         onPressed: _deletePayment,
       ),
       submitLabel: '지출 저장',
-      onSubmit: _dateError != null
-          ? null
-          : () {
-              if (_dateError != null) return;
-              final local = widget.payment.timestampUtc.toLocal();
-              final year =
-                  int.tryParse(_yearController.text.trim()) ?? local.year;
-              final month = int.parse(_monthController.text.trim());
-              final day = int.parse(_dayController.text.trim());
-              final timeParts = _timeController.text.trim().split(':');
-              final hour = timeParts.isNotEmpty
-                  ? (int.tryParse(timeParts[0]) ?? local.hour).clamp(0, 23)
-                  : local.hour;
-              final minute = timeParts.length > 1
-                  ? (int.tryParse(timeParts[1]) ?? local.minute).clamp(0, 59)
-                  : local.minute;
-              final nextTimestampUtc = DateTime(
-                year,
-                month,
-                day,
-                hour,
-                minute,
-              ).toUtc();
+      onSubmit: () {
+        final nextTimestampUtc = DateTime(
+          _selectedDate.year,
+          _selectedDate.month,
+          _selectedDate.day,
+          _selectedTime.hour,
+          _selectedTime.minute,
+        ).toUtc();
 
-              final merchant = _merchantController.text.trim().isEmpty
-                  ? widget.payment.merchant
-                  : _merchantController.text.trim();
-              final totalAmount =
-                  int.tryParse(_amountController.text.trim()) ??
-                  widget.payment.amount;
-              final refundAmount =
-                  _statusMode == _PaymentStatusMode.partialRefund
-                  ? (int.tryParse(_refundController.text.trim()) ?? 0)
-                  : 0;
-              final myShare = _isDutchPay
-                  ? (int.tryParse(_myShareController.text.trim()) ??
-                        totalAmount)
-                  : null;
-              widget.store.upsertPayment(
-                widget.payment.copyWith(
-                  timestampUtc: nextTimestampUtc,
-                  merchant: merchant,
-                  categoryId: _categoryId,
-                  activityBlockId: _activityBlockId,
-                  clearActivityBlockId: _activityBlockId == null,
-                  amount: totalAmount,
-                  originalTotalAmount: _isDutchPay ? totalAmount : null,
-                  myShareAmount: myShare,
-                  isCancelled: _statusMode == _PaymentStatusMode.cancelled,
-                  isRefund: _statusMode == _PaymentStatusMode.partialRefund,
-                  refundedAmount: refundAmount,
-                  isDutchPay: _isDutchPay,
-                  lowConfidenceReview: false,
-                  sourceVersion: SourceVersion.userEdited,
-                ),
-              );
-              Navigator.of(context).pop();
-            },
+        final merchant = _merchantController.text.trim().isEmpty
+            ? widget.payment.merchant
+            : _merchantController.text.trim();
+        final totalAmount =
+            int.tryParse(_amountController.text.trim()) ??
+            widget.payment.amount;
+        final refundAmount = _statusMode == _PaymentStatusMode.partialRefund
+            ? (int.tryParse(_refundController.text.trim()) ?? 0)
+            : 0;
+        final myShare = _isDutchPay
+            ? (int.tryParse(_myShareController.text.trim()) ?? totalAmount)
+            : null;
+        widget.store.upsertPayment(
+          widget.payment.copyWith(
+            timestampUtc: nextTimestampUtc,
+            merchant: merchant,
+            categoryId: _categoryId,
+            activityBlockId: _activityBlockId,
+            clearActivityBlockId: _activityBlockId == null,
+            amount: totalAmount,
+            originalTotalAmount: _isDutchPay ? totalAmount : null,
+            myShareAmount: myShare,
+            isCancelled: _statusMode == _PaymentStatusMode.cancelled,
+            isRefund: _statusMode == _PaymentStatusMode.partialRefund,
+            refundedAmount: refundAmount,
+            isDutchPay: _isDutchPay,
+            lowConfidenceReview: false,
+            sourceVersion: SourceVersion.userEdited,
+          ),
+        );
+        Navigator.of(context).pop();
+      },
       children: [
         TdayAuthoringSectionCard(
           icon: Icons.payments_outlined,
@@ -604,73 +541,26 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
         ),
         TdayAuthoringSectionCard(
           icon: Icons.schedule_outlined,
-          title: '결제 일시 (월 1~12 · 일 1~31)',
-          trailing: IconButton(
-            tooltip: '달력에서 선택',
-            onPressed: _pickPaymentDate,
-            icon: const Icon(Icons.calendar_today_outlined, size: 18),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          title: '결제 일시',
+          child: Row(
             children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 82,
-                    child: TextField(
-                      controller: _yearController,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: '년',
-                        suffixText: '년',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: TextField(
-                      controller: _monthController,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: '월 (1~12)',
-                        suffixText: '월',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: TextField(
-                      controller: _dayController,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: '일 (1~31)',
-                        suffixText: '일',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  SizedBox(
-                    width: 92,
-                    child: TextField(
-                      controller: _timeController,
-                      decoration: TdayAuthoringInputDecoration.of(
-                        context,
-                        hintText: 'HH:mm',
-                      ),
-                    ),
-                  ),
-                ],
+              Expanded(
+                child: TdayDatePickerField(
+                  label: '날짜',
+                  date: _selectedDate,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2100),
+                  onChanged: (d) => setState(() => _selectedDate = d),
+                ),
               ),
-              if (_dateError != null) ...[
-                const SizedBox(height: TdaySpace.s8),
-                _DateValidationWarningBanner(message: _dateError!),
-              ],
+              const SizedBox(width: TdaySpace.s8),
+              Expanded(
+                child: TdayTimePickerField(
+                  label: '시간',
+                  time: _selectedTime,
+                  onChanged: (t) => setState(() => _selectedTime = t),
+                ),
+              ),
             ],
           ),
         ),

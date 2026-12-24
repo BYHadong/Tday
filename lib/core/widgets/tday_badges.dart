@@ -99,15 +99,16 @@ class TdayAiBadge extends StatelessWidget {
   }
 }
 
-/// Formats PC LAN connection status consistently across Home and Shell.
+/// Formats PC/Mobile LAN connection status consistently across Home and Shell.
 String formatPcSyncStatusLabel({
   required bool isConnected,
   int pendingCount = 0,
+  bool isDesktopHub = false,
 }) {
-  if (isConnected) {
-    return pendingCount > 0 ? 'PC 연결 · 대기 $pendingCount건' : 'PC 연결';
-  }
-  return pendingCount > 0 ? 'PC미연결 · 대기 $pendingCount건' : 'PC미연결';
+  final base = isDesktopHub
+      ? (isConnected ? '모바일 연결' : '모바일 미연결')
+      : (isConnected ? 'PC 연결' : 'PC미연결');
+  return pendingCount > 0 ? '$base · 대기 $pendingCount건' : base;
 }
 
 /// Status pill showing local-only / LAN sync state.

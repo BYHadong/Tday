@@ -157,31 +157,46 @@ class TdayAuthoringShell extends StatelessWidget {
                               leadingFooterAction!,
                               const SizedBox(width: TdaySpace.s8),
                             ],
-                            const Spacer(),
-                            OutlinedButton(
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(80, 42),
-                                foregroundColor: cs.onSurface,
-                                side: BorderSide(color: cs.outlineVariant),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    TdayRadius.lg,
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(80, 42),
+                                          foregroundColor: cs.onSurface,
+                                          side: BorderSide(
+                                            color: cs.outlineVariant,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              TdayRadius.lg,
+                                            ),
+                                          ),
+                                        ),
+                                        onPressed: closeAction,
+                                        child: Text(
+                                          cancelLabel,
+                                          style: tt.labelLarge?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: TdaySpace.s8),
+                                      _LuminousPrimaryCtaButton(
+                                        label: submitLabel,
+                                        onHero: onHero,
+                                        onPressed: onSubmit,
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                              onPressed: closeAction,
-                              child: Text(
-                                cancelLabel,
-                                style: tt.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: TdaySpace.s8),
-                            _LuminousPrimaryCtaButton(
-                              label: submitLabel,
-                              onHero: onHero,
-                              onPressed: onSubmit,
                             ),
                           ],
                         ),

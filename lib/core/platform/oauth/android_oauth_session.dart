@@ -7,6 +7,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
+import '../../logging/structured_file_logger.dart';
 import '../cloud_endpoints.dart';
 import '../secret_store.dart';
 import 'oauth_session.dart';
@@ -121,22 +122,34 @@ class AndroidGoogleOAuthSession implements OAuthSession {
     }
     await _ensureInitialized();
     try {
-      var user = await GoogleSignIn.instance.attemptLightweightAuthentication();
-      if (user == null) {
-        if (!interactive) {
+      if (!interactive) {
+        final silentAuthz = await GoogleSignIn.instance.authorizationClient
+            .authorizationForScopes(scopes.toList());
+        if (silentAuthz == null) {
+          TdayLog.warning(
+            'AndroidGoogleOAuthSession.accessToken',
+            'Silent authorizationForScopes returned null; marking needsReauth',
+          );
           throw const OAuthSilentRefreshFailedException();
         }
-        user = await GoogleSignIn.instance.authenticate();
+        final updated = existing.copyWith(
+          accessToken: silentAuthz.accessToken,
+          expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 55)),
+          grantedScopes: {...existing.grantedScopes, ...scopes},
+        );
+        await _secretStore.write(
+          SecretKeys.oauthTokens(OAuthProviderId.google.name),
+          jsonEncode(updated.toJson()),
+        );
+        return updated.accessToken;
       }
+
+      var user = await GoogleSignIn.instance.attemptLightweightAuthentication();
+      user ??= await GoogleSignIn.instance.authenticate();
       var authz = await user.authorizationClient.authorizationForScopes(
         scopes.toList(),
       );
-      if (authz == null && interactive) {
-        authz = await user.authorizationClient.authorizeScopes(scopes.toList());
-      }
-      if (authz == null) {
-        throw const OAuthSilentRefreshFailedException();
-      }
+      authz ??= await user.authorizationClient.authorizeScopes(scopes.toList());
       final updated = existing.copyWith(
         accessToken: authz.accessToken,
         expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 55)),
@@ -150,6 +163,10 @@ class AndroidGoogleOAuthSession implements OAuthSession {
     } on GoogleSignInException catch (e) {
       final cancelled = e.code == GoogleSignInExceptionCode.canceled;
       if (!interactive) {
+        TdayLog.warning(
+          'AndroidGoogleOAuthSession.accessToken',
+          'Silent Google sign-in refresh failed (${e.code.name})',
+        );
         throw const OAuthSilentRefreshFailedException();
       }
       throw OAuthException(
@@ -157,6 +174,17 @@ class AndroidGoogleOAuthSession implements OAuthSession {
         cancelled: cancelled,
         needsReauth: !cancelled,
       );
+    } on OAuthSilentRefreshFailedException {
+      rethrow;
+    } catch (e) {
+      if (!interactive) {
+        TdayLog.warning(
+          'AndroidGoogleOAuthSession.accessToken',
+          'Silent authorizationClient error: $e',
+        );
+        throw const OAuthSilentRefreshFailedException();
+      }
+      rethrow;
     }
   }
 

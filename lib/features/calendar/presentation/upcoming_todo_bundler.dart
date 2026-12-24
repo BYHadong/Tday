@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/utils/utils.dart';
 import '../../../theme/tday_theme.dart' hide TdayTone;
 import 'calendar_schedule_grouping.dart';
 
@@ -472,13 +473,11 @@ String _formatTodoDueLabel(TodoSchedule t, DateTime todayStart) {
   final due = t.dueAtUtc;
   if (due == null) return '기한 없음';
   final local = due.toLocal();
-  final dueDay = DateTime(local.year, local.month, local.day);
-  final hh = local.hour.toString().padLeft(2, '0');
-  final mm = local.minute.toString().padLeft(2, '0');
-  if (dueDay.isBefore(todayStart)) return '기한 지남';
-  if (dueDay == todayStart) return '오늘 $hh:$mm';
-  if (dueDay == todayStart.add(const Duration(days: 1))) return '내일 $hh:$mm';
-  return '${local.month}.${local.day} $hh:$mm';
+  if (t.isAllDay) {
+    final day = scheduleDisplayDate(t) ?? local;
+    return formatYyMmDdAllDay(day);
+  }
+  return formatYyMmDdHm(local);
 }
 
 int _compareByDue(TodoSchedule a, TodoSchedule b) {

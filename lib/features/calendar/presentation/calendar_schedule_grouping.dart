@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/utils/utils.dart';
 import 'calendar_profile_palette.dart';
 
 /// Grouping category for upcoming schedules in the Calendar `예정` panel.
@@ -265,18 +266,15 @@ bool isUpcomingReservation(Reservation r, DateTime nowLocal) {
   return !resDay.isBefore(todayStart);
 }
 
-/// Formats a schedule's date/time for list subtitles (`M.D · 종일` or `M.D HH:mm`).
+/// Formats a schedule's date/time for list subtitles (`YY-MM-dd · 종일` or `YY-MM-dd HH:mm`).
 String? formatScheduleDateTime(TodoSchedule s) {
   final due = s.dueAtUtc;
   if (due == null) return null;
   if (s.isAllDay) {
     final d = scheduleDisplayDate(s)!;
-    return '${d.month}.${d.day} · 종일';
+    return formatYyMmDdAllDay(d);
   }
-  final l = due.toLocal();
-  final hh = l.hour.toString().padLeft(2, '0');
-  final mm = l.minute.toString().padLeft(2, '0');
-  return '${l.month}.${l.day} $hh:$mm';
+  return formatYyMmDdHm(due.toLocal());
 }
 
 /// Returns `true` if [s] represents a birthday/anniversary-of-birth event.
@@ -450,6 +448,7 @@ List<ProfileScheduleSection> buildProfileScheduleSections({
   required Map<String, CalendarProfileColorStyle> profileColors,
   required ScheduleFilterConfig filterConfig,
   String? primaryCalendarId,
+  Iterable<String> selectedProfileKeys = const [],
 }) {
   final selectedProfiles = filterConfig.selectedProfileKeys;
   final selectedCategories = filterConfig.selectedCategories;
@@ -479,8 +478,18 @@ List<ProfileScheduleSection> buildProfileScheduleSections({
     filteredReservations.addAll(upcomingReservations);
   }
 
+  final activeKnownProfiles = <String>{
+    for (final rawKey in selectedProfileKeys)
+      if (rawKey.isNotEmpty &&
+          (selectedProfiles.isEmpty || selectedProfiles.contains(rawKey)))
+        (rawKey == 'primary' && primaryCalendarId != null)
+            ? primaryCalendarId
+            : rawKey,
+  };
+
   final allKeys = <String>{
     ...groupsByProfile.keys,
+    ...activeKnownProfiles,
     if (filteredReservations.isNotEmpty) kLocalScheduleProfileKey,
   };
 
@@ -492,7 +501,9 @@ List<ProfileScheduleSection> buildProfileScheduleSections({
     final res = key == kLocalScheduleProfileKey
         ? filteredReservations
         : const <Reservation>[];
-    if (items.isEmpty && res.isEmpty) continue;
+    if (items.isEmpty && res.isEmpty && !activeKnownProfiles.contains(key)) {
+      continue;
+    }
 
     final style = key == kLocalScheduleProfileKey ? null : profileColors[key];
     final isPrimary =

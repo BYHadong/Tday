@@ -19,6 +19,8 @@ class DesktopTimeline2Card extends StatelessWidget {
     required this.onLinkPayment,
     required this.onAdjustEndMinutes,
     required this.onAddBlock,
+    this.newestFirst = true,
+    this.onToggleSort,
     this.onEditPayment,
     this.onDeletePayment,
   });
@@ -33,6 +35,8 @@ class DesktopTimeline2Card extends StatelessWidget {
   final void Function(PaymentLog payment, ActivityBlock block) onLinkPayment;
   final void Function(ActivityBlock block, int deltaMinutes) onAdjustEndMinutes;
   final VoidCallback onAddBlock;
+  final bool newestFirst;
+  final VoidCallback? onToggleSort;
   final ValueChanged<PaymentLog>? onEditPayment;
   final ValueChanged<PaymentLog>? onDeletePayment;
 
@@ -103,6 +107,18 @@ class DesktopTimeline2Card extends StatelessWidget {
                   icon: const Icon(Icons.add, size: 18),
                   label: const Text('일과 블록 작성'),
                 ),
+                if (onToggleSort != null) ...[
+                  const SizedBox(width: TdaySpace.s8),
+                  TextButton.icon(
+                    key: const ValueKey('timeline_sort_toggle_desktop'),
+                    onPressed: onToggleSort,
+                    icon: Icon(
+                      newestFirst ? Icons.south_rounded : Icons.north_rounded,
+                      size: 16,
+                    ),
+                    label: Text(newestFirst ? '최신순' : '시간순'),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: TdaySpace.s16),

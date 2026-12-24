@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app/tday_app.dart';
 import 'core/data/data.dart';
+import 'core/logging/structured_file_logger.dart';
 import 'core/platform/platform.dart';
 import 'core/services/custom_icon_processor.dart';
 
@@ -12,10 +15,43 @@ const String _vaultKey = 'tday_store_v1';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await TdayLog.initialize();
+  TdayLog.info('main', 'Tday app starting');
+
+  final prevFlutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    TdayLog.error(
+      'FlutterError.onError',
+      details.exceptionAsString(),
+      error: details.exception,
+      stack: details.stack,
+    );
+    if (prevFlutterError != null) {
+      prevFlutterError(details);
+    } else {
+      FlutterError.presentError(details);
+    }
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    TdayLog.error(
+      'PlatformDispatcher.onError',
+      'Unhandled platform error',
+      error: error,
+      stack: stack,
+    );
+    return true;
+  };
+
   try {
     await CustomCategoryIconProcessor.ensureInitialized();
-  } catch (_) {
+  } catch (e, st) {
+    TdayLog.warning('main', 'CustomCategoryIconProcessor init skipped: $e');
     // Non-fatal if path_provider is unavailable in a test/headless host.
+    assert(() {
+      debugPrintStack(stackTrace: st);
+      return true;
+    }());
   }
   final vault = await openLocalVaultStorage();
   Map<String, Object?>? saved;
@@ -27,7 +63,8 @@ Future<void> main() async {
         saved = decoded;
       }
     }
-  } catch (_) {
+  } catch (e, st) {
+    TdayLog.error('main', 'Failed to load local vault', error: e, stack: st);
     saved = null;
   }
   final store = TdayStore(
@@ -35,10 +72,19 @@ Future<void> main() async {
     onPersist: (json) => vault.writeJson(_vaultKey, jsonEncode(json)),
   );
   if (saved != null) {
-    store.loadFromJson(saved);
-    final savedSchema = (saved['schemaVersion'] as num?)?.toInt() ?? 1;
-    if (savedSchema < 3) {
-      store.purgeDemoSeedData();
+    try {
+      store.loadFromJson(saved);
+      final savedSchema = (saved['schemaVersion'] as num?)?.toInt() ?? 1;
+      if (savedSchema < 3) {
+        store.purgeDemoSeedData();
+      }
+    } catch (e, st) {
+      TdayLog.error(
+        'main',
+        'Failed to hydrate TdayStore from vault',
+        error: e,
+        stack: st,
+      );
     }
   }
   runApp(

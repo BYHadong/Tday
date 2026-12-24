@@ -1395,13 +1395,34 @@ class _ScheduleTabListState extends State<_ScheduleTabList> {
     return null;
   }
 
+  Set<String> _selectedKnownProfileKeys(String? primaryCalendarId) {
+    final known = widget.store.knownGoogleCalendars;
+    final selected = widget.store.selectedGoogleCalendarIds;
+    final keys = <String>{};
+    for (final cal in known) {
+      final isSelected =
+          selected.isEmpty ||
+          selected.contains(cal.id) ||
+          (cal.primary && selected.contains('primary'));
+      if (isSelected) {
+        keys.add(
+          cal.id == 'primary' && primaryCalendarId != null
+              ? primaryCalendarId
+              : cal.id,
+        );
+      }
+    }
+    return keys;
+  }
+
   List<ScheduleFilterProfileOption> _buildProfileOptions({
     required List<ScheduleSeriesGroup> allGroups,
     required List<Reservation> upcomingReservations,
     required ColorScheme scheme,
     required String? primaryCalendarId,
+    required Set<String> selectedProfileKeys,
   }) {
-    final counts = <String, int>{};
+    final counts = <String, int>{for (final key in selectedProfileKeys) key: 0};
     for (final g in allGroups) {
       counts[g.profileKey] = (counts[g.profileKey] ?? 0) + 1;
     }
@@ -1488,8 +1509,11 @@ class _ScheduleTabListState extends State<_ScheduleTabList> {
     final upcomingReservations = widget.reservations
         .where((r) => isUpcomingReservation(r, widget.nowLocal))
         .toList();
+    final selectedProfileKeys = _selectedKnownProfileKeys(primaryCalendarId);
 
-    if (allGroups.isEmpty && upcomingReservations.isEmpty) {
+    if (allGroups.isEmpty &&
+        upcomingReservations.isEmpty &&
+        selectedProfileKeys.isEmpty) {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(TdaySpace.s24),
@@ -1504,12 +1528,14 @@ class _ScheduleTabListState extends State<_ScheduleTabList> {
       profileColors: widget.profileColors,
       filterConfig: _filterConfig,
       primaryCalendarId: primaryCalendarId,
+      selectedProfileKeys: selectedProfileKeys,
     );
     final availableProfiles = _buildProfileOptions(
       allGroups: allGroups,
       upcomingReservations: upcomingReservations,
       scheme: scheme,
       primaryCalendarId: primaryCalendarId,
+      selectedProfileKeys: selectedProfileKeys,
     );
     final categoryCounts = computeScheduleCategoryCounts(
       groups: allGroups,
@@ -1741,13 +1767,27 @@ class _ScheduleTabListState extends State<_ScheduleTabList> {
           ),
           if (!isCollapsed) ...[
             const Divider(height: 1),
-            for (var i = 0; i < section.groups.length; i++) ...[
-              if (i > 0) const Divider(height: 1),
-              _buildSeriesTile(context, section.groups[i], scheme, tt),
-            ],
-            for (var i = 0; i < section.reservations.length; i++) ...[
-              if (section.groups.isNotEmpty || i > 0) const Divider(height: 1),
-              _buildReservationTile(context, section.reservations[i]),
+            if (section.totalCount == 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s12,
+                  vertical: TdaySpace.s12,
+                ),
+                child: Text(
+                  '예정된 일정이 없습니다.',
+                  style: tt.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              )
+            else ...[
+              for (var i = 0; i < section.groups.length; i++) ...[
+                if (i > 0) const Divider(height: 1),
+                _buildSeriesTile(context, section.groups[i], scheme, tt),
+              ],
+              for (var i = 0; i < section.reservations.length; i++) ...[
+                if (section.groups.isNotEmpty || i > 0)
+                  const Divider(height: 1),
+                _buildReservationTile(context, section.reservations[i]),
+              ],
             ],
           ],
         ],
@@ -2418,11 +2458,24 @@ class SelectedDateScheduleCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                TextButton.icon(
-                  onPressed: onAddItem,
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('일정 추가'),
-                ),
+                if (!isDesktop)
+                  IconButton.outlined(
+                    key: const ValueKey('selected_date_add_button'),
+                    onPressed: onAddItem,
+                    tooltip: '일정 추가',
+                    style: IconButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TdayRadius.md),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                  )
+                else
+                  TextButton.icon(
+                    onPressed: onAddItem,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('일정 추가'),
+                  ),
               ],
             ),
             const SizedBox(height: TdaySpace.s8),

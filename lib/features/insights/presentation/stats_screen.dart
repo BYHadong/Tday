@@ -107,11 +107,11 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                             isLedgerSelected: false,
                             onSelectLedger: () => context.go(TdayRoute.ledger),
                             onSelectStats: () {},
-                            trailing: FilledButton.tonalIcon(
+                            trailing: IconButton.filledTonal(
                               onPressed: () =>
                                   context.push(TdayRoute.exportImport),
-                              icon: const Icon(Icons.ios_share, size: 18),
-                              label: const Text('리포트 내보내기'),
+                              icon: const Icon(Icons.ios_share_rounded),
+                              tooltip: '리포트 내보내기',
                             ),
                           ),
                           const SizedBox(height: TdaySpace.s12),
@@ -119,11 +119,11 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
-                              FilledButton.tonalIcon(
+                              IconButton.filledTonal(
                                 onPressed: () =>
                                     context.push(TdayRoute.exportImport),
-                                icon: const Icon(Icons.ios_share, size: 18),
-                                label: const Text('리포트 내보내기'),
+                                icon: const Icon(Icons.ios_share_rounded),
+                                tooltip: '리포트 내보내기',
                               ),
                             ],
                           ),

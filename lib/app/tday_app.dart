@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
+import '../core/logging/structured_file_logger.dart';
 import '../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../core/platform/platform.dart';
@@ -46,6 +47,7 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
         if (ref.read(lanClientProvider.notifier).pairedHub != null) {
           unawaited(ref.read(lanClientProvider.notifier).syncNow());
         }
+        ref.read(lanClientProvider.notifier).startHeartbeat();
       });
     }
     Future.microtask(() {
@@ -69,7 +71,12 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.hidden || AppLifecycleState.paused:
         _wentToBackground = true;
+        if (ref.read(lanRoleProvider) == LanRole.client) {
+          ref.read(lanClientProvider.notifier).stopHeartbeat();
+        }
+        TdayLog.info('TdayApp.lifecycle', 'App paused/hidden');
       case AppLifecycleState.resumed:
+        TdayLog.info('TdayApp.lifecycle', 'App resumed');
         final returnedFromAppTrip = externalActivity.takeReturn();
         if (_wentToBackground && !returnedFromAppTrip) {
           ref.read(appLockProvider.notifier).lockIfEnabled();
@@ -85,12 +92,19 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
             if (ref.read(lanClientProvider.notifier).pairedHub != null) {
               unawaited(ref.read(lanClientProvider.notifier).syncNow());
             }
+            ref.read(lanClientProvider.notifier).startHeartbeat();
           }
           unawaited(
             ref.read(googleDriveLiveSyncProvider.notifier).onAppResume(),
           );
         });
-      case AppLifecycleState.inactive || AppLifecycleState.detached:
+      case AppLifecycleState.detached:
+        if (ref.read(lanRoleProvider) == LanRole.client) {
+          ref.read(lanClientProvider.notifier).stopHeartbeat();
+        }
+        TdayLog.info('TdayApp.lifecycle', 'App detached; flushing logs');
+        unawaited(TdayLog.flush());
+      case AppLifecycleState.inactive:
         break;
     }
   }

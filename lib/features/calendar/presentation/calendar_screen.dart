@@ -122,6 +122,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           .syncAll(
             calendarEnabled: settings.googleCalendarEnabled,
             tasksEnabled: settings.googleTasksEnabled,
+            force: true,
           );
       if (settings.googleDriveBackupEnabled) {
         unawaited(ref.read(googleDriveLiveSyncProvider.notifier).syncNow());
@@ -368,9 +369,30 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           const SizedBox(height: TdaySpace.s8),
         ],
         if (!inDesktopShell) ...[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: TdaySpace.s8,
+            runSpacing: TdaySpace.s8,
             children: [
+              OutlinedButton.icon(
+                key: const ValueKey('mobile_calendar_bundle_button'),
+                onPressed: () => _openMobileDetailSheet(
+                  selectedDate: effectiveSelectedDate,
+                  nowLocal: now,
+                  reservations: reservations,
+                  profileColors: profileColors,
+                ),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s12,
+                    vertical: TdaySpace.s4,
+                  ),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.view_agenda_outlined, size: 16),
+                label: const Text('일정 몰아 보기'),
+              ),
               OutlinedButton(
                 key: const ValueKey('mobile_calendar_today_button'),
                 onPressed: () {
@@ -712,17 +734,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             TdaySpace.s16,
             TdaySpace.listBottom,
           ),
-          children: [
-            calendarPane,
-            const SizedBox(height: TdaySpace.s16),
-            detailPane,
-            const SizedBox(height: TdaySpace.s12),
-            FilledButton.icon(
-              onPressed: () => _openTodoDialog(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('일정 · 루틴 작성'),
-            ),
-          ],
+          children: [calendarPane],
         ),
         buildProfileOverlay(
           open: _mobileProfileMenuOpen,
@@ -732,6 +744,113 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           right: TdaySpace.s16,
         ),
       ],
+    );
+  }
+
+  void _openMobileDetailSheet({
+    required DateTime selectedDate,
+    required DateTime nowLocal,
+    required List<Reservation> reservations,
+    required Map<String, CalendarProfileColorStyle> profileColors,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.92,
+        minChildSize: 0.5,
+        maxChildSize: 0.96,
+        expand: false,
+        builder: (_, controller) => _MobileCalendarDetailSheet(
+          scrollController: controller,
+          initialTab: _selectedTab,
+          selectedDate: selectedDate,
+          nowLocal: nowLocal,
+          reservations: reservations,
+          profileColors: profileColors,
+          onTabChanged: (t) {
+            if (mounted) setState(() => _selectedTab = t);
+          },
+          onApproveReservation: _approveReservation,
+          onConvertToActivity: _convertToActivity,
+          onAddItem: () => _openTodoDialog(),
+          onEditItem: _openTodoDialog,
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileCalendarDetailSheet extends ConsumerStatefulWidget {
+  const _MobileCalendarDetailSheet({
+    required this.scrollController,
+    required this.initialTab,
+    required this.selectedDate,
+    required this.nowLocal,
+    required this.reservations,
+    required this.profileColors,
+    required this.onTabChanged,
+    required this.onApproveReservation,
+    required this.onConvertToActivity,
+    required this.onAddItem,
+    required this.onEditItem,
+  });
+
+  final ScrollController scrollController;
+  final CalendarDetailTab initialTab;
+  final DateTime selectedDate;
+  final DateTime nowLocal;
+  final List<Reservation> reservations;
+  final Map<String, CalendarProfileColorStyle> profileColors;
+  final ValueChanged<CalendarDetailTab> onTabChanged;
+  final ValueChanged<Reservation> onApproveReservation;
+  final ValueChanged<TodoSchedule> onConvertToActivity;
+  final VoidCallback onAddItem;
+  final ValueChanged<TodoSchedule> onEditItem;
+
+  @override
+  ConsumerState<_MobileCalendarDetailSheet> createState() =>
+      _MobileCalendarDetailSheetState();
+}
+
+class _MobileCalendarDetailSheetState
+    extends ConsumerState<_MobileCalendarDetailSheet> {
+  late CalendarDetailTab _tab = widget.initialTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = ref.watch(tdayStoreProvider);
+    return SingleChildScrollView(
+      controller: widget.scrollController,
+      padding: const EdgeInsets.fromLTRB(
+        TdaySpace.s16,
+        TdaySpace.s16,
+        TdaySpace.s16,
+        TdaySpace.listBottom,
+      ),
+      child: CalendarDetailPanel(
+        store: store,
+        selectedTab: _tab,
+        selectedDate: widget.selectedDate,
+        nowLocal: widget.nowLocal,
+        reservations: widget.reservations,
+        reminderEnabled: store.reminderOverrides,
+        profileColors: widget.profileColors,
+        onTabChanged: (t) {
+          setState(() => _tab = t);
+          widget.onTabChanged(t);
+        },
+        onToggleReminder: (id, enabled) =>
+            store.setReminderEnabled(id, enabled),
+        onApproveReservation: widget.onApproveReservation,
+        onConvertToActivity: widget.onConvertToActivity,
+        onAddItem: widget.onAddItem,
+        onEditItem: widget.onEditItem,
+      ),
     );
   }
 }

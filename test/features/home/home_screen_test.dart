@@ -193,13 +193,14 @@ void main() {
         lessThan(tester.getTopLeft(find.text('블록 5')).dy),
       );
 
-      // Navigate to previous day -> shows date & '오늘' quick reset button.
+      // Navigate to previous day -> hides '오늘' on compact mobile (<600) to avoid squeezing date text.
       await tester.tap(find.byTooltip('이전 날'));
       await tester.pumpAndSettle();
       expect(find.text('2026년 12월 15일 (화)'), findsOneWidget);
-      expect(find.text('오늘'), findsOneWidget);
+      expect(find.text('오늘'), findsNothing);
 
-      await tester.tap(find.text('오늘'));
+      // Navigate back to today with next day button.
+      await tester.tap(find.byTooltip('다음 날'));
       await tester.pumpAndSettle();
       expect(find.text('오늘, 12월 16일 (수)'), findsOneWidget);
     },

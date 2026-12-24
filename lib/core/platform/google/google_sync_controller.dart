@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/data.dart';
 import '../../domain/domain.dart';
+import '../../logging/structured_file_logger.dart';
 import '../../../features/integrations/data/integration_settings.dart';
 import '../cloud_endpoints.dart';
 import '../oauth/authorized_client.dart';
@@ -63,13 +64,25 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
     state = state.copyWith(clearError: true, needsReauth: false);
   }
 
-  Future<void> syncAll({bool? calendarEnabled, bool? tasksEnabled}) async {
+  Future<void> syncAll({
+    bool? calendarEnabled,
+    bool? tasksEnabled,
+    bool force = false,
+  }) async {
     if (state.isSyncing) return;
+    final lastSynced = state.lastSyncedAtUtc;
+    if (!force &&
+        lastSynced != null &&
+        DateTime.now().toUtc().difference(lastSynced) <
+            const Duration(minutes: 5)) {
+      return;
+    }
     state = state.copyWith(
       isSyncing: true,
       clearError: true,
       needsReauth: false,
     );
+    TdayLog.info('GoogleSyncController.syncAll', 'Starting Google sync');
 
     final settings = (calendarEnabled == null || tasksEnabled == null)
         ? await ref.read(integrationSettingsProvider.notifier).ensureLoaded()
@@ -184,6 +197,14 @@ class GoogleSyncController extends Notifier<GoogleSyncState> {
     }
 
     final uniqueErrors = errors.toSet().toList();
+    if (uniqueErrors.isNotEmpty) {
+      TdayLog.error(
+        'GoogleSyncController.syncAll',
+        'Google sync completed with errors: ${uniqueErrors.join("; ")}',
+      );
+    } else if (anySuccess) {
+      TdayLog.info('GoogleSyncController.syncAll', 'Google sync succeeded');
+    }
     state = state.copyWith(
       isSyncing: false,
       calendars: calendars,

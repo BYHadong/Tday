@@ -421,7 +421,7 @@ class _HomeHeader extends StatelessWidget {
             padding: EdgeInsets.zero,
             icon: const Icon(Icons.chevron_right_rounded),
           ),
-          if (!isToday)
+          if (!isToday && !isCompact)
             TextButton(
               onPressed: onResetToday,
               style: TextButton.styleFrom(
@@ -429,12 +429,6 @@ class _HomeHeader extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
               child: const Text('오늘'),
-            ),
-          if (onOpenSearch != null && !isCompact)
-            IconButton(
-              onPressed: onOpenSearch,
-              tooltip: '검색',
-              icon: const Icon(Icons.search),
             ),
           const SizedBox(width: TdaySpace.s4),
           InkWell(
@@ -566,27 +560,32 @@ class _CompactHomeBody extends StatelessWidget {
         _QuickNoteInboxCard(store: store),
         const SizedBox(height: TdaySpace.s16),
         if (isMedium)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _TodayTimelineCard(
-                  store: store,
-                  blocks: todayBlocks,
-                  isToday: isToday,
-                  currentNowLocal: currentNowLocal,
-                  onOpenTimeline: onOpenTimeline,
+          SizedBox(
+            height: 380,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _TodayTimelineCard(
+                    store: store,
+                    blocks: todayBlocks,
+                    isToday: isToday,
+                    currentNowLocal: currentNowLocal,
+                    expandHeight: true,
+                    onOpenTimeline: onOpenTimeline,
+                  ),
                 ),
-              ),
-              const SizedBox(width: TdaySpace.s16),
-              Expanded(
-                child: _UpcomingTodosCard(
-                  store: store,
-                  summary: upcomingSummary,
-                  onOpenCalendar: onOpenCalendar,
+                const SizedBox(width: TdaySpace.s16),
+                Expanded(
+                  child: _UpcomingTodosCard(
+                    store: store,
+                    summary: upcomingSummary,
+                    expandHeight: true,
+                    onOpenCalendar: onOpenCalendar,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           )
         else ...[
           _TodayTimelineCard(

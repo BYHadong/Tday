@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/logging/structured_file_logger.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/oauth/oauth_config.dart';
@@ -97,6 +98,7 @@ class LanHubController extends Notifier<LanHubState>
     implements LanRequestHandler {
   late PairingCodeGate _gate;
   String _resolvedGoogleServerClientId = '';
+  Timer? _heartbeatTimer;
 
   LanSyncService get _service => ref.read(lanSyncServiceProvider);
   TdayStore get _store => ref.read(tdayStoreProvider);
@@ -107,6 +109,10 @@ class LanHubController extends Notifier<LanHubState>
       secrets: ref.read(pairingSecretsProvider),
       codeLength: LanProtocol.pairingCodeLength,
     );
+    ref.onDispose(() {
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = null;
+    });
     return LanHubState(pairingCode: _gate.code);
   }
 
@@ -137,9 +143,26 @@ class LanHubController extends Notifier<LanHubState>
         hubName: name,
       );
       unawaited(_checkFirewall(port));
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = Timer.periodic(
+        const Duration(minutes: 1),
+        (_) => recomputeLanConnection(),
+      );
+      recomputeLanConnection();
+      TdayLog.info(
+        'LanHubController.start',
+        'LAN hub started on port $port (${addresses.length} addresses)',
+      );
     } on LanSyncException catch (e) {
+      TdayLog.error('LanHubController.start', 'LAN hub failed', error: e);
       state = state.copyWith(status: LanHubStatus.failed, failure: e.kind);
-    } on Object catch (e) {
+    } on Object catch (e, st) {
+      TdayLog.error(
+        'LanHubController.start',
+        'LAN hub crashed',
+        error: e,
+        stack: st,
+      );
       developer.log('Hub start failed: ${e.runtimeType}', name: 'tday.lan');
       state = state.copyWith(
         status: LanHubStatus.failed,
@@ -208,8 +231,19 @@ class LanHubController extends Notifier<LanHubState>
   FutureOr<LanPairGrant?> onPair(LanPairRequest request, String remoteHost) {
     final accepted = _gate.consume(request.pairingCode);
     state = state.copyWith(pairingCode: _gate.code);
-    if (!accepted) return null;
+    if (!accepted) {
+      TdayLog.warning(
+        'LanHubController.onPair',
+        'Rejected pairing code from $remoteHost',
+      );
+      return null;
+    }
+    TdayLog.info(
+      'LanHubController.onPair',
+      'Paired device ${request.deviceName} (${request.platform}) from $remoteHost',
+    );
     final token = ref.read(pairingSecretsProvider).newAuthToken();
+    final nowUtc = ref.read(lanClockProvider)();
     _store.upsertPairedDevice(
       PairedDevice(
         id: request.deviceId,
@@ -218,14 +252,46 @@ class LanHubController extends Notifier<LanHubState>
         host: remoteHost,
         port: 0,
         authToken: token,
+        lastSyncedAtUtc: nowUtc,
         isConnected: true,
       ),
     );
+    if (!_store.appSettings.isLanConnected) {
+      _store.updateAppSettings(
+        _store.appSettings.copyWith(isLanConnected: true),
+      );
+    }
     return LanPairGrant(
       hubId: state.hubId,
       hubName: state.hubName,
       authToken: token,
     );
+  }
+
+  /// Recomputes each paired device's connection status based on [timeout]
+  /// and updates [AppSettings.isLanConnected].
+  void recomputeLanConnection({Duration timeout = const Duration(minutes: 7)}) {
+    final nowUtc = ref.read(lanClockProvider)();
+    var anyConnected = false;
+    for (final device in _store.pairedDevices) {
+      final last = device.lastSyncedAtUtc;
+      final connected = last != null && nowUtc.difference(last) < timeout;
+      if (connected) anyConnected = true;
+      if (device.isConnected != connected) {
+        _store.upsertPairedDevice(device.copyWith(isConnected: connected));
+      }
+    }
+    if (_store.appSettings.isLanConnected != anyConnected) {
+      _store.updateAppSettings(
+        _store.appSettings.copyWith(isLanConnected: anyConnected),
+      );
+    }
+  }
+
+  /// Removes a paired device from the store and updates connection status.
+  void removePairedDevice(String id) {
+    _store.removePairedDevice(id);
+    recomputeLanConnection();
   }
 
   PairedDevice? _authenticateDevice(String authToken) {

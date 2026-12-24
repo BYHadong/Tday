@@ -456,23 +456,6 @@ class TdayLedgerOverviewHeroCard extends StatelessWidget {
                   ),
                   padding: EdgeInsets.zero,
                 ),
-                const Spacer(),
-                OutlinedButton(
-                  key: const ValueKey('ledger_hero_stats_btn'),
-                  onPressed: onOpenStats,
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: TdaySpace.s12,
-                      vertical: 6,
-                    ),
-                    minimumSize: const Size(0, 34),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(TdayRadius.full),
-                    ),
-                  ),
-                  child: const Text('분석'),
-                ),
               ],
             ),
             const SizedBox(height: TdaySpace.s12),

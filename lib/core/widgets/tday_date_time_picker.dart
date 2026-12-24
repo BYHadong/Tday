@@ -1,22 +1,41 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart';
 
-/// Formats [date] as `YYYY.MM.DD`.
+/// Formats [date] as `YYYY-MM-dd`.
 String formatTdayDateDot(DateTime date) {
   final y = date.year.toString().padLeft(4, '0');
   final m = date.month.toString().padLeft(2, '0');
   final d = date.day.toString().padLeft(2, '0');
-  return '$y.$m.$d';
+  return '$y-$m-$d';
 }
 
-/// Formats [time] as `hh:mm AM` or `hh:mm PM`.
+/// Formats [time] as 24-hour `HH:mm`.
 String formatTdayTimeAmPm(TimeOfDay time) {
-  final period = time.hour >= 12 ? 'PM' : 'AM';
-  final h12 = time.hour % 12 == 0 ? 12 : time.hour % 12;
-  final h = h12.toString().padLeft(2, '0');
+  final h = time.hour.toString().padLeft(2, '0');
   final m = time.minute.toString().padLeft(2, '0');
-  return '$h:$m $period';
+  return '$h:$m';
+}
+
+/// Builds ordered 15-minute time slots, inserting [current] if off-grid.
+List<TimeOfDay> buildQuarterHourTimeSlots(TimeOfDay current) {
+  final slots = <TimeOfDay>[
+    for (var m = 0; m < 24 * 60; m += 15)
+      TimeOfDay(hour: m ~/ 60, minute: m % 60),
+  ];
+  final curMin = current.hour * 60 + current.minute;
+  if (curMin % 15 != 0) {
+    final insertIdx = slots.indexWhere((s) => s.hour * 60 + s.minute > curMin);
+    if (insertIdx == -1) {
+      slots.add(current);
+    } else {
+      slots.insert(insertIdx, current);
+    }
+  }
+  return slots;
 }
 
 /// Opens the custom Tday date picker dialog (`YYYY년 M월` grid + `초기화`/`완료`).
@@ -39,21 +58,57 @@ Future<DateTime?> showTdayDatePicker({
   );
 }
 
-/// Opens the custom 15-minute Tday time picker dialog (`AM`/`PM` + `-15분`/`+15분` + 15분 그리드).
+/// Opens a compact 15-minute scrollable time picker dialog for callers without a field anchor.
 Future<TimeOfDay?> showTdayTimePicker({
   required BuildContext context,
   required TimeOfDay initialTime,
   String title = '시간 선택',
 }) {
+  final slots = buildQuarterHourTimeSlots(initialTime);
   return showDialog<TimeOfDay>(
     context: context,
     useRootNavigator: true,
-    builder: (_) =>
-        TdayTimePickerDialog(initialTime: initialTime, title: title),
+    builder: (ctx) => Dialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(TdayRadius.xl),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280, maxHeight: 360),
+        child: Padding(
+          padding: const EdgeInsets.all(TdaySpace.s12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TdaySpace.s8,
+                  vertical: TdaySpace.s4,
+                ),
+                child: Text(
+                  title,
+                  style: Theme.of(ctx).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: TdaySpace.s4),
+              Expanded(
+                child: _QuarterHourTimeList(
+                  slots: slots,
+                  selected: initialTime,
+                  maxHeight: 280,
+                  onSelected: (t) => Navigator.of(ctx).pop(t),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
 }
 
-/// Dropdown-styled date field opening [showTdayDatePicker].
+/// Inline card-styled date field opening [showTdayDatePicker].
 class TdayDatePickerField extends StatefulWidget {
   const TdayDatePickerField({
     super.key,
@@ -103,7 +158,7 @@ class _TdayDatePickerFieldState extends State<TdayDatePickerField> {
       borderRadius: BorderRadius.circular(TdayRadius.md),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        constraints: const BoxConstraints(minHeight: 48),
+        constraints: const BoxConstraints(minHeight: 54),
         padding: const EdgeInsets.symmetric(
           horizontal: TdaySpace.s12,
           vertical: TdaySpace.s8,
@@ -118,12 +173,6 @@ class _TdayDatePickerFieldState extends State<TdayDatePickerField> {
         ),
         child: Row(
           children: [
-            Icon(
-              Icons.calendar_today_outlined,
-              size: 16,
-              color: _isOpen ? cs.primary : cs.onSurfaceVariant,
-            ),
-            const SizedBox(width: TdaySpace.s8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -145,7 +194,7 @@ class _TdayDatePickerFieldState extends State<TdayDatePickerField> {
                       formatTdayDateDot(widget.date),
                       maxLines: 1,
                       softWrap: false,
-                      style: tt.bodyMedium?.tabular.copyWith(
+                      style: tt.titleMedium?.tabular.copyWith(
                         fontWeight: FontWeight.w600,
                         color: cs.onSurface,
                       ),
@@ -168,7 +217,7 @@ class _TdayDatePickerFieldState extends State<TdayDatePickerField> {
   }
 }
 
-/// Dropdown-styled 15-minute time field opening [showTdayTimePicker].
+/// Inline card-styled 15-minute time field opening an anchored dropdown popover.
 class TdayTimePickerField extends StatefulWidget {
   const TdayTimePickerField({
     super.key,
@@ -188,20 +237,113 @@ class TdayTimePickerField extends StatefulWidget {
 }
 
 class _TdayTimePickerFieldState extends State<TdayTimePickerField> {
-  bool _isOpen = false;
+  final LayerLink _layerLink = LayerLink();
+  OverlayEntry? _overlayEntry;
 
-  Future<void> _open() async {
-    setState(() => _isOpen = true);
-    final picked = await showTdayTimePicker(
-      context: context,
-      initialTime: widget.time,
-      title: widget.title,
-    );
-    if (!mounted) return;
-    setState(() => _isOpen = false);
-    if (picked != null) {
-      widget.onChanged(picked);
+  bool get _isOpen => _overlayEntry != null;
+
+  @override
+  void dispose() {
+    _removeOverlay(notify: false);
+    super.dispose();
+  }
+
+  void _removeOverlay({bool notify = true}) {
+    _overlayEntry?.remove();
+    _overlayEntry = null;
+    if (notify && mounted) {
+      setState(() {});
     }
+  }
+
+  void _toggle() {
+    if (_isOpen) {
+      _removeOverlay();
+      return;
+    }
+    final renderBox = context.findRenderObject() as RenderBox?;
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (renderBox == null || overlay == null) return;
+
+    final fieldSize = renderBox.size;
+    final fieldOffset = renderBox.localToGlobal(Offset.zero);
+    final media = MediaQuery.of(context);
+    final screenH = media.size.height;
+    final safeTop = media.padding.top + 8.0;
+    final safeBottom = screenH - media.padding.bottom - 8.0;
+
+    final availableBelow = math.max(
+      0.0,
+      safeBottom - (fieldOffset.dy + fieldSize.height + 6.0),
+    );
+    final availableAbove = math.max(0.0, fieldOffset.dy - safeTop - 6.0);
+    final openBelow =
+        availableBelow >= 180.0 || availableBelow >= availableAbove;
+    final maxDropdownHeight = math
+        .min(280.0, openBelow ? availableBelow : availableAbove)
+        .clamp(120.0, 280.0);
+    final dropdownWidth = math.max(fieldSize.width, 160.0);
+    final slots = buildQuarterHourTimeSlots(widget.time);
+
+    _overlayEntry = OverlayEntry(
+      builder: (overlayContext) {
+        final cs = Theme.of(overlayContext).colorScheme;
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _removeOverlay,
+                child: const SizedBox.expand(),
+              ),
+            ),
+            CompositedTransformFollower(
+              link: _layerLink,
+              showWhenUnlinked: false,
+              targetAnchor: openBelow
+                  ? Alignment.bottomLeft
+                  : Alignment.topLeft,
+              followerAnchor: openBelow
+                  ? Alignment.topLeft
+                  : Alignment.bottomLeft,
+              offset: Offset(0, openBelow ? 6.0 : -6.0),
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape):
+                      _removeOverlay,
+                },
+                child: Material(
+                  elevation: 8,
+                  color: cs.surfaceContainerLowest,
+                  surfaceTintColor: cs.surfaceTint,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(TdayRadius.lg),
+                    side: BorderSide(color: cs.outlineVariant),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SizedBox(
+                    width: dropdownWidth,
+                    height: maxDropdownHeight,
+                    child: _QuarterHourTimeList(
+                      slots: slots,
+                      selected: widget.time,
+                      maxHeight: maxDropdownHeight,
+                      onSelected: (picked) {
+                        _removeOverlay();
+                        widget.onChanged(picked);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    overlay.insert(_overlayEntry!);
+    setState(() {});
   }
 
   @override
@@ -210,77 +352,165 @@ class _TdayTimePickerFieldState extends State<TdayTimePickerField> {
     final tt = Theme.of(context).textTheme;
     final tday = context.tdayColors;
 
-    return InkWell(
-      onTap: _open,
-      borderRadius: BorderRadius.circular(TdayRadius.md),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(
-          horizontal: TdaySpace.s12,
-          vertical: TdaySpace.s8,
-        ),
-        decoration: BoxDecoration(
-          color: tday.authoringFieldBg,
-          borderRadius: BorderRadius.circular(TdayRadius.md),
-          border: Border.all(
-            color: _isOpen ? cs.primary : cs.outlineVariant,
-            width: _isOpen ? 1.5 : 1,
+    return CompositedTransformTarget(
+      link: _layerLink,
+      child: InkWell(
+        onTap: _toggle,
+        borderRadius: BorderRadius.circular(TdayRadius.md),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          constraints: const BoxConstraints(minHeight: 54),
+          padding: const EdgeInsets.symmetric(
+            horizontal: TdaySpace.s12,
+            vertical: TdaySpace.s8,
           ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.schedule_rounded,
-              size: 16,
-              color: _isOpen ? cs.primary : cs.onSurfaceVariant,
+          decoration: BoxDecoration(
+            color: tday.authoringFieldBg,
+            borderRadius: BorderRadius.circular(TdayRadius.md),
+            border: Border.all(
+              color: _isOpen ? cs.primary : cs.outlineVariant,
+              width: _isOpen ? 1.5 : 1,
             ),
-            const SizedBox(width: TdaySpace.s8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.label != null)
-                    Text(
-                      widget.label!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.labelSmall?.copyWith(
-                        color: cs.onSurfaceVariant,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.label != null)
+                      Text(
+                        widget.label!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.labelSmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        formatTdayTimeAmPm(widget.time),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: tt.titleMedium?.tabular.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface,
+                        ),
                       ),
                     ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      formatTdayTimeAmPm(widget.time),
-                      maxLines: 1,
-                      softWrap: false,
-                      style: tt.bodyMedium?.tabular.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Icon(
-              _isOpen
-                  ? Icons.keyboard_arrow_up_rounded
-                  : Icons.keyboard_arrow_down_rounded,
-              size: 18,
-              color: _isOpen ? cs.primary : cs.onSurfaceVariant,
-            ),
-          ],
+              Icon(
+                _isOpen
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: _isOpen ? cs.primary : cs.onSurfaceVariant,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Combined date + start/end time range picker with optional all-day toggle.
+class _QuarterHourTimeList extends StatefulWidget {
+  const _QuarterHourTimeList({
+    required this.slots,
+    required this.selected,
+    required this.maxHeight,
+    required this.onSelected,
+  });
+
+  final List<TimeOfDay> slots;
+  final TimeOfDay selected;
+  final double maxHeight;
+  final ValueChanged<TimeOfDay> onSelected;
+
+  @override
+  State<_QuarterHourTimeList> createState() => _QuarterHourTimeListState();
+}
+
+class _QuarterHourTimeListState extends State<_QuarterHourTimeList> {
+  static const double _itemExtent = 42.0;
+  late final ScrollController _scrollController;
+
+  @override
+  void initState() {
+    super.initState();
+    final selectedIdx = widget.slots.indexWhere(
+      (s) =>
+          s.hour == widget.selected.hour && s.minute == widget.selected.minute,
+    );
+    final rawOffset = selectedIdx <= 0
+        ? 0.0
+        : (selectedIdx * _itemExtent) -
+              (widget.maxHeight / 2) +
+              (_itemExtent / 2);
+    _scrollController = ScrollController(
+      initialScrollOffset: math.max(0.0, rawOffset),
+    );
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    return ListView.builder(
+      controller: _scrollController,
+      padding: const EdgeInsets.symmetric(vertical: TdaySpace.s4),
+      itemExtent: _itemExtent,
+      itemCount: widget.slots.length,
+      itemBuilder: (context, idx) {
+        final slot = widget.slots[idx];
+        final isSelected =
+            slot.hour == widget.selected.hour &&
+            slot.minute == widget.selected.minute;
+        return InkWell(
+          onTap: () => widget.onSelected(slot),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: TdaySpace.s12),
+            color: isSelected
+                ? cs.primaryContainer.withValues(alpha: 0.5)
+                : Colors.transparent,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    formatTdayTimeAmPm(slot),
+                    style: tt.bodyMedium?.tabular.copyWith(
+                      fontWeight: isSelected
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: isSelected ? cs.primary : cs.onSurface,
+                    ),
+                  ),
+                ),
+                if (isSelected)
+                  Icon(Icons.check_rounded, size: 18, color: cs.primary),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Combined date + start/end time range picker with optional all-day toggle
+/// and duration summary footer.
 class TdayDateTimeRangePicker extends StatelessWidget {
   const TdayDateTimeRangePicker({
     super.key,
@@ -305,8 +535,23 @@ class TdayDateTimeRangePicker extends StatelessWidget {
   final bool isAllDay;
   final ValueChanged<bool>? onAllDayChanged;
 
+  String _durationSummary() {
+    final sMin = startTime.hour * 60 + startTime.minute;
+    var eMin = endTime.hour * 60 + endTime.minute;
+    if (eMin <= sMin) eMin += 24 * 60;
+    final diff = eMin - sMin;
+    final h = diff ~/ 60;
+    final m = diff % 60;
+    if (h > 0 && m > 0) return '총 $h시간 $m분';
+    if (h > 0) return '총 $h시간';
+    return '총 $m분';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -327,22 +572,27 @@ class TdayDateTimeRangePicker extends StatelessWidget {
             children: [
               Expanded(
                 child: TdayTimePickerField(
-                  label: '시작',
+                  label: '시작 시간',
                   time: startTime,
-                  title: '시작 시각',
+                  title: '시작 시간',
                   onChanged: onStartTimeChanged,
                 ),
               ),
               const SizedBox(width: TdaySpace.s8),
               Expanded(
                 child: TdayTimePickerField(
-                  label: '종료',
+                  label: '종료 시간',
                   time: endTime,
-                  title: '종료 시각',
+                  title: '종료 시간',
                   onChanged: onEndTimeChanged,
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: TdaySpace.s4),
+          Text(
+            _durationSummary(),
+            style: tt.labelSmall?.tabular.copyWith(color: cs.onSurfaceVariant),
           ),
         ],
       ],
@@ -416,7 +666,7 @@ class _TdayDatePickerDialogState extends State<TdayDatePickerDialog> {
     final today = DateTime(now.year, now.month, now.day);
 
     final firstOfMonth = _focusedMonth;
-    final leadingEmpty = firstOfMonth.weekday % 7; // Sunday = 0
+    final leadingEmpty = firstOfMonth.weekday % 7;
     final gridStart = firstOfMonth.subtract(Duration(days: leadingEmpty));
     final days = List<DateTime>.generate(
       42,
@@ -568,264 +818,6 @@ class _TdayDatePickerDialogState extends State<TdayDatePickerDialog> {
                   Expanded(
                     child: FilledButton(
                       onPressed: () => Navigator.of(context).pop(_selectedDate),
-                      style: FilledButton.styleFrom(
-                        shape: const StadiumBorder(),
-                      ),
-                      child: const Text('완료'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Custom 15-minute granularity time picker dialog with AM/PM toggle and `-15분`/`+15분` step buttons.
-class TdayTimePickerDialog extends StatefulWidget {
-  const TdayTimePickerDialog({
-    super.key,
-    required this.initialTime,
-    this.title = '시간 선택',
-  });
-
-  final TimeOfDay initialTime;
-  final String title;
-
-  @override
-  State<TdayTimePickerDialog> createState() => _TdayTimePickerDialogState();
-}
-
-class _TdayTimePickerDialogState extends State<TdayTimePickerDialog> {
-  late int _minutesFromMidnight;
-
-  @override
-  void initState() {
-    super.initState();
-    _minutesFromMidnight =
-        widget.initialTime.hour * 60 + widget.initialTime.minute;
-  }
-
-  TimeOfDay get _currentTime => TimeOfDay(
-    hour: (_minutesFromMidnight ~/ 60) % 24,
-    minute: _minutesFromMidnight % 60,
-  );
-
-  bool get _isPm => (_minutesFromMidnight ~/ 60) >= 12;
-
-  void _stepMinutes(int delta) {
-    final snapped = ((_minutesFromMidnight / 15).round() * 15) + delta;
-    setState(() {
-      _minutesFromMidnight = ((snapped % 1440) + 1440) % 1440;
-    });
-  }
-
-  void _setAmPm(bool pm) {
-    final cur = _currentTime;
-    final h12 = cur.hour % 12;
-    final nextHour = pm ? h12 + 12 : h12;
-    setState(() {
-      _minutesFromMidnight = nextHour * 60 + cur.minute;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final cur = _currentTime;
-    final hh24 =
-        '${cur.hour.toString().padLeft(2, '0')}:${cur.minute.toString().padLeft(2, '0')}';
-
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: TdaySpace.s16,
-        vertical: TdaySpace.s24,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(TdayRadius.xl),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380, maxHeight: 540),
-        child: Padding(
-          padding: const EdgeInsets.all(TdaySpace.s16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                widget.title,
-                style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: TdaySpace.s8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: TdaySpace.s12,
-                  vertical: TdaySpace.s12,
-                ),
-                decoration: BoxDecoration(
-                  color: cs.primaryContainer.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(TdayRadius.lg),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            formatTdayTimeAmPm(cur),
-                            style: tt.titleLarge?.tabular.copyWith(
-                              color: cs.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            '24시간 표기 $hh24',
-                            style: tt.labelSmall?.tabular.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    OutlinedButton(
-                      key: const ValueKey('time_picker_minus_15'),
-                      onPressed: () => _stepMinutes(-15),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(56, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        shape: const StadiumBorder(),
-                      ),
-                      child: const Text('-15분'),
-                    ),
-                    const SizedBox(width: TdaySpace.s4),
-                    OutlinedButton(
-                      key: const ValueKey('time_picker_plus_15'),
-                      onPressed: () => _stepMinutes(15),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(56, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        shape: const StadiumBorder(),
-                      ),
-                      child: const Text('+15분'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: TdaySpace.s12),
-              Row(
-                children: [
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('오전 AM')),
-                      selected: !_isPm,
-                      onSelected: (_) => _setAmPm(false),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('오후 PM')),
-                      selected: _isPm,
-                      onSelected: (_) => _setAmPm(true),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: TdaySpace.s12),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      for (var hOffset = 0; hOffset < 12; hOffset++) ...[
-                        if (hOffset > 0) const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            for (var q = 0; q < 4; q++) ...[
-                              if (q > 0) const SizedBox(width: 6),
-                              Expanded(
-                                child: Builder(
-                                  builder: (context) {
-                                    final hour24 = (_isPm ? 12 : 0) + hOffset;
-                                    final min = q * 15;
-                                    final hLabel = hOffset == 0 ? 12 : hOffset;
-                                    final slotLabel =
-                                        '${hLabel.toString().padLeft(2, '0')}:${min.toString().padLeft(2, '0')}';
-                                    final selected =
-                                        cur.hour == hour24 && cur.minute == min;
-                                    return InkWell(
-                                      onTap: () => setState(() {
-                                        _minutesFromMidnight =
-                                            hour24 * 60 + min;
-                                      }),
-                                      borderRadius: BorderRadius.circular(
-                                        TdayRadius.sm,
-                                      ),
-                                      child: Container(
-                                        height: 36,
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          color: selected
-                                              ? cs.primary
-                                              : cs.surfaceContainerLow,
-                                          borderRadius: BorderRadius.circular(
-                                            TdayRadius.sm,
-                                          ),
-                                          border: Border.all(
-                                            color: selected
-                                                ? cs.primary
-                                                : cs.outlineVariant,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          slotLabel,
-                                          style: tt.labelMedium?.tabular
-                                              .copyWith(
-                                                fontWeight: selected
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w500,
-                                                color: selected
-                                                    ? cs.onPrimary
-                                                    : cs.onSurface,
-                                              ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: TdaySpace.s16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => setState(() {
-                        _minutesFromMidnight =
-                            widget.initialTime.hour * 60 +
-                            widget.initialTime.minute;
-                      }),
-                      style: OutlinedButton.styleFrom(
-                        shape: const StadiumBorder(),
-                      ),
-                      child: const Text('초기화'),
-                    ),
-                  ),
-                  const SizedBox(width: TdaySpace.s8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pop(cur),
                       style: FilledButton.styleFrom(
                         shape: const StadiumBorder(),
                       ),

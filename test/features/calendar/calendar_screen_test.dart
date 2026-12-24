@@ -38,12 +38,13 @@ void main() {
       _wrap(CalendarScreen(), size: const Size(390, 844)),
     );
 
-    await tester.scrollUntilVisible(
-      find.byType(CalendarDetailPanel),
-      200,
-      scrollable: find.byType(Scrollable).first,
+    final bundleBtn = find.byKey(
+      const ValueKey('mobile_calendar_bundle_button'),
     );
+    expect(bundleBtn, findsOneWidget);
+    await tester.tap(bundleBtn);
     await tester.pumpAndSettle();
+    expect(find.byType(CalendarDetailPanel), findsOneWidget);
 
     final detailScheduleTab = find.descendant(
       of: find.byType(CalendarDetailPanel),
@@ -384,13 +385,16 @@ void main() {
         expect(find.text('가족'), findsWidgets);
         expect(find.text('Hololive Birthdays'), findsWidgets);
 
-        // Switch to 예정 tab
-        await tester.scrollUntilVisible(
-          find.byType(CalendarDetailPanel),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.pumpAndSettle();
+        // Switch to 예정 tab (on mobile <1024, open '일정 몰아 보기' sheet first)
+        if (size.width < 1024) {
+          await tester.tap(
+            find.byKey(const ValueKey('mobile_calendar_bundle_button')),
+          );
+          await tester.pumpAndSettle();
+        } else {
+          await tester.ensureVisible(find.byType(CalendarDetailPanel));
+          await tester.pumpAndSettle();
+        }
         final detailScheduleTab = find.descendant(
           of: find.byType(CalendarDetailPanel),
           matching: find.text('예정'),
@@ -444,12 +448,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('예정 상세 필터 · 정렬'), findsOneWidget);
 
-        // Filter to family_cal only and sort by titleAsc.
-        final familyFilterFinder = find.byKey(
-          const ValueKey('schedule_filter_profile_family_cal'),
+        // Filter to family_cal only (uncheck primary_cal & bday_cal) and sort by titleAsc.
+        final primaryFilterFinder = find.byKey(
+          const ValueKey('schedule_filter_profile_primary_cal'),
         );
-        await tester.ensureVisible(familyFilterFinder);
-        await tester.tap(familyFilterFinder);
+        await tester.ensureVisible(primaryFilterFinder);
+        await tester.tap(primaryFilterFinder);
+        final bdayFilterFinder = find.byKey(
+          const ValueKey('schedule_filter_profile_bday_cal'),
+        );
+        await tester.ensureVisible(bdayFilterFinder);
+        await tester.tap(bdayFilterFinder);
         final sortTitleFinder = find.byKey(
           const ValueKey('schedule_filter_sort_titleAsc'),
         );
@@ -477,6 +486,10 @@ void main() {
           find.byKey(const ValueKey('schedule_profile_section_primary_cal')),
           findsOneWidget,
         );
+        if (size.width < 1024) {
+          Navigator.of(tester.element(find.byType(CalendarDetailPanel))).pop();
+          await tester.pumpAndSettle();
+        }
       }
       await tester.binding.setSurfaceSize(null);
     },
@@ -1057,5 +1070,9 @@ class _PreloadedCalSyncController extends GoogleSyncController {
   GoogleSyncState build() => _initial;
 
   @override
-  Future<void> syncAll({bool? calendarEnabled, bool? tasksEnabled}) async {}
+  Future<void> syncAll({
+    bool? calendarEnabled,
+    bool? tasksEnabled,
+    bool force = false,
+  }) async {}
 }

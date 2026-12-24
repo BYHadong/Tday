@@ -103,6 +103,7 @@ class _ScheduleFilterDialogState extends State<ScheduleFilterDialog> {
       profileColors: widget.profileColors,
       filterConfig: _buildConfig(),
       primaryCalendarId: widget.primaryCalendarId,
+      selectedProfileKeys: widget.availableProfiles.map((p) => p.key),
     );
     return sections.fold<int>(0, (sum, s) => sum + s.totalCount);
   }
@@ -119,13 +120,10 @@ class _ScheduleFilterDialogState extends State<ScheduleFilterDialog> {
     final allKeys = widget.availableProfiles.map((p) => p.key).toSet();
     setState(() {
       if (_selectedProfiles.isEmpty) {
-        // Switching from "all" to all-except-tapped, or selecting one?
-        // When user taps a profile from "all selected", isolate or toggle cleanly:
-        _selectedProfiles = {key};
+        _selectedProfiles = allKeys.where((k) => k != key).toSet();
       } else if (_selectedProfiles.contains(key)) {
         _selectedProfiles.remove(key);
         if (_selectedProfiles.isEmpty) {
-          // Keep empty => represents all profiles again.
           _selectedProfiles = {};
         }
       } else {

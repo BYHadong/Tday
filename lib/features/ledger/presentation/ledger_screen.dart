@@ -303,7 +303,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
 
     final topHeaders = <Widget>[
       if (!TdayDesktopShellScope.isActive(context) || !isDesktop) ...[
-        _buildMobileTitleRow(context, isMobile: isMobile),
+        _buildMobileTitleRow(context, showTitleTabs: !isDesktop),
         const SizedBox(height: TdaySpace.s12),
       ],
       _buildTopControlBar(context),
@@ -477,9 +477,12 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   }
 
-  Widget _buildMobileTitleRow(BuildContext context, {required bool isMobile}) {
+  Widget _buildMobileTitleRow(
+    BuildContext context, {
+    required bool showTitleTabs,
+  }) {
     final strings = TdayStrings(languageCode: _store.appSettings.languageCode);
-    if (!isMobile) {
+    if (!showTitleTabs) {
       return Text(
         strings.ledger,
         style: Theme.of(context).textTheme.headlineSmall,
@@ -504,8 +507,10 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
 
     final primaryAction = switch (_segment) {
-      LedgerSegment.expenses => Row(
-        mainAxisSize: MainAxisSize.min,
+      LedgerSegment.expenses => Wrap(
+        spacing: TdaySpace.s8,
+        runSpacing: TdaySpace.s8,
+        alignment: WrapAlignment.end,
         children: [
           OutlinedButton.icon(
             onPressed: _openCsvUpload,
@@ -517,7 +522,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
               ),
             ),
           ),
-          const SizedBox(width: TdaySpace.s8),
           FilledButton.icon(
             onPressed: _openAddExpenseDialog,
             icon: const Icon(Icons.add, size: 18),

@@ -1,7 +1,10 @@
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tday/core/widgets/tday_badges.dart';
 import 'package:tday/features/home/presentation/home_screen.dart';
 import 'package:tday/features/insights/presentation/stats_screen.dart';
 
@@ -29,10 +32,19 @@ void main() {
     await tester.pumpWidget(tdayRoutedApp(deepLink: '#/stats'));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationDrawer), findsOneWidget);
+    final expectedLabel = formatPcSyncStatusLabel(
+      isConnected: false,
+      pendingCount: 2,
+      isDesktopHub:
+          !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux),
+    );
     expect(
       find.descendant(
         of: find.byType(NavigationDrawer),
-        matching: find.text('PC미연결 · 대기 2건'),
+        matching: find.text(expectedLabel),
       ),
       findsOneWidget,
     );

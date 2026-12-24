@@ -278,6 +278,9 @@ class RoutineTemplate {
     this.preferredStartMinuteOfDay = 540,
     this.weekdays = const [1, 2, 3, 4, 5],
     this.blocks = const [],
+    this.startDateLocal,
+    this.endDateLocal,
+    this.note = '',
     this.isActive = true,
     this.updatedAtUtc,
   });
@@ -289,8 +292,14 @@ class RoutineTemplate {
   final int preferredStartMinuteOfDay;
   final List<int> weekdays;
   final List<RoutineTemplateBlock> blocks;
+  final DateTime? startDateLocal;
+  final DateTime? endDateLocal;
+  final String note;
   final bool isActive;
   final DateTime? updatedAtUtc;
+
+  int get endMinuteOfDay =>
+      (preferredStartMinuteOfDay + defaultDurationMinutes) % (24 * 60);
 
   RoutineTemplate copyWith({
     String? id,
@@ -300,6 +309,11 @@ class RoutineTemplate {
     int? preferredStartMinuteOfDay,
     List<int>? weekdays,
     List<RoutineTemplateBlock>? blocks,
+    DateTime? startDateLocal,
+    DateTime? endDateLocal,
+    bool clearStartDate = false,
+    bool clearEndDate = false,
+    String? note,
     bool? isActive,
     DateTime? updatedAtUtc,
   }) {
@@ -313,9 +327,29 @@ class RoutineTemplate {
           preferredStartMinuteOfDay ?? this.preferredStartMinuteOfDay,
       weekdays: weekdays ?? this.weekdays,
       blocks: blocks ?? this.blocks,
+      startDateLocal: clearStartDate
+          ? null
+          : (startDateLocal ?? this.startDateLocal),
+      endDateLocal: clearEndDate ? null : (endDateLocal ?? this.endDateLocal),
+      note: note ?? this.note,
       isActive: isActive ?? this.isActive,
       updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
     );
+  }
+
+  static String? _fmtDateOnly(DateTime? dt) {
+    if (dt == null) return null;
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  static DateTime? _parseDateOnly(Object? raw) {
+    if (raw is! String || raw.isEmpty) return null;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return null;
+    return DateTime(parsed.year, parsed.month, parsed.day);
   }
 
   Map<String, Object?> toJson() => {
@@ -326,6 +360,9 @@ class RoutineTemplate {
     'preferredStartMinuteOfDay': preferredStartMinuteOfDay,
     'weekdays': weekdays,
     'blocks': blocks.map((b) => b.toJson()).toList(),
+    if (startDateLocal != null) 'startDateLocal': _fmtDateOnly(startDateLocal),
+    if (endDateLocal != null) 'endDateLocal': _fmtDateOnly(endDateLocal),
+    if (note.isNotEmpty) 'note': note,
     'isActive': isActive,
     if (updatedAtUtc != null)
       'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
@@ -349,6 +386,9 @@ class RoutineTemplate {
             )
             .toList() ??
         const [],
+    startDateLocal: _parseDateOnly(json['startDateLocal']),
+    endDateLocal: _parseDateOnly(json['endDateLocal']),
+    note: json['note'] as String? ?? '',
     isActive: json['isActive'] as bool? ?? true,
     updatedAtUtc: json['updatedAtUtc'] is String
         ? DateTime.tryParse(json['updatedAtUtc'] as String)?.toUtc()

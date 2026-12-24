@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' hide Category;
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import '../domain/domain.dart';
+import '../logging/structured_file_logger.dart';
 import '../utils/utils.dart';
 import 'seed_data.dart';
 import 'tday_store_sync.dart';
@@ -403,7 +404,16 @@ class TdayStore extends ChangeNotifier {
       _persistScheduled = false;
       final hook = onPersist;
       if (hook != null) {
-        unawaited(hook(toJson()));
+        unawaited(
+          hook(toJson()).catchError((Object e, StackTrace st) {
+            TdayLog.error(
+              'TdayStore._commit',
+              'Failed to persist store',
+              error: e,
+              stack: st,
+            );
+          }),
+        );
       }
     });
   }
@@ -1586,6 +1596,10 @@ class TdayStore extends ChangeNotifier {
 
   void removePairedDevice(String id) {
     _pairedDevices.removeWhere((d) => d.id == id);
+    if (_pairedDevices.every((d) => !d.isConnected) &&
+        _appSettings.isLanConnected) {
+      _appSettings = _appSettings.copyWith(isLanConnected: false);
+    }
     _commit();
   }
 

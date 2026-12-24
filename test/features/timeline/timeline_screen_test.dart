@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tday/core/data/data.dart';
 import 'package:tday/core/domain/domain.dart';
 import 'package:tday/core/widgets/widgets.dart';
+import 'package:tday/features/timeline/presentation/block_editor_modal.dart';
 import 'package:tday/features/timeline/presentation/timeline_screen.dart';
 import 'package:tday/theme/tday_theme.dart';
 
@@ -32,9 +33,59 @@ void main() {
       wrap(TimelineScreen(clock: () => fixedNow)),
     );
 
-    expect(find.text('템플릿'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('timeline_sort_toggle_mobile')),
+      findsOneWidget,
+    );
+    expect(find.text('템플릿'), findsNothing);
     expect(find.textContaining('수집된 결제 알림'), findsOneWidget);
     expect(find.text('연결하기'), findsOneWidget);
+  });
+
+  testWidgets('BlockEditorModal switches to 루틴 tab and saves RoutineTemplate', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final store = TdayStore(clock: () => fixedNow);
+    final initialCount = store.routineTemplates.length;
+
+    await tester.pumpTday(
+      store: store,
+      wrap(
+        Scaffold(
+          body: BlockEditorModal(
+            store: store,
+            clock: () => fixedNow,
+            selectedDayStart: DateTime(2026, 12, 12),
+            existing: null,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('루틴'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('새 루틴 추가'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, '활동 내용'),
+      '저녁 스트레칭 30분',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('루틴 저장'));
+    await tester.pumpAndSettle();
+
+    expect(store.routineTemplates.length, initialCount + 1);
+    final saved = store.routineTemplates.last;
+    expect(saved.title, '저녁 스트레칭 30분');
+    expect(saved.startDateLocal, DateTime(2026, 12, 12));
+    expect(saved.endDateLocal, isNotNull);
+    expect(saved.weekdays, isNotEmpty);
   });
 
   testWidgets(
