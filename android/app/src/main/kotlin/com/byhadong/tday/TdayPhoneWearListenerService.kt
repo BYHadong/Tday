@@ -19,7 +19,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
 /**
- * Receives `/voice/chunk` ChannelClient streams, `/voice/chunk_asset/*` DataClient
+ * Receives `/voice/chunk` ChannelClient streams, `/voice/chunk_asset/<chunkId>` DataClient
  * fallback items, and `/voice/revoke_recent` commands from the Wear OS companion (`:wear`),
  * seals audio into [PhoneAudioVault], and replies with `/voice/ack` or `/voice/transcribed`.
  */
