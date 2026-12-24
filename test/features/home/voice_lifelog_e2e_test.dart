@@ -13,6 +13,7 @@ import 'package:tday/core/platform/platform.dart';
 import 'package:tday/core/platform/whisper_stt_service.dart';
 import 'package:tday/features/home/data/diary_generator.dart';
 import 'package:tday/features/home/data/voice_lifelog_coordinator.dart';
+import 'package:tday/features/pairing/data/collected_data_ingest.dart';
 import 'package:tday/features/pairing/data/lan_client_controller.dart';
 import 'package:tday/features/pairing/data/lan_hub_controller.dart';
 import 'package:tday/features/pairing/data/lan_providers.dart';
@@ -462,5 +463,42 @@ void main() {
     expect(result.isUserEdited, isTrue);
     expect(result.pendingAiDraftText, contains('저녁 장보기 메모'));
     expect(result.sourceFingerprint, isNotNull);
+  });
+
+  test('ingestCollectedData syncs listVoiceChunks into store and preserves transcribedAtUtc', () async {
+    final store = TdayStore(seed: false);
+    final bridge = SimulatedCollectorBridge();
+    final startedAt = DateTime.utc(2026, 12, 25, 8, 30);
+    final rawOpus = Uint8List.fromList([1, 2, 3, 4]);
+    final audioSha = VoiceDeletionPolicy.sha256Hex(rawOpus);
+
+    bridge.seedVoiceChunk({
+      'chunkId': 'watch_chunk_1',
+      'sessionId': 'sess_1',
+      'chunkSeq': 1,
+      'captureMode': 'vad',
+      'startedAtUtcMs': startedAt.millisecondsSinceEpoch,
+      'durationMs': 15000,
+      'byteSize': 128,
+      'audioByteSize': rawOpus.length,
+      'audioSha256': audioSha,
+      'sha256': audioSha,
+      'keyVersion': 1,
+      'epoch': 1,
+      'syncState': 'onPhone',
+    }, rawOpus);
+
+    await ingestCollectedData(store, bridge);
+    expect(store.voiceChunks.length, 1);
+    expect(store.voiceChunks.first.id, 'watch_chunk_1');
+    expect(store.voiceChunks.first.syncState, VoiceSyncState.onPhone);
+
+    final transcribedAt = DateTime.utc(2026, 12, 25, 9, 0);
+    store.markVoiceChunkTranscribed('watch_chunk_1', transcribedAt);
+
+    // Re-ingest when native bridge still reports onPhone -> store keeps transcribedAtUtc
+    await ingestCollectedData(store, bridge);
+    expect(store.voiceChunks.first.isTranscribed, isTrue);
+    expect(store.voiceChunks.first.transcribedAtUtc, transcribedAt);
   });
 }

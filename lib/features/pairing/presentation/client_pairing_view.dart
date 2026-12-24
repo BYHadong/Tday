@@ -26,10 +26,15 @@ class ClientPairingView extends ConsumerWidget {
       child: Padding(
         padding: const EdgeInsets.all(TdaySpace.s16),
         child: hub == null
-            ? _UnpairedBody(isBusy: isBusy, actions: actions)
+            ? _UnpairedBody(
+                isBusy: isBusy,
+                voiceChunkCount: store.voiceChunks.length,
+                actions: actions,
+              )
             : _PairedBody(
                 hub: hub,
                 queueCount: store.pendingQueueCount,
+                voiceChunkCount: store.voiceChunks.length,
                 nowUtc: ref.read(lanClockProvider)(),
                 isBusy: isBusy,
                 actions: actions,
@@ -102,9 +107,14 @@ class _ClientActions {
 }
 
 class _UnpairedBody extends StatelessWidget {
-  const _UnpairedBody({required this.isBusy, required this.actions});
+  const _UnpairedBody({
+    required this.isBusy,
+    required this.voiceChunkCount,
+    required this.actions,
+  });
 
   final bool isBusy;
+  final int voiceChunkCount;
   final _ClientActions actions;
 
   @override
@@ -114,6 +124,10 @@ class _UnpairedBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (voiceChunkCount > 0) ...[
+          _WatchInboxBanner(voiceChunkCount: voiceChunkCount),
+          const SizedBox(height: TdaySpace.s12),
+        ],
         Icon(Icons.qr_code_scanner, size: _heroIcon, color: scheme.primary),
         const SizedBox(height: TdaySpace.s12),
         Text(
@@ -149,6 +163,7 @@ class _PairedBody extends StatelessWidget {
   const _PairedBody({
     required this.hub,
     required this.queueCount,
+    required this.voiceChunkCount,
     required this.nowUtc,
     required this.isBusy,
     required this.actions,
@@ -156,6 +171,7 @@ class _PairedBody extends StatelessWidget {
 
   final PairedDevice hub;
   final int queueCount;
+  final int voiceChunkCount;
   final DateTime nowUtc;
   final bool isBusy;
   final _ClientActions actions;
@@ -168,6 +184,10 @@ class _PairedBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (voiceChunkCount > 0) ...[
+          _WatchInboxBanner(voiceChunkCount: voiceChunkCount),
+          const SizedBox(height: TdaySpace.s12),
+        ],
         Text(PairingStrings.syncTitle, style: text.titleMedium),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -201,6 +221,49 @@ class _PairedBody extends StatelessWidget {
           label: const Text(PairingStrings.rescanQr),
         ),
       ],
+    );
+  }
+}
+
+class _WatchInboxBanner extends StatelessWidget {
+  const _WatchInboxBanner({required this.voiceChunkCount});
+
+  final int voiceChunkCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(TdaySpace.s12),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(TdaySpace.s12),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.watch, color: scheme.primary),
+          const SizedBox(width: TdaySpace.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '워치 수신 음성 $voiceChunkCount건 보관 중',
+                  style: text.titleSmall?.tabular,
+                ),
+                const SizedBox(height: TdaySpace.s4),
+                Text(
+                  'PC와 동기화하면 자동 전사 후 일기가 생성됩니다.',
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

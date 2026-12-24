@@ -52,6 +52,28 @@ Future<void> ingestCollectedData(
   _draftPaymentsFromNotifications(store, prefs);
   store.markAllNotificationsParsed();
   await bridge.clearQueuedNotifications();
+
+  final rawVoiceChunks = await bridge.listVoiceChunks();
+  for (final raw in rawVoiceChunks) {
+    final incoming = VoiceCaptureChunk.fromJson(raw);
+    if (incoming.id.isEmpty) continue;
+    final existing = store.allVoiceChunks
+        .where((c) => c.id == incoming.id)
+        .firstOrNull;
+    if (existing != null && existing.isTranscribed && !incoming.isTranscribed) {
+      store.upsertVoiceChunk(
+        incoming.copyWith(
+          transcribedAtUtc: existing.transcribedAtUtc,
+          syncState: existing.isDeleted
+              ? VoiceSyncState.revoked
+              : VoiceSyncState.transcribed,
+          isDeleted: existing.isDeleted,
+        ),
+      );
+    } else {
+      store.upsertVoiceChunk(incoming);
+    }
+  }
 }
 
 void _draftPaymentsFromNotifications(

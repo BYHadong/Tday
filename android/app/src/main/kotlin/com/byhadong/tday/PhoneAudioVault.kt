@@ -157,6 +157,7 @@ class PhoneAudioVault(private val context: Context) {
             state.chunks[chunkId] = record
             saveIndexLocked(state)
         }
+        onChunkSealedListener?.invoke(chunkId)
         return record
     }
 
@@ -364,6 +365,9 @@ class PhoneAudioVault(private val context: Context) {
         private const val KEY_ALIAS = "tday_phone_audio_master_v1"
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val KEEP_7_DAYS_MS = 7L * 24L * 60L * 60L * 1000L
+
+        @Volatile
+        var onChunkSealedListener: ((String) -> Unit)? = null
 
         fun sha256Hex(bytes: ByteArray): String {
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes)

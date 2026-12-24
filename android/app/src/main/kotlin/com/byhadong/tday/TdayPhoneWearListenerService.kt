@@ -5,6 +5,9 @@ import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.ChannelClient
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -16,9 +19,9 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
 /**
- * Receives `/voice/chunk` streams and `/voice/revoke_recent` commands from the
- * Wear OS companion (`:wear`), seals audio into [PhoneAudioVault], and replies
- * with `/voice/ack` or `/voice/transcribed`.
+ * Receives `/voice/chunk` ChannelClient streams, `/voice/chunk_asset/*` DataClient
+ * fallback items, and `/voice/revoke_recent` commands from the Wear OS companion (`:wear`),
+ * seals audio into [PhoneAudioVault], and replies with `/voice/ack` or `/voice/transcribed`.
  */
 class TdayPhoneWearListenerService : WearableListenerService() {
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -27,6 +30,54 @@ class TdayPhoneWearListenerService : WearableListenerService() {
         if (channel.path != PATH_VOICE_CHUNK) return
         ioExecutor.execute {
             handleIncomingChunk(channel)
+        }
+    }
+
+    override fun onDataChanged(dataEvents: DataEventBuffer) {
+        val pendingItems = mutableListOf<Pair<String?, org.json.JSONObject>>()
+        val assetRefs = mutableListOf<com.google.android.gms.wearable.Asset>()
+
+        for (event in dataEvents) {
+            if (event.type != DataEvent.TYPE_CHANGED) continue
+            val item = event.dataItem
+            val path = item.uri.path ?: continue
+            if (!path.startsWith(PATH_VOICE_CHUNK_ASSET_PREFIX)) continue
+            val dataMap = DataMapItem.fromDataItem(item).dataMap
+            val asset = dataMap.getAsset("audio") ?: continue
+            val header = JSONObject().apply {
+                put("chunkId", dataMap.getString("chunkId") ?: "")
+                put("sessionId", dataMap.getString("sessionId") ?: "")
+                put("chunkSeq", dataMap.getInt("chunkSeq", 0))
+                put("captureMode", dataMap.getString("captureMode") ?: "vad")
+                put("startedAtUtcMs", dataMap.getLong("startedAtUtcMs", System.currentTimeMillis()))
+                put("durationMs", dataMap.getLong("durationMs", 0L))
+                put("byteSize", dataMap.getLong("byteSize", 0L))
+                put("audioByteSize", dataMap.getLong("audioByteSize", 0L))
+                put("audioSha256", dataMap.getString("audioSha256") ?: "")
+                put("sha256", dataMap.getString("sha256") ?: "")
+                put("keyVersion", dataMap.getInt("keyVersion", 1))
+                put("epoch", dataMap.getLong("epoch", 0L))
+            }
+            pendingItems.add(item.uri.host to header)
+            assetRefs.add(asset)
+        }
+
+        if (pendingItems.isEmpty()) return
+        ioExecutor.execute {
+            val dataClient = Wearable.getDataClient(applicationContext)
+            val vault = PhoneAudioVault(applicationContext)
+            for (i in pendingItems.indices) {
+                val (sourceNodeId, header) = pendingItems[i]
+                val asset = assetRefs[i]
+                try {
+                    val fd = Tasks.await(dataClient.getFdForAsset(asset))
+                    val audioBytes = fd.inputStream.use { readAll(it) }
+                    val record = vault.sealChunk(header, audioBytes)
+                    sendAckToWatch(sourceNodeId, record)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to ingest DataItem voice chunk: ${e.javaClass.simpleName}")
+                }
+            }
         }
     }
 
@@ -70,26 +121,47 @@ class TdayPhoneWearListenerService : WearableListenerService() {
 
                 val vault = PhoneAudioVault(applicationContext)
                 val record = vault.sealChunk(header, audioBytes)
-
-                val ack = JSONObject().apply {
-                    put("chunkId", record.chunkId)
-                    put("sha256", record.sha256)
-                    put("audioSha256", record.audioSha256)
-                    put("leaseDurationMs", DEFAULT_LEASE_MS)
-                }
-                Tasks.await(
-                    Wearable.getMessageClient(applicationContext).sendMessage(
-                        channel.nodeId,
-                        PATH_VOICE_ACK,
-                        ack.toString().toByteArray(Charsets.UTF_8),
-                    ),
-                )
+                sendAckToWatch(channel.nodeId, record)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to receive voice chunk: ${e.javaClass.simpleName}")
         } finally {
             try {
                 Tasks.await(channelClient.close(channel))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun sendAckToWatch(preferredNodeId: String?, record: PhoneAudioVault.ChunkRecord) {
+        val ackBytes = JSONObject().apply {
+            put("chunkId", record.chunkId)
+            put("sha256", record.sha256)
+            put("audioSha256", record.audioSha256)
+            put("leaseDurationMs", DEFAULT_LEASE_MS)
+        }.toString().toByteArray(Charsets.UTF_8)
+
+        val messageClient = Wearable.getMessageClient(applicationContext)
+        val targets = linkedSetOf<String>()
+        if (!preferredNodeId.isNullOrBlank()) {
+            targets.add(preferredNodeId)
+        }
+        try {
+            val capInfo = Tasks.await(
+                Wearable.getCapabilityClient(applicationContext)
+                    .getCapability(WATCH_CAPABILITY, CapabilityClient.FILTER_REACHABLE),
+            )
+            capInfo.nodes.forEach { targets.add(it.id) }
+        } catch (_: Exception) {
+        }
+        try {
+            val connected = Tasks.await(Wearable.getNodeClient(applicationContext).connectedNodes)
+            connected.forEach { targets.add(it.id) }
+        } catch (_: Exception) {
+        }
+        for (nodeId in targets) {
+            try {
+                Tasks.await(messageClient.sendMessage(nodeId, PATH_VOICE_ACK, ackBytes))
             } catch (_: Exception) {
             }
         }
@@ -125,6 +197,7 @@ class TdayPhoneWearListenerService : WearableListenerService() {
     companion object {
         private const val TAG = "TdayPhoneWearListener"
         private const val PATH_VOICE_CHUNK = "/voice/chunk"
+        private const val PATH_VOICE_CHUNK_ASSET_PREFIX = "/voice/chunk_asset/"
         private const val PATH_VOICE_ACK = "/voice/ack"
         private const val PATH_VOICE_TRANSCRIBED = "/voice/transcribed"
         private const val PATH_REVOKE_RECENT = "/voice/revoke_recent"

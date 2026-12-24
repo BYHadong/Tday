@@ -30,6 +30,8 @@ class TdayApp extends ConsumerStatefulWidget {
 }
 
 class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
+  StreamSubscription<String>? _watchChunkSub;
+
   @override
   void initState() {
     super.initState();
@@ -39,11 +41,12 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
     if (ref.read(lanRoleProvider) == LanRole.hub) {
       Future.microtask(() => ref.read(lanHubProvider.notifier).start());
     } else if (ref.read(lanRoleProvider) == LanRole.client) {
+      final bridge = ref.read(collectorBridgeProvider);
+      _watchChunkSub = bridge.onWatchVoiceChunkReceived.listen((_) {
+        unawaited(ingestCollectedData(ref.read(tdayStoreProvider), bridge));
+      });
       Future.microtask(() async {
-        await ingestCollectedData(
-          ref.read(tdayStoreProvider),
-          ref.read(collectorBridgeProvider),
-        );
+        await ingestCollectedData(ref.read(tdayStoreProvider), bridge);
         if (ref.read(lanClientProvider.notifier).pairedHub != null) {
           unawaited(ref.read(lanClientProvider.notifier).syncNow());
         }
@@ -58,6 +61,7 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _watchChunkSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

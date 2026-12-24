@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/services.dart';
@@ -53,6 +54,9 @@ abstract interface class CollectorPlatformBridge {
     required String body,
   });
 
+  /// Broadcast stream emitting `chunkId` whenever the phone seals a watch chunk.
+  Stream<String> get onWatchVoiceChunkReceived;
+
   /// Lists encrypted voice chunks stored in Android `PhoneAudioVault`.
   Future<List<Map<String, Object?>>> listVoiceChunks();
 
@@ -77,11 +81,27 @@ abstract interface class CollectorPlatformBridge {
 /// MethodChannel-backed [CollectorPlatformBridge] for Android.
 class MethodChannelCollectorBridge implements CollectorPlatformBridge {
   MethodChannelCollectorBridge({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel(channelName);
+    : _channel = channel ?? const MethodChannel(channelName) {
+    _channel.setMethodCallHandler(_handleMethodCall);
+  }
 
   static const String channelName = 'com.byhadong.tday/collector';
 
   final MethodChannel _channel;
+  final StreamController<String> _watchChunkController =
+      StreamController<String>.broadcast();
+
+  @override
+  Stream<String> get onWatchVoiceChunkReceived => _watchChunkController.stream;
+
+  Future<Object?> _handleMethodCall(MethodCall call) async {
+    if (call.method == 'onWatchVoiceChunkReceived') {
+      final args = call.arguments;
+      final chunkId = args is Map ? (args['chunkId'] as String? ?? '') : '';
+      _watchChunkController.add(chunkId);
+    }
+    return null;
+  }
 
   @override
   Future<bool> isNotificationListenerEnabled() async {
@@ -507,6 +527,11 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
   final List<Map<String, Object?>> _voiceChunks = [];
   final Map<String, Uint8List> _voiceChunkBytes = {};
   final Set<String> _processedRevokes = {};
+  final StreamController<String> _watchChunkController =
+      StreamController<String>.broadcast();
+
+  @override
+  Stream<String> get onWatchVoiceChunkReceived => _watchChunkController.stream;
 
   void seedVoiceChunk(Map<String, Object?> meta, Uint8List audioBytes) {
     final id = (meta['chunkId'] ?? meta['id']) as String? ?? '';
@@ -514,6 +539,7 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
     _voiceChunks.removeWhere((c) => (c['chunkId'] ?? c['id']) == id);
     _voiceChunks.add(Map<String, Object?>.from(meta));
     _voiceChunkBytes[id] = Uint8List.fromList(audioBytes);
+    _watchChunkController.add(id);
   }
 
   @override

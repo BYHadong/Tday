@@ -150,10 +150,19 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(
+        val collectorChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CHANNEL_NAME
-        ).setMethodCallHandler { call, result ->
+        )
+        PhoneAudioVault.onChunkSealedListener = { chunkId ->
+            runOnUiThread {
+                collectorChannel.invokeMethod(
+                    "onWatchVoiceChunkReceived",
+                    mapOf("chunkId" to chunkId),
+                )
+            }
+        }
+        collectorChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "isNotificationListenerEnabled" -> {
                     val enabled = Settings.Secure.getString(
@@ -405,6 +414,11 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onDestroy() {
+        PhoneAudioVault.onChunkSealedListener = null
+        super.onDestroy()
     }
 
     override fun onResume() {
