@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -13,12 +14,14 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleService
-import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -31,8 +34,9 @@ import kotlin.math.sqrt
  * Optional Phone-side 2-Stage Gated VAD voice collector (offloads watch battery
  * during long stationary meetings/desk work and seals chunks directly into [PhoneAudioVault]).
  */
-class TdayPhoneVoiceRecorderService : LifecycleService() {
+class TdayPhoneVoiceRecorderService : Service() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var mediaRecorder: MediaRecorder? = null
     private var sentinelRecord: AudioRecord? = null
     private var currentRawFile: File? = null
@@ -48,8 +52,11 @@ class TdayPhoneVoiceRecorderService : LifecycleService() {
         ensureChannel()
     }
 
+    override fun onBind(intent: Intent?): IBinder? = null
+
     override fun onDestroy() {
         workerJob?.cancel()
+        serviceScope.cancel()
         releaseRecorder()
         releaseSentinel()
         isRecordingState = false
@@ -87,7 +94,7 @@ class TdayPhoneVoiceRecorderService : LifecycleService() {
         }
 
         workerJob?.cancel()
-        workerJob = lifecycleScope.launch(Dispatchers.Default) {
+        workerJob = serviceScope.launch {
             while (isActive && isRecordingState) {
                 if (mediaRecorder == null) {
                     val now = System.currentTimeMillis()
