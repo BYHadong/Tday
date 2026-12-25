@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -553,6 +554,14 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                       TextField(
                         key: const ValueKey('category_editor_name_field'),
                         controller: _editorNameCtrl,
+                        maxLength: 24,
+                        maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                        buildCounter: (
+                          _, {
+                          required currentLength,
+                          required isFocused,
+                          maxLength,
+                        }) => null,
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           hintText: '카테고리 이름 입력',
@@ -1128,6 +1137,14 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
             children: [
               TextField(
                 controller: _nameController,
+                maxLength: 24,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 onChanged: (_) => setState(() {}),
                 decoration: TdayAuthoringInputDecoration.of(
                   context,

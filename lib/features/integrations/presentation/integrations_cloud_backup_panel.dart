@@ -7,10 +7,10 @@ import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_target.dart';
 import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
-import '../../../core/platform/local_backup_service.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../core/widgets/tday_snackbar.dart';
 import '../../../theme/tday_theme.dart';
+import '../../cloud_backup/presentation/cloud_backup_dialogs.dart';
 
 /// Unified Cloud Backup & 2-Step Encrypted Restore panel embedded in
 /// `IntegrationAppDetailView` for Google Drive and Microsoft OneDrive.
@@ -116,208 +116,33 @@ class _IntegrationsCloudBackupPanelState
   }
 
   Future<void> _showPassphraseDialog() async {
-    final passController = TextEditingController();
-    final confirmController = TextEditingController();
-    String? errorText;
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('백업 암호 설정'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('백업 파일은 이 암호로 암호화됩니다. 암호를 잃어버리면 백업을 복구할 수 없습니다.'),
-              const SizedBox(height: TdaySpace.s8),
-              TextField(
-                controller: passController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '백업 암호 (8자 이상)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: TdaySpace.s8),
-              TextField(
-                controller: confirmController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '백업 암호 확인',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (errorText != null) ...[
-                const SizedBox(height: TdaySpace.s4),
-                Text(
-                  errorText!,
-                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('취소'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final p1 = passController.text;
-                final p2 = confirmController.text;
-                if (p1.length < 8) {
-                  setDialogState(() => errorText = '암호는 8자 이상이어야 합니다.');
-                  return;
-                }
-                if (p1 != p2) {
-                  setDialogState(() => errorText = '암호가 일치하지 않습니다.');
-                  return;
-                }
-                await ref
-                    .read(cloudBackupSchedulerProvider.notifier)
-                    .setPassphrase(p1);
-                if (ctx.mounted) Navigator.of(ctx).pop(true);
-              },
-              child: const Text('저장'),
-            ),
-          ],
-        ),
-      ),
+    final saved = await CloudBackupPassphraseDialog.show(
+      context,
+      onSave: (passphrase) => ref
+          .read(cloudBackupSchedulerProvider.notifier)
+          .setPassphrase(passphrase),
     );
-    passController.dispose();
-    confirmController.dispose();
-
     if (saved == true && mounted) {
       showTdaySnackBar(context, message: '백업 암호가 저장되었습니다.');
     }
   }
 
   Future<void> _startThreeStepRestore(CloudBackupSnapshot snapshot) async {
-    final passController = TextEditingController();
-    String? step2Error;
-    BackupRestorePreview? preview;
-    var isDecrypting = false;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          if (preview == null) {
-            return AlertDialog(
-              title: const Text('백업 복원 (1/2단계)'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('스냅샷: ${snapshot.name}'),
-                  const SizedBox(height: TdaySpace.s8),
-                  TextField(
-                    controller: passController,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: '백업 암호 입력',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  if (step2Error != null) ...[
-                    const SizedBox(height: TdaySpace.s4),
-                    Text(
-                      step2Error!,
-                      style: TextStyle(color: Theme.of(ctx).colorScheme.error),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isDecrypting
-                      ? null
-                      : () => Navigator.of(ctx).pop(false),
-                  child: const Text('취소'),
-                ),
-                FilledButton(
-                  onPressed: isDecrypting
-                      ? null
-                      : () async {
-                          setDialogState(() {
-                            isDecrypting = true;
-                            step2Error = null;
-                          });
-                          try {
-                            final result = await ref
-                                .read(cloudBackupSchedulerProvider.notifier)
-                                .downloadAndPreview(
-                                  targetId: widget.target,
-                                  snapshotId: snapshot.id,
-                                  passphrase: passController.text,
-                                );
-                            setDialogState(() {
-                              preview = result;
-                              isDecrypting = false;
-                            });
-                          } on LocalBackupException {
-                            setDialogState(() {
-                              step2Error = '암호가 올바르지 않거나 파일이 손상되었습니다.';
-                              isDecrypting = false;
-                            });
-                          } on CloudBackupException catch (e) {
-                            setDialogState(() {
-                              step2Error = e.message;
-                              isDecrypting = false;
-                            });
-                          } catch (e) {
-                            setDialogState(() {
-                              step2Error = '복원 준비 실패: $e';
-                              isDecrypting = false;
-                            });
-                          }
-                        },
-                  child: isDecrypting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('복호화 및 미리보기'),
-                ),
-              ],
-            );
-          }
-
-          final p = preview!;
-          return AlertDialog(
-            title: const Text('백업 복원 확인 (2/2단계)'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('생성 시각: ${p.createdAtUtc.toLocal()}'),
-                Text('포함된 레코드: ${p.recordCount}개'),
-                const SizedBox(height: TdaySpace.s8),
-                const Text('복원을 진행하면 현재 로컬 데이터가 이 백업으로 대체됩니다.'),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('취소'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('복원 실행'),
-              ),
-            ],
-          );
-        },
-      ),
+    final preview = await ThreeStepRestoreDialog.show(
+      context,
+      snapshot: snapshot,
+      onDecryptAndPreview: (passphrase) => ref
+          .read(cloudBackupSchedulerProvider.notifier)
+          .downloadAndPreview(
+            targetId: widget.target,
+            snapshotId: snapshot.id,
+            passphrase: passphrase,
+          ),
     );
-    passController.dispose();
-
-    if (confirmed == true && preview != null) {
+    if (preview != null) {
       await ref
           .read(cloudBackupSchedulerProvider.notifier)
-          .restoreFromPreview(preview!);
+          .restoreFromPreview(preview);
       if (mounted) {
         showTdaySnackBar(context, message: '백업에서 데이터를 복원했습니다.');
       }
@@ -446,12 +271,23 @@ class _IntegrationsCloudBackupPanelState
                   children: [
                     const Text('보관 개수: '),
                     DropdownButton<int>(
-                      value: backupState.retentionCount,
-                      items: const [3, 5, 7, 14, 30]
+                      value:
+                          const [
+                            0,
+                            7,
+                            14,
+                            30,
+                          ].contains(backupState.retentionCount)
+                          ? backupState.retentionCount
+                          : 0,
+                      items: const [0, 7, 14, 30]
                           .map(
                             (n) => DropdownMenuItem<int>(
                               value: n,
-                              child: Text('$n개', style: tt.bodyMedium?.tabular),
+                              child: Text(
+                                n == 0 ? '무제한' : '$n개',
+                                style: tt.bodyMedium?.tabular,
+                              ),
                             ),
                           )
                           .toList(),

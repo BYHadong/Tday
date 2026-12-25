@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -66,10 +67,20 @@ class HomeScreen extends ConsumerWidget {
     void openStats() => context.push(TdayRoute.stats);
     void openCalendar() => context.go(TdayRoute.calendar);
     void openSubscriptions() => context.go(TdayRoute.ledger);
-    void openDiary() => showTdayAuthoringModal<void>(
-      context: context,
-      builder: (_) => DiaryDetailSheet(initialDate: dayStart),
+    final allowLlm = canUseLlm(
+      store.llmConfig,
+      isDesktopPlatform:
+          !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux),
     );
+    final openDiary = allowLlm
+        ? () => showTdayAuthoringModal<void>(
+            context: context,
+            builder: (_) => DiaryDetailSheet(initialDate: dayStart),
+          )
+        : null;
     void selectDate(DateTime d) {
       final norm = DateTime(d.year, d.month, d.day);
       if (norm == todayStart) {
@@ -300,7 +311,7 @@ class HomeScreen extends ConsumerWidget {
                 onOpenSearch: () => context.push(TdayRoute.search),
                 onOpenPairing: () => context.push(TdayRoute.pairing),
               ),
-              if (width >= 600)
+              if (width >= 600 && allowLlm)
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: TdaySpace.s16),
                   child: HomeDiaryBriefingCard(),

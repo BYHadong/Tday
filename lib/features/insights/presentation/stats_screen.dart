@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
+import '../../../core/domain/system_models.dart' show canUseLlm;
 import '../../../core/navigation/navigation.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
@@ -150,14 +151,18 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               if (insights.isNotEmpty &&
-                                  (isWide ||
-                                      (!kIsWeb &&
-                                          (defaultTargetPlatform ==
-                                                  TargetPlatform.windows ||
-                                              defaultTargetPlatform ==
-                                                  TargetPlatform.macOS ||
-                                              defaultTargetPlatform ==
-                                                  TargetPlatform.linux)))) ...[
+                                  canUseLlm(
+                                    _store.llmConfig,
+                                    isDesktopPlatform:
+                                        isWide ||
+                                        (!kIsWeb &&
+                                            (defaultTargetPlatform ==
+                                                    TargetPlatform.windows ||
+                                                defaultTargetPlatform ==
+                                                    TargetPlatform.macOS ||
+                                                defaultTargetPlatform ==
+                                                    TargetPlatform.linux)),
+                                  )) ...[
                                 _LeakInsightSection(insights: insights),
                                 const SizedBox(height: TdaySpace.s16),
                               ],

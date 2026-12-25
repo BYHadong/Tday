@@ -727,18 +727,40 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
     return out;
   }
 
-  bool _phoneVadRecording = false;
+  String _phoneVadState = 'off';
+  bool _watchVadActive = false;
+  int? _watchBatteryPct;
+
+  /// Updates simulated Watch VAD state and runs baton-pass transitions.
+  void setWatchVadState({required bool active, int? batteryPct}) {
+    _watchVadActive = active;
+    if (batteryPct != null && batteryPct >= 0 && batteryPct <= 100) {
+      _watchBatteryPct = batteryPct;
+    }
+    if (_phoneVadState == 'armed_standby' && !active) {
+      _phoneVadState = 'recording';
+    } else if (_phoneVadState == 'recording' && active) {
+      _phoneVadState = 'armed_standby';
+    }
+  }
 
   @override
   Future<Map<String, Object?>> getPhoneVoiceCaptureStatus() async => {
-    'isRecording': _phoneVadRecording,
+    'isRecording': _phoneVadState == 'recording',
     'isSpeechActive': false,
     'savedChunkCount': _voiceChunks.length,
+    'vadState': _phoneVadState,
+    'watchVadActive': _watchVadActive,
+    'watchBatteryPct': _watchBatteryPct,
   };
 
   @override
   Future<Map<String, Object?>> togglePhoneVoiceCapture() async {
-    _phoneVadRecording = !_phoneVadRecording;
+    if (_phoneVadState == 'off') {
+      _phoneVadState = _watchVadActive ? 'armed_standby' : 'recording';
+    } else {
+      _phoneVadState = 'off';
+    }
     return getPhoneVoiceCaptureStatus();
   }
 

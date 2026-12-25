@@ -53,6 +53,7 @@ class _FakeCloudLlm implements CloudLlmClient {
     required String userPrompt,
     double temperature = 0.3,
     int maxTokens = 1024,
+    bool jsonMode = false,
   }) async {
     if (fail) throw const CloudLlmException('rate limit', isRateLimit: true);
     return '클라우드 응답';

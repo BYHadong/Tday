@@ -106,7 +106,7 @@ class CloudBackupState {
     this.driveEnabled = false,
     this.oneDriveEnabled = false,
     this.frequency = CloudBackupFrequency.daily,
-    this.retentionCount = 7,
+    this.retentionCount = 0,
     this.hasPassphrase = false,
     this.isBackingUp = false,
     this.loaded = false,
@@ -195,10 +195,8 @@ class CloudBackupScheduler extends Notifier<CloudBackupState> {
             (f) => f.name == freqName,
             orElse: () => CloudBackupFrequency.daily,
           );
-          final retention = (decoded['retentionCount'] as int? ?? 7).clamp(
-            1,
-            30,
-          );
+          final rawRetention = decoded['retentionCount'] as int? ?? 0;
+          final retention = rawRetention <= 0 ? 0 : rawRetention.clamp(1, 30);
           final rawStatuses = decoded['statuses'];
           final statuses = <CloudBackupTargetId, CloudBackupTargetStatus>{};
           if (rawStatuses is Map<String, Object?>) {
@@ -287,7 +285,8 @@ class CloudBackupScheduler extends Notifier<CloudBackupState> {
 
   Future<void> setRetentionCount(int count) async {
     await ensureLoaded();
-    state = state.copyWith(retentionCount: count.clamp(1, 30));
+    final nextCount = count <= 0 ? 0 : count.clamp(1, 30);
+    state = state.copyWith(retentionCount: nextCount);
     await _persistMeta();
   }
 
@@ -444,6 +443,7 @@ class CloudBackupScheduler extends Notifier<CloudBackupState> {
   }
 
   Future<void> _pruneOldSnapshots(CloudBackupTarget target) async {
+    if (state.retentionCount <= 0) return;
     final snapshots = await target.list();
     if (snapshots.length <= state.retentionCount) return;
     final toDelete = snapshots.skip(state.retentionCount);

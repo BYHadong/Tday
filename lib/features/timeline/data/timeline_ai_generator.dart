@@ -44,11 +44,12 @@ class TimelineAiGenerator {
   final DateTime Function() _clock;
 
   static const String systemPrompt =
-      '당신은 사용자의 하루 기록을 시간순 타임라인 일과 블록 JSON 배열로 정리하는 도우미입니다.\n'
-      '반드시 아래 JSON 배열만 출력하세요 (마크다운/설명 금지):\n'
-      '[{"title":"...","start":"HH:mm","end":"HH:mm","categoryId":"cat_work","note":"...","paymentIds":["..."]}]\n'
+      '당신은 사용자의 하루 기록을 시간순 타임라인 일과 블록 JSON으로 정리하는 도우미입니다.\n'
+      '반드시 아래 스키마의 JSON 객체만 출력하세요 (마크다운/코드펜스/설명 금지):\n'
+      '{"blocks":[{"title":"...","start":"HH:mm","end":"HH:mm","categoryId":"cat_work","note":"...","paymentIds":["..."]}]}\n'
       '허용 categoryId: cat_work, cat_study, cat_exercise, cat_sleep, cat_transport, cat_food, cat_cafe, cat_culture, cat_health, cat_other.\n'
       '제공된 기록(음성 전사, 방문 장소, 결제 알림, 메모, 할 일) 외의 사실은 지어내지 마세요.\n'
+      '민감한 개인식별정보(카드번호, 계좌번호, 전화번호 등)는 출력에 포함하지 마세요.\n'
       '한국어로 간결하고 명확한 제목을 붙이세요.';
 
   static const Set<String> _validCategoryIds = {
@@ -193,18 +194,20 @@ class TimelineAiGenerator {
       systemPrompt: systemPrompt,
       userPrompt:
           '날짜: $dateKey\n\n아래 기록을 시간순 타임라인 JSON 배열로 정리해 주세요.\n$sourceSummary',
-      heuristicFallback: () => jsonEncode([
-        for (final d in heuristicDrafts)
-          {
-            'title': d.title,
-            'start': _hhmm(d.startLocal),
-            'end': _hhmm(d.endLocal),
-            'categoryId': d.categoryId,
-            'note': d.note,
-            'paymentIds': d.paymentIds,
-          },
-      ]),
-      temperature: 0.2,
+      heuristicFallback: () => jsonEncode({
+        'blocks': [
+          for (final d in heuristicDrafts)
+            {
+              'title': d.title,
+              'start': _hhmm(d.startLocal),
+              'end': _hhmm(d.endLocal),
+              'categoryId': d.categoryId,
+              'note': d.note,
+              'paymentIds': d.paymentIds,
+            },
+        ],
+      }),
+      temperature: 0.15,
       maxTokens: 1200,
       formatJson: true,
       onProgress: onProgress,

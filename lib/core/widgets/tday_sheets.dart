@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart';
@@ -170,6 +171,14 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
                 autofocus: true,
                 minLines: 2,
                 maxLines: null,
+                maxLength: 300,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 keyboardType: TextInputType.multiline,
                 onChanged: (_) => setState(() {}),
                 decoration:

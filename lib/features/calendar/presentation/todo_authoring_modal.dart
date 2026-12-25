@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -427,6 +428,14 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
             children: [
               TextField(
                 controller: _titleCtrl,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '예: 물프 발표 슬라이드 점검',
@@ -436,6 +445,14 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
                 const SizedBox(height: TdaySpace.s8),
                 TextField(
                   controller: _memoCtrl,
+                  maxLength: 1000,
+                  maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                  buildCounter: (
+                    _, {
+                    required currentLength,
+                    required isFocused,
+                    maxLength,
+                  }) => null,
                   decoration: TdayAuthoringInputDecoration.of(
                     context,
                     hintText: '장소 또는 메모를 입력하세요',
@@ -518,6 +535,14 @@ class _TodoAuthoringModalState extends ConsumerState<TodoAuthoringModal> {
                 const SizedBox(height: TdaySpace.s8),
                 TextField(
                   controller: _unitCtrl,
+                  maxLength: 24,
+                  maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                  buildCounter: (
+                    _, {
+                    required currentLength,
+                    required isFocused,
+                    maxLength,
+                  }) => null,
                   decoration: TdayAuthoringInputDecoration.of(context)
                       .copyWith(labelText: '목표 단위 (예: 2L, 30분)'),
                 ),

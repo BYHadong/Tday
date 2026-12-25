@@ -37,6 +37,8 @@ param(
   [string]$DefinesFile = 'dart_defines.local.json',
   # Optional markdown file inserted under "## 새로운 기능".
   [string]$ChangelogFile,
+  # Optional Wear OS APK path (e.g. from watch-app :wear:assembleRelease) to include in the release.
+  [string]$WearApkPath,
   # Build and check everything, but do not create the GitHub release.
   [switch]$DryRun
 )
@@ -196,6 +198,15 @@ New-Item -ItemType Directory -Force $outDir -ErrorAction Stop | Out-Null
 $assets = @()
 if ($buildAndroid) { $assets += Build-Android $outDir $flutterArgs }
 if ($buildWindows) { $assets += Build-Windows $outDir $flutterArgs }
+if ($WearApkPath) {
+  if (-not (Test-Path $WearApkPath)) { Stop-Release "Wear APK not found: $WearApkPath" }
+  $wearDn = Get-ApkSignerDn $WearApkPath
+  if ($wearDn -and $wearDn -match 'Android Debug') {
+    Stop-Release "Wear APK is signed with the debug key ($wearDn)."
+  }
+  if ($wearDn) { Write-Host "Wear APK signed by: $wearDn" -ForegroundColor Green }
+  $assets += (Resolve-Path $WearApkPath).Path
+}
 
 # 3. Notes -------------------------------------------------------------------
 $fileLines = @()
@@ -206,7 +217,10 @@ foreach ($asset in $assets) {
   $sha = (Get-FileHash $asset -Algorithm SHA256).Hash
   $size = '{0:N0}' -f $item.Length
   $shaLines += "- ``$($item.Name)``: ``$sha``"
-  if ($item.Extension -eq '.apk') {
+  if ($item.Name -match 'wear.*\.apk$') {
+    $fileLines += "- ``$($item.Name)``: Wear OS 컴패니언 릴리스 APK (``$size`` bytes)"
+    $installLines += "- **Wear OS**: 워치 개발자 옵션 → 무선 디버깅 활성화 후 ``adb connect <워치_IP>:<포트> && adb install $($item.Name)``로 설치합니다."
+  } elseif ($item.Extension -eq '.apk') {
     $fileLines += "- ``$($item.Name)``: Android용 릴리스 APK (``$size`` bytes)"
     $installLines += "- **Android**: ``$($item.Name)``를 다운로드해 설치합니다. v0.1.1 이후 버전을 설치했다면 그대로 업데이트됩니다. v0.1(디버그 서명)을 설치했다면 기존 앱을 삭제한 뒤 설치해 주세요. Play 프로텍트 경고가 뜨면 ""세부정보 더보기 → 무시하고 설치""를 선택합니다."
   } else {

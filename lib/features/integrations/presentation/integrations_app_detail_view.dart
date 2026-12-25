@@ -76,8 +76,20 @@ class _IntegrationAppDetailViewState
 
   _AppSpec get _spec => _appSpecFor(widget.appId);
 
-  bool _isEnabled(TdayStore store, LlmRuntimeState llmRuntime) {
+  bool _hasLocalAccount() {
     return switch (widget.appId) {
+      IntegrationAppId.googleDrive ||
+      IntegrationAppId.googleCalendar ||
+      IntegrationAppId.googleTasks ||
+      IntegrationAppId.gmail => widget.googleAccount != null,
+      IntegrationAppId.oneDrive ||
+      IntegrationAppId.microsoftTodo => widget.microsoftAccount != null,
+      IntegrationAppId.geminiApi || IntegrationAppId.localAi => true,
+    };
+  }
+
+  bool _isEnabled(TdayStore store, LlmRuntimeState llmRuntime) {
+    final flagEnabled = switch (widget.appId) {
       IntegrationAppId.googleDrive => widget.settings.googleDriveBackupEnabled,
       IntegrationAppId.googleCalendar => widget.settings.googleCalendarEnabled,
       IntegrationAppId.googleTasks => widget.settings.googleTasksEnabled,
@@ -88,6 +100,7 @@ class _IntegrationAppDetailViewState
       IntegrationAppId.localAi =>
         llmRuntime.connection == OllamaConnection.connected,
     };
+    return flagEnabled && _hasLocalAccount();
   }
 
   bool _isMissingScope() {
@@ -194,6 +207,7 @@ class _IntegrationAppDetailViewState
     final tt = Theme.of(context).textTheme;
     final store = ref.watch(tdayStoreProvider);
     final llmRuntime = ref.watch(llmRuntimeProvider);
+    final hasLocalAccount = _hasLocalAccount();
     final isEnabled = _isEnabled(store, llmRuntime);
     final missingScope = _isMissingScope();
     final spec = _spec;
@@ -289,7 +303,9 @@ class _IntegrationAppDetailViewState
                                 OllamaConnection.checking => '확인 중',
                                 OllamaConnection.notRunning => 'Ollama 미실행',
                               }
-                            : (isEnabled ? '연결됨' : '비연결'),
+                            : (!hasLocalAccount
+                                  ? '미연결'
+                                  : (isEnabled ? '연결됨' : '미연결')),
                         style: tt.labelMedium?.copyWith(
                           color: isEnabled
                               ? cs.onSecondaryContainer
@@ -320,7 +336,11 @@ class _IntegrationAppDetailViewState
                             size: 18,
                           ),
                           const SizedBox(width: TdaySpace.s8),
-                          Text(isEnabled ? '비연결' : '연결'),
+                          Text(
+                            !hasLocalAccount
+                                ? '계정 연결'
+                                : (isEnabled ? '비연결' : '연결'),
+                          ),
                         ],
                       ),
                     ),
@@ -404,19 +424,33 @@ class _IntegrationAppDetailViewState
                       const SizedBox(width: TdaySpace.s8),
                     ],
                     if (widget.appId != IntegrationAppId.localAi)
-                      OutlinedButton(
-                        onPressed: widget.isBusy
-                            ? null
-                            : () => widget.onToggleEnabled(!isEnabled),
-                        style: OutlinedButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              TdayRadius.full,
+                      !hasLocalAccount
+                          ? FilledButton(
+                              onPressed: widget.isBusy
+                                  ? null
+                                  : () => widget.onToggleEnabled(true),
+                              style: FilledButton.styleFrom(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    TdayRadius.full,
+                                  ),
+                                ),
+                              ),
+                              child: const Text('계정 연결'),
+                            )
+                          : OutlinedButton(
+                              onPressed: widget.isBusy
+                                  ? null
+                                  : () => widget.onToggleEnabled(!isEnabled),
+                              style: OutlinedButton.styleFrom(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    TdayRadius.full,
+                                  ),
+                                ),
+                              ),
+                              child: Text(isEnabled ? '비연결' : '연결'),
                             ),
-                          ),
-                        ),
-                        child: Text(isEnabled ? '비연결' : '연결'),
-                      ),
                   ],
                 ),
               ),
@@ -473,12 +507,12 @@ class _IntegrationAppDetailViewState
       IntegrationAppId.googleTasks ||
       IntegrationAppId.gmail =>
         widget.googleAccount != null
-            ? '${widget.googleAccount!.email} · ${isEnabled ? '활성화됨' : '비연결'}'
-            : 'Google 계정이 연결되지 않았습니다.',
+            ? '${widget.googleAccount!.email} · ${isEnabled ? '연결됨' : '미연결'}'
+            : '로그인 필요 · 이 기기에 Google 계정이 연결되지 않았습니다.',
       IntegrationAppId.oneDrive || IntegrationAppId.microsoftTodo =>
         widget.microsoftAccount != null
-            ? '${widget.microsoftAccount!.email} · ${isEnabled ? '활성화됨' : '비연결'}'
-            : 'Microsoft 계정이 연결되지 않았습니다.',
+            ? '${widget.microsoftAccount!.email} · ${isEnabled ? '연결됨' : '미연결'}'
+            : '로그인 필요 · 이 기기에 Microsoft 계정이 연결되지 않았습니다.',
       IntegrationAppId.geminiApi =>
         store.llmConfig.isLocalOnly
             ? '로컬 전용 모드 (클라우드 BYOK 비활성)'

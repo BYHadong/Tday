@@ -276,6 +276,13 @@ class LlmConfig {
   );
 }
 
+/// Returns whether LLM-powered UI/actions are allowed on the current platform.
+///
+/// Desktop platforms always support local Ollama inference; mobile platforms
+/// only enable LLM features when a BYOK external API key + consent is ready.
+bool canUseLlm(LlmConfig config, {required bool isDesktopPlatform}) =>
+    isDesktopPlatform || config.isCloudReady;
+
 /// Persisted application settings stored in the local vault.
 class AppSettings {
   const AppSettings({
@@ -284,7 +291,7 @@ class AppSettings {
     this.pinCodeHash,
     this.isAppLockEnabled = false,
     this.backupDirPath = '',
-    this.backupRetainCount = 7,
+    this.backupRetainCount = 0,
     this.isLanConnected = false,
     this.isVaultInitialized = false,
     this.localDeviceId = '',
@@ -369,7 +376,7 @@ class AppSettings {
     pinCodeHash: json['pinCodeHash'] as String?,
     isAppLockEnabled: json['isAppLockEnabled'] as bool? ?? false,
     backupDirPath: json['backupDirPath'] as String? ?? '',
-    backupRetainCount: json['backupRetainCount'] as int? ?? 7,
+    backupRetainCount: json['backupRetainCount'] as int? ?? 0,
     isLanConnected: json['isLanConnected'] as bool? ?? false,
     isVaultInitialized: json['isVaultInitialized'] as bool? ?? false,
     localDeviceId: json['localDeviceId'] as String? ?? '',

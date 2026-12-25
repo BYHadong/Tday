@@ -56,11 +56,8 @@ class IoLocalBackupService implements LocalBackupService {
     required String backupDirPath,
     required Map<String, Object?> data,
     required String passphrase,
-    int retainCount = 7,
+    int retainCount = 0,
   }) async {
-    if (retainCount < 1) {
-      throw const LocalBackupException('retainCount must be at least 1');
-    }
     final dir = Directory(backupDirPath);
     if (!await dir.exists()) {
       await dir.create(recursive: true);
@@ -74,7 +71,9 @@ class IoLocalBackupService implements LocalBackupService {
       nowUtc: () => now,
     );
     await file.writeAsBytes(encrypted, flush: true);
-    await _pruneOldSnapshots(dir, retainCount);
+    if (retainCount > 0) {
+      await _pruneOldSnapshots(dir, retainCount);
+    }
 
     final preview = decodeEncryptedBackupBytes(
       bytes: encrypted,
@@ -216,6 +215,7 @@ class IoLocalBackupService implements LocalBackupService {
   }
 
   Future<void> _pruneOldSnapshots(Directory dir, int retainCount) async {
+    if (retainCount <= 0) return;
     final files = await dir
         .list()
         .where(

@@ -184,6 +184,14 @@ class _LowConfidenceReviewDialogState extends State<LowConfidenceReviewDialog> {
                       Expanded(
                         child: TextField(
                           controller: _merchantCtrls[item.id],
+                          maxLength: 80,
+                          maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                          buildCounter: (
+                            _, {
+                            required currentLength,
+                            required isFocused,
+                            maxLength,
+                          }) => null,
                           decoration: TdayAuthoringInputDecoration.of(
                             context,
                             hintText: '가맹점',
@@ -409,6 +417,14 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
                     flex: 3,
                     child: TextField(
                       controller: _merchantController,
+                      maxLength: 80,
+                      maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                      buildCounter: (
+                        _, {
+                        required currentLength,
+                        required isFocused,
+                        maxLength,
+                      }) => null,
                       decoration: TdayAuthoringInputDecoration.of(
                         context,
                         hintText: '가맹점',
@@ -1044,6 +1060,14 @@ class _SubscriptionEditDialogState extends State<SubscriptionEditDialog> {
             children: [
               TextField(
                 controller: _nameCtrl,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '서비스명 (예: 넷플릭스)',
@@ -1529,6 +1553,14 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
             children: [
               TextField(
                 controller: _merchantCtrl,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '가맹점 / 내용',
@@ -1980,6 +2012,14 @@ class _DebtLoanEditDialogState extends State<DebtLoanEditDialog> {
               TextField(
                 key: const ValueKey('debt_loan_counterparty_field'),
                 controller: _counterpartyController,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '상대방 (예: 레기, 루멘님)',
@@ -1990,6 +2030,14 @@ class _DebtLoanEditDialogState extends State<DebtLoanEditDialog> {
               TextField(
                 key: const ValueKey('debt_loan_title_field'),
                 controller: _titleController,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '내용 (예: 티켓값, 점심 더치)',
@@ -2106,6 +2154,14 @@ class _DebtLoanEditDialogState extends State<DebtLoanEditDialog> {
             key: const ValueKey('debt_loan_memo_field'),
             controller: _memoController,
             maxLines: 2,
+            maxLength: 1000,
+            maxLengthEnforcement: MaxLengthEnforcement.enforced,
+            buildCounter: (
+              _, {
+              required currentLength,
+              required isFocused,
+              maxLength,
+            }) => null,
             decoration: TdayAuthoringInputDecoration.of(
               context,
               hintText: '계좌번호, 정산 약속 등',

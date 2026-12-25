@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
@@ -388,6 +389,14 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
               const SizedBox(height: TdaySpace.s8),
               TextField(
                 controller: _titleController,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration:
                     TdayAuthoringInputDecoration.of(
                       context,
@@ -455,6 +464,14 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
                 controller: _noteController,
                 minLines: 2,
                 maxLines: null,
+                maxLength: 1000,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 keyboardType: TextInputType.multiline,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,

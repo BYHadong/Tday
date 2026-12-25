@@ -1,3 +1,5 @@
+import '../domain/enums.dart';
+import '../domain/finance_models.dart';
 import 'platform_models.dart';
 
 /// Supported notification channels for Korean payment collection.
@@ -168,6 +170,44 @@ abstract final class PaymentNotificationParser {
 
   static final _bracketSourceRegex = RegExp(r'\[([^\[\]]{2,20})\]');
 
+  static final _merchantKeyValueRegex = RegExp(
+    r'(?:가맹점명|가맹점|이용가맹점|사용처|결제처|상호명)\s*[:：]\s*([^\n\r|/-]+)',
+  );
+
+  static const int _maxMerchantLength = 60;
+
+  static const Map<String, List<String>> _subscriptionAliasGroups = {
+    'google': [
+      '구글페이먼트',
+      '구글페이먼츠',
+      'googlepayment',
+      'googlepayments',
+      'googleone',
+      '구글원',
+      'youtube',
+      '유튜브',
+      'gemini',
+      'google',
+      '구글',
+    ],
+    'naver': ['네이버플러스', 'naverplus', '네이버파이낸셜', '네이버', 'naver'],
+    'apple': ['icloud', '아이클라우드', 'applecom', 'apple', '애플'],
+    'netflix': ['netflix', '넷플릭스'],
+    'spotify': ['spotify', '스포티파이'],
+    'coupang': ['coupang', '쿠팡', '와우', 'wow'],
+    'openai': ['chatgpt', '챗지피티', 'openai'],
+    'anthropic': ['claude', '클로드', 'anthropic'],
+    'disney': ['disney', '디즈니'],
+    'tving': ['tving', '티빙'],
+    'wavve': ['wavve', '웨이브'],
+    'melon': ['melon', '멜론'],
+    'baemin': ['배민클럽', '우아한형제들', '배달의민족', '배민'],
+    'microsoft': ['microsoft', '마이크로소프트', 'onedrive', 'xbox'],
+    'adobe': ['adobe', '어도비'],
+    'notion': ['notion', '노션'],
+    'slack': ['slack', '슬랙'],
+  };
+
   /// Classifies the source channel; returns `null` for personal chats/unknowns.
   static PaymentNotificationChannel? classifyChannel({
     required String packageName,
@@ -299,6 +339,125 @@ abstract final class PaymentNotificationParser {
     );
   }
 
+  /// Matches a parsed payment notification against active [subscriptions].
+  ///
+  /// Returns the matched [Subscription] only when a **unique** high-confidence
+  /// candidate clears the threshold based on:
+  /// 1. Exact KRW amount or ±3% tolerance (FX/rounding).
+  /// 2. Local billing day within ±3 days of `sub.billingDay` (with month-end
+  ///    wraparound such as 30/31 ↔ 1/2, and `billingMonth` check for yearly).
+  /// 3. Normalized merchant/subscription name substring or alias group boost.
+  static Subscription? matchSubscription({
+    required String merchant,
+    required int amount,
+    required DateTime timestampUtc,
+    required Iterable<Subscription> subscriptions,
+  }) {
+    if (amount <= 0) return null;
+    final normMerchant = _normalizeMatchToken(merchant);
+    final localPayDate = timestampUtc.toLocal();
+    final payDay = DateTime(
+      localPayDate.year,
+      localPayDate.month,
+      localPayDate.day,
+    );
+
+    Subscription? best;
+    var bestScore = 0;
+    var isTie = false;
+
+    for (final sub in subscriptions) {
+      if (!sub.isActive || sub.amount <= 0) continue;
+
+      // 1. Amount score (required: exact or within ±3%).
+      final diffRatio = (amount - sub.amount).abs() / sub.amount;
+      final int amountScore;
+      if (amount == sub.amount) {
+        amountScore = 45;
+      } else if (diffRatio <= 0.03) {
+        amountScore = 30;
+      } else {
+        continue;
+      }
+
+      // 2. Billing day/month window (±3 calendar days with wraparound).
+      final dayDistance = _minBillingDayDistance(payDay, sub);
+      final int dateScore;
+      if (dayDistance == 0) {
+        dateScore = 30;
+      } else if (dayDistance <= 3) {
+        dateScore = 20;
+      } else {
+        continue;
+      }
+
+      // 3. Normalized name / alias boost.
+      final nameScore = _subscriptionNameScore(normMerchant, sub.name);
+      final totalScore = amountScore + dateScore + nameScore;
+      if (totalScore < 65) continue;
+
+      if (totalScore > bestScore) {
+        bestScore = totalScore;
+        best = sub;
+        isTie = false;
+      } else if (totalScore == bestScore) {
+        isTie = true;
+      }
+    }
+
+    if (isTie) return null;
+    return best;
+  }
+
+  static int _minBillingDayDistance(DateTime payLocalDay, Subscription sub) {
+    final targetDay = sub.billingDay.clamp(1, 31);
+    if (sub.billingCycle == SubscriptionBillingCycle.yearly) {
+      final targetMonth = sub.effectiveBillingMonth;
+      var best = 9999;
+      for (var y = payLocalDay.year - 1; y <= payLocalDay.year + 1; y++) {
+        final maxDay = DateTime(y, targetMonth + 1, 0).day;
+        final candidate = DateTime(y, targetMonth, targetDay.clamp(1, maxDay));
+        final dist = payLocalDay.difference(candidate).inDays.abs();
+        if (dist < best) best = dist;
+      }
+      return best;
+    }
+
+    var best = 9999;
+    for (var offset = -1; offset <= 1; offset++) {
+      final monthDate = DateTime(payLocalDay.year, payLocalDay.month + offset);
+      final maxDay = DateTime(monthDate.year, monthDate.month + 1, 0).day;
+      final candidate = DateTime(
+        monthDate.year,
+        monthDate.month,
+        targetDay.clamp(1, maxDay),
+      );
+      final dist = payLocalDay.difference(candidate).inDays.abs();
+      if (dist < best) best = dist;
+    }
+    return best;
+  }
+
+  static int _subscriptionNameScore(String normMerchant, String subName) {
+    if (normMerchant.isEmpty) return 0;
+    final normSub = _normalizeMatchToken(subName);
+    if (normSub.isEmpty) return 0;
+    if (normMerchant.contains(normSub) || normSub.contains(normMerchant)) {
+      return 35;
+    }
+    for (final group in _subscriptionAliasGroups.values) {
+      final merchantHit = group.any(normMerchant.contains);
+      final subHit = group.any(normSub.contains);
+      if (merchantHit && subHit) {
+        return 30;
+      }
+    }
+    return 0;
+  }
+
+  static String _normalizeMatchToken(String raw) =>
+      raw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9가-힣]'), '');
+
   static bool _isFinancialSourceToken(String token) {
     final lower = token.toLowerCase();
     return _officialFinancialKeywords.any(lower.contains) ||
@@ -349,6 +508,17 @@ abstract final class PaymentNotificationParser {
     required bool isIncome,
     required bool isCancellation,
   }) {
+    // Priority structured key-value extraction (e.g. "가맹점명: 구글페이먼트").
+    final kvMatch = _merchantKeyValueRegex.firstMatch(strippedText);
+    if (kvMatch != null) {
+      final extracted = _cleanMerchantText(kvMatch.group(1) ?? '');
+      if (extracted.isNotEmpty) {
+        return extracted.length > _maxMerchantLength
+            ? extracted.substring(0, _maxMerchantLength).trim()
+            : extracted;
+      }
+    }
+
     var candidate = strippedText
         .replaceFirst(amountToken, ' ')
         .replaceAll('[Web발신]', ' ')
@@ -392,7 +562,7 @@ abstract final class PaymentNotificationParser {
         .replaceAll(RegExp(r'^(계좌|카드|통장)\s*'), '')
         .replaceAll(RegExp(r'(?:^|\s)[이가](?=\s|$)'), ' ')
         .replaceAll(RegExp(r'(?:에서|으로|로)(?=\s|$)'), '')
-        .replaceAll(RegExp(r'^[\s·:\-.]+|[\s·:\-.]+$'), '')
+        .replaceAll(RegExp(r'^[\s·:\-.()]+|[\s·:\-.()]+$'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
@@ -401,9 +571,42 @@ abstract final class PaymentNotificationParser {
       if (isCancellation) return '$sourceLabel 취소';
       return '알 수 없는 가맹점';
     }
-    return candidate.length > 36
-        ? candidate.substring(0, 36).trim()
+    return candidate.length > _maxMerchantLength
+        ? candidate.substring(0, _maxMerchantLength).trim()
         : candidate;
+  }
+
+  static String _cleanMerchantText(String raw) {
+    var cleaned = raw
+        .replaceAll(RegExp(r'(?:승인일시|결제일시|승인금액|결제금액|잔액|누적).*$'), ' ')
+        .replaceAll(
+          RegExp(r'\s*(?:일시불|할부|승인|결제\s*완료|이용\s*완료|완료되었습니다|되었습니다)\s*$'),
+          '',
+        )
+        .replaceAll(RegExp(r'^[\s·:\-.]+|[\s·:\-.]+$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    // Strip only unmatched outer brackets/parentheses so names like "네이버파이낸셜(주)" stay intact.
+    while (cleaned.startsWith(')') || cleaned.startsWith(']')) {
+      cleaned = cleaned.substring(1).trim();
+    }
+    while (cleaned.endsWith('(') || cleaned.endsWith('[')) {
+      cleaned = cleaned.substring(0, cleaned.length - 1).trim();
+    }
+    if (cleaned.startsWith('(') && !cleaned.contains(')')) {
+      cleaned = cleaned.substring(1).trim();
+    }
+    if (cleaned.endsWith(')') && !cleaned.contains('(')) {
+      cleaned = cleaned.substring(0, cleaned.length - 1).trim();
+    }
+    if (cleaned.startsWith('[') && !cleaned.contains(']')) {
+      cleaned = cleaned.substring(1).trim();
+    }
+    if (cleaned.endsWith(']') && !cleaned.contains('[')) {
+      cleaned = cleaned.substring(0, cleaned.length - 1).trim();
+    }
+    return cleaned.replaceAll(RegExp(r'^[\s·:\-.]+|[\s·:\-.]+$'), '').trim();
   }
 
   static String _inferCategory(String text) {

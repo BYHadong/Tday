@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -82,7 +83,42 @@ class TdayPhoneWearListenerService : WearableListenerService() {
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
-        if (messageEvent.path != PATH_REVOKE_RECENT) return
+        when (messageEvent.path) {
+            PATH_REVOKE_RECENT -> handleRevokeRecent(messageEvent)
+            PATH_VOICE_VAD_STATE -> handleWatchVadState(messageEvent)
+        }
+    }
+
+    override fun onCapabilityChanged(capabilityInfo: CapabilityInfo) {
+        super.onCapabilityChanged(capabilityInfo)
+        if (capabilityInfo.name == WATCH_CAPABILITY && capabilityInfo.nodes.isEmpty()) {
+            TdayPhoneVoiceRecorderService.onWatchDisconnected(applicationContext)
+        }
+    }
+
+    private fun handleWatchVadState(messageEvent: MessageEvent) {
+        try {
+            val payload = JSONObject(String(messageEvent.data, Charsets.UTF_8))
+            val state = payload.optString("state", "").trim()
+            if (state.isEmpty()) return
+            val batteryPct = if (payload.has("batteryPct") && !payload.isNull("batteryPct")) {
+                payload.optInt("batteryPct", -1).takeIf { it in 0..100 }
+            } else {
+                null
+            }
+            val timestampUtc = payload.optLong("timestampUtc", System.currentTimeMillis())
+            TdayPhoneVoiceRecorderService.onWatchVadStateReceived(
+                context = applicationContext,
+                state = state,
+                batteryPct = batteryPct,
+                timestampUtc = timestampUtc,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to process /voice/vad_state: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun handleRevokeRecent(messageEvent: MessageEvent) {
         try {
             val payload = JSONObject(String(messageEvent.data, Charsets.UTF_8))
             val cutoffUtc = payload.optLong("cutoffUtc", 0L)
@@ -138,6 +174,7 @@ class TdayPhoneWearListenerService : WearableListenerService() {
             put("chunkId", record.chunkId)
             put("sha256", record.sha256)
             put("audioSha256", record.audioSha256)
+            put("integrityVerified", true)
             put("leaseDurationMs", DEFAULT_LEASE_MS)
         }.toString().toByteArray(Charsets.UTF_8)
 
@@ -200,10 +237,30 @@ class TdayPhoneWearListenerService : WearableListenerService() {
         private const val PATH_VOICE_CHUNK_ASSET_PREFIX = "/voice/chunk_asset/"
         private const val PATH_VOICE_ACK = "/voice/ack"
         private const val PATH_VOICE_TRANSCRIBED = "/voice/transcribed"
+        private const val PATH_VOICE_VAD_STATE = "/voice/vad_state"
         private const val PATH_REVOKE_RECENT = "/voice/revoke_recent"
+        private const val PHONE_CAPABILITY = "tday_phone_collector"
         private const val WATCH_CAPABILITY = "tday_watch_recorder"
         private const val MAX_HEADER_BYTES = 64 * 1024
         private const val DEFAULT_LEASE_MS = 600_000L
+
+        fun ensureLocalCapability(context: Context) {
+            val appCtx = context.applicationContext
+            val capabilities = try {
+                appCtx.resources.getStringArray(R.array.android_wear_capabilities)
+            } catch (_: Exception) {
+                arrayOf(PHONE_CAPABILITY)
+            }
+            val targetCap = capabilities.firstOrNull { it.isNotBlank() } ?: PHONE_CAPABILITY
+            try {
+                Wearable.getCapabilityClient(appCtx)
+                    .addLocalCapability(targetCap)
+                    .addOnFailureListener {
+                        // Ignore duplicate capability (4006) or missing Wear companion
+                    }
+            } catch (_: Exception) {
+            }
+        }
 
         fun sendTranscribedToWatches(
             context: Context,
@@ -221,6 +278,7 @@ class TdayPhoneWearListenerService : WearableListenerService() {
                     put("chunkId", chunkId)
                     put("sha256", sha256)
                     put("audioSha256", audioSha256)
+                    put("integrityVerified", true)
                     put("transcribedAtUtcMs", transcribedAtUtcMs)
                 }.toString().toByteArray(Charsets.UTF_8)
 

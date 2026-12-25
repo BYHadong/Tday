@@ -129,6 +129,7 @@ class LlmRouter {
             userPrompt: userPrompt,
             temperature: temperature,
             maxTokens: maxTokens,
+            jsonMode: formatJson,
           );
           onProgress?.call(
             const AiProcessProgress(percent: 85, stageLabel: '응답 정리 중...'),
@@ -254,6 +255,7 @@ class LlmRouter {
             userPrompt: notificationText,
             temperature: 0.0,
             maxTokens: 256,
+            jsonMode: true,
           );
           final cleaned = raw
               .replaceAll(RegExp(r'^```json\s*', multiLine: true), '')

@@ -280,6 +280,7 @@ class TdayBootReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             TdayLocationDwellTracker.startIfPermitted(context)
+            TdayPhoneWearListenerService.ensureLocalCapability(context)
         }
     }
 }

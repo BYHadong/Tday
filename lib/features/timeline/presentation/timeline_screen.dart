@@ -261,7 +261,10 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               ],
             ),
             actions: [
-              if (_isDesktopPlatform)
+              if (canUseLlm(
+                _store.llmConfig,
+                isDesktopPlatform: _isDesktopPlatform,
+              ))
                 IconButton(
                   key: const ValueKey('timeline_ai_generate_button'),
                   onPressed: _runAiTimelineGeneration,
@@ -563,32 +566,40 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
-      builder: (context) => SafeArea(
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.all(TdaySpace.s16),
-          child: NotificationLinkTray(
-            unlinkedPayments: unlinked,
-            onTapLink: (p) {
-              Navigator.of(context).pop();
-              _linkToBlockWithPicker(p, dayBlocks);
-            },
-            onDismissLink: (p) {
-              Navigator.of(context).pop();
-              _dismissPaymentLinkWithUndo(p);
-            },
-            onAddManualPayment: () {
-              Navigator.of(context).pop();
-              _addManualPayment(dayBlocks);
-            },
-            onEditPayment: (p) {
-              Navigator.of(context).pop();
-              _editPayment(p);
-            },
-            onDeletePayment: (p) {
-              Navigator.of(context).pop();
-              _deletePaymentWithUndo(p);
-            },
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+            ),
+            child: SingleChildScrollView(
+              child: NotificationLinkTray(
+                unlinkedPayments: unlinked,
+                onTapLink: (p) {
+                  Navigator.of(sheetContext).pop();
+                  _linkToBlockWithPicker(p, dayBlocks);
+                },
+                onDismissLink: (p) {
+                  Navigator.of(sheetContext).pop();
+                  _dismissPaymentLinkWithUndo(p);
+                },
+                onAddManualPayment: () {
+                  Navigator.of(sheetContext).pop();
+                  _addManualPayment(dayBlocks);
+                },
+                onEditPayment: (p) {
+                  Navigator.of(sheetContext).pop();
+                  _editPayment(p);
+                },
+                onDeletePayment: (p) {
+                  Navigator.of(sheetContext).pop();
+                  _deletePaymentWithUndo(p);
+                },
+              ),
+            ),
           ),
         ),
       ),
@@ -893,6 +904,14 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
             children: [
               TextField(
                 controller: _merchantCtrl,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '예: 스타벅스',

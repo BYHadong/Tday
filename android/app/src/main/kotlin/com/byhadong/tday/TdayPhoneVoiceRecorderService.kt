@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -61,37 +62,123 @@ class TdayPhoneVoiceRecorderService : Service() {
         releaseSentinel()
         isRecordingState = false
         isSpeechActiveState = false
+        if (!isBackupEnabledState) {
+            vadState = VadBatonState.OFF
+        } else if (vadState == VadBatonState.RECORDING) {
+            vadState = VadBatonState.ARMED_STANDBY
+        }
         super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            ACTION_START -> startVad()
-            ACTION_STOP -> stopVad()
+            ACTION_START -> handleStartOrBatonPass()
+            ACTION_STOP -> stopBackupAndRelease()
+            ACTION_WATCH_VAD_STATE -> handleWatchVadState(
+                state = intent.getStringExtra(EXTRA_WATCH_STATE) ?: "",
+                batteryPct = intent.getIntExtra(EXTRA_WATCH_BATTERY_PCT, -1).takeIf { it >= 0 },
+                timestampUtc = intent.getLongExtra(EXTRA_WATCH_TIMESTAMP_UTC, 0L),
+            )
+            ACTION_WATCH_DISCONNECTED -> handleWatchDisconnected()
         }
         return START_NOT_STICKY
     }
 
-    private fun startVad() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+    private fun handleStartOrBatonPass() {
+        isBackupEnabledState = true
+        if (watchVadActiveState) {
+            enterArmedStandby()
+        } else {
+            startVad()
+        }
+    }
+
+    private fun handleWatchVadState(state: String, batteryPct: Int?, timestampUtc: Long) {
+        updateWatchVadSnapshot(state = state, batteryPct = batteryPct, timestampUtc = timestampUtc)
+        if (!isBackupEnabledState) {
             stopSelf()
             return
         }
-        if (isRecordingState) return
+        if (state == WATCH_STATE_ACTIVE) {
+            if (isRecordingState || vadState == VadBatonState.RECORDING) {
+                enterArmedStandby()
+            } else {
+                vadState = VadBatonState.ARMED_STANDBY
+            }
+        } else if (state.startsWith("STOPPED_")) {
+            if (!isRecordingState) {
+                startVad()
+            }
+        }
+    }
+
+    private fun handleWatchDisconnected() {
+        updateWatchVadSnapshot(state = WATCH_STATE_DISCONNECTED, batteryPct = watchBatteryPctState, timestampUtc = System.currentTimeMillis())
+        if (!isBackupEnabledState) {
+            stopSelf()
+            return
+        }
+        if (!isRecordingState) {
+            startVad()
+        }
+    }
+
+    /**
+     * Releases the phone microphone completely while staying logically armed
+     * for automatic takeover if the Watch VAD stops or disconnects.
+     */
+    private fun enterArmedStandby() {
+        workerJob?.cancel()
+        workerJob = null
+        releaseSentinel()
+        finalizeEncoderChunk()
+        isRecordingState = false
+        isSpeechActiveState = false
+        vadState = VadBatonState.ARMED_STANDBY
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun startVad() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            isBackupEnabledState = false
+            vadState = VadBatonState.OFF
+            stopSelf()
+            return
+        }
+        if (isRecordingState) {
+            vadState = VadBatonState.RECORDING
+            return
+        }
+
+        val notif = buildNotification("폰 백업 녹음 중 · 저전력 VAD 감시")
+        val startedForeground = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIFICATION_ID, notif)
+            }
+            true
+        } catch (_: Exception) {
+            // Android 12+ may disallow background microphone FGS start without user interaction.
+            false
+        }
+        if (!startedForeground) {
+            isRecordingState = false
+            isSpeechActiveState = false
+            vadState = if (isBackupEnabledState) VadBatonState.ARMED_STANDBY else VadBatonState.OFF
+            stopSelf()
+            return
+        }
 
         sessionId = UUID.randomUUID().toString()
         chunkSeq = 0
         lastSpeechMs = Long.MIN_VALUE
+        isBackupEnabledState = true
         isRecordingState = true
         isSpeechActiveState = false
-
-        val notif = buildNotification("폰 저전력 VAD 감시 중 (워치 배터리 절약)")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIFICATION_ID, notif)
-        }
+        vadState = VadBatonState.RECORDING
 
         workerJob?.cancel()
         workerJob = serviceScope.launch {
@@ -134,8 +221,11 @@ class TdayPhoneVoiceRecorderService : Service() {
         }
     }
 
-    private fun stopVad() {
+    private fun stopBackupAndRelease() {
+        isBackupEnabledState = false
+        vadState = VadBatonState.OFF
         workerJob?.cancel()
+        workerJob = null
         releaseSentinel()
         finalizeEncoderChunk()
         isRecordingState = false
@@ -326,11 +416,32 @@ class TdayPhoneVoiceRecorderService : Service() {
             .build()
     }
 
+    enum class VadBatonState(val wireName: String) {
+        OFF("off"),
+        ARMED_STANDBY("armed_standby"),
+        RECORDING("recording"),
+    }
+
     companion object {
         const val ACTION_START = "com.byhadong.tday.action.PHONE_VAD_START"
         const val ACTION_STOP = "com.byhadong.tday.action.PHONE_VAD_STOP"
+        const val ACTION_WATCH_VAD_STATE = "com.byhadong.tday.action.WATCH_VAD_STATE"
+        const val ACTION_WATCH_DISCONNECTED = "com.byhadong.tday.action.WATCH_DISCONNECTED"
+        const val EXTRA_WATCH_STATE = "watch_state"
+        const val EXTRA_WATCH_BATTERY_PCT = "watch_battery_pct"
+        const val EXTRA_WATCH_TIMESTAMP_UTC = "watch_timestamp_utc"
+        const val WATCH_STATE_ACTIVE = "ACTIVE"
+        const val WATCH_STATE_DISCONNECTED = "DISCONNECTED"
         private const val CHANNEL_ID = "tday_phone_vad"
         private const val NOTIFICATION_ID = 42820
+
+        @Volatile
+        var vadState: VadBatonState = VadBatonState.OFF
+            private set
+
+        @Volatile
+        var isBackupEnabledState: Boolean = false
+            private set
 
         @Volatile
         var isRecordingState: Boolean = false
@@ -344,10 +455,142 @@ class TdayPhoneVoiceRecorderService : Service() {
         var savedChunkCountState: Int = 0
             private set
 
-        fun currentStatusMap(): Map<String, Any> = mapOf(
+        @Volatile
+        var watchVadActiveState: Boolean = false
+            private set
+
+        @Volatile
+        var watchBatteryPctState: Int? = null
+            private set
+
+        @Volatile
+        var watchVadReasonState: String? = null
+            private set
+
+        @Volatile
+        var watchVadTimestampUtcState: Long = 0L
+            private set
+
+        fun updateWatchVadSnapshot(state: String, batteryPct: Int?, timestampUtc: Long) {
+            watchVadReasonState = state
+            watchVadActiveState = state == WATCH_STATE_ACTIVE
+            if (batteryPct != null && batteryPct in 0..100) {
+                watchBatteryPctState = batteryPct
+            }
+            if (timestampUtc > 0L) {
+                watchVadTimestampUtcState = timestampUtc
+            }
+        }
+
+        fun enableBackup(context: Context) {
+            isBackupEnabledState = true
+            if (watchVadActiveState) {
+                // Watch VAD is currently active: stay in ARMED_STANDBY with mic released.
+                if (isRecordingState) {
+                    val intent = Intent(context, TdayPhoneVoiceRecorderService::class.java).apply {
+                        action = ACTION_WATCH_VAD_STATE
+                        putExtra(EXTRA_WATCH_STATE, WATCH_STATE_ACTIVE)
+                        watchBatteryPctState?.let { putExtra(EXTRA_WATCH_BATTERY_PCT, it) }
+                        putExtra(EXTRA_WATCH_TIMESTAMP_UTC, watchVadTimestampUtcState)
+                    }
+                    try {
+                        context.startService(intent)
+                    } catch (_: Exception) {
+                    }
+                }
+                vadState = VadBatonState.ARMED_STANDBY
+                isRecordingState = false
+                isSpeechActiveState = false
+            } else {
+                vadState = VadBatonState.RECORDING
+                val intent = Intent(context, TdayPhoneVoiceRecorderService::class.java).apply {
+                    action = ACTION_START
+                }
+                try {
+                    ContextCompat.startForegroundService(context, intent)
+                } catch (_: Exception) {
+                    vadState = VadBatonState.ARMED_STANDBY
+                    isRecordingState = false
+                }
+            }
+        }
+
+        fun disableBackup(context: Context) {
+            val wasRecording = isRecordingState
+            isBackupEnabledState = false
+            vadState = VadBatonState.OFF
+            isRecordingState = false
+            isSpeechActiveState = false
+            if (wasRecording) {
+                val intent = Intent(context, TdayPhoneVoiceRecorderService::class.java).apply {
+                    action = ACTION_STOP
+                }
+                try {
+                    context.startService(intent)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        fun onWatchVadStateReceived(
+            context: Context,
+            state: String,
+            batteryPct: Int?,
+            timestampUtc: Long,
+        ) {
+            updateWatchVadSnapshot(state = state, batteryPct = batteryPct, timestampUtc = timestampUtc)
+            if (!isBackupEnabledState) return
+            val intent = Intent(context, TdayPhoneVoiceRecorderService::class.java).apply {
+                action = ACTION_WATCH_VAD_STATE
+                putExtra(EXTRA_WATCH_STATE, state)
+                if (batteryPct != null && batteryPct in 0..100) {
+                    putExtra(EXTRA_WATCH_BATTERY_PCT, batteryPct)
+                }
+                putExtra(EXTRA_WATCH_TIMESTAMP_UTC, timestampUtc)
+            }
+            if (state == WATCH_STATE_ACTIVE) {
+                if (isRecordingState) {
+                    try {
+                        context.startService(intent)
+                    } catch (_: Exception) {
+                    }
+                }
+                vadState = VadBatonState.ARMED_STANDBY
+            } else if (state.startsWith("STOPPED_")) {
+                if (!isRecordingState) {
+                    try {
+                        ContextCompat.startForegroundService(context, intent)
+                    } catch (_: Exception) {
+                        vadState = VadBatonState.ARMED_STANDBY
+                    }
+                }
+            }
+        }
+
+        fun onWatchDisconnected(context: Context) {
+            updateWatchVadSnapshot(
+                state = WATCH_STATE_DISCONNECTED,
+                batteryPct = watchBatteryPctState,
+                timestampUtc = System.currentTimeMillis(),
+            )
+            if (!isBackupEnabledState || isRecordingState) return
+            val intent = Intent(context, TdayPhoneVoiceRecorderService::class.java).apply {
+                action = ACTION_WATCH_DISCONNECTED
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {
+                vadState = VadBatonState.ARMED_STANDBY
+            }
+        }
+
+        fun currentStatusMap(): Map<String, Any?> = mapOf(
             "isRecording" to isRecordingState,
             "isSpeechActive" to isSpeechActiveState,
             "savedChunkCount" to savedChunkCountState,
+            "vadState" to vadState.wireName,
+            "watchVadActive" to watchVadActiveState,
+            "watchBatteryPct" to watchBatteryPctState,
         )
     }
 }

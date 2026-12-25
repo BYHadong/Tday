@@ -85,6 +85,7 @@ abstract interface class CloudLlmClient {
     required String userPrompt,
     double temperature = 0.3,
     int maxTokens = 1024,
+    bool jsonMode = false,
   });
 }
 
@@ -183,6 +184,7 @@ class HttpCloudLlmClient implements CloudLlmClient {
     required String userPrompt,
     double temperature = 0.3,
     int maxTokens = 1024,
+    bool jsonMode = false,
   }) async {
     final trimmedKey = apiKey.trim();
     if (trimmedKey.isEmpty) {
@@ -191,6 +193,11 @@ class HttpCloudLlmClient implements CloudLlmClient {
     final targetModel = model.trim().isEmpty
         ? provider.defaultModel
         : model.trim();
+
+    final effectiveSystemPrompt =
+        jsonMode && provider == CloudLlmProvider.anthropic
+        ? '$systemPrompt\n\n중요: 마크다운 코드 펜스(```)나 부연 설명 없이 유효한 JSON만 출력하세요.'
+        : systemPrompt;
 
     final Uri uri;
     final Map<String, String> headers;
@@ -206,11 +213,12 @@ class HttpCloudLlmClient implements CloudLlmClient {
         payload = {
           'model': targetModel,
           'messages': [
-            {'role': 'system', 'content': systemPrompt},
+            {'role': 'system', 'content': effectiveSystemPrompt},
             {'role': 'user', 'content': userPrompt},
           ],
           'temperature': temperature,
           'max_tokens': maxTokens,
+          if (jsonMode) 'response_format': {'type': 'json_object'},
         };
       case CloudLlmProvider.gemini:
         uri = Uri.parse(
@@ -223,7 +231,7 @@ class HttpCloudLlmClient implements CloudLlmClient {
         payload = {
           'systemInstruction': {
             'parts': [
-              {'text': systemPrompt},
+              {'text': effectiveSystemPrompt},
             ],
           },
           'contents': [
@@ -237,6 +245,7 @@ class HttpCloudLlmClient implements CloudLlmClient {
           'generationConfig': {
             'temperature': temperature,
             'maxOutputTokens': maxTokens,
+            if (jsonMode) 'responseMimeType': 'application/json',
           },
         };
       case CloudLlmProvider.anthropic:
@@ -249,7 +258,7 @@ class HttpCloudLlmClient implements CloudLlmClient {
         payload = {
           'model': targetModel,
           'max_tokens': maxTokens,
-          'system': systemPrompt,
+          'system': effectiveSystemPrompt,
           'messages': [
             {'role': 'user', 'content': userPrompt},
           ],
@@ -263,11 +272,34 @@ class HttpCloudLlmClient implements CloudLlmClient {
     _throwIfError(response);
 
     final decoded = _decodeJsonMap(response.body);
-    final text = _extractText(provider, decoded);
-    if (text == null || text.trim().isEmpty) {
+    final rawText = _extractText(provider, decoded);
+    if (rawText == null || rawText.trim().isEmpty) {
       throw const CloudLlmException('클라우드 LLM 응답이 비어 있습니다.');
     }
-    return text.trim();
+    return jsonMode ? extractJsonPayload(rawText) : rawText.trim();
+  }
+
+  /// Strips optional markdown code fences and extracts the outermost JSON
+  /// object or array from an LLM response string.
+  static String extractJsonPayload(String raw) {
+    final trimmed = raw.trim();
+    final fenceMatch = RegExp(
+      r'```(?:json)?\s*([\s\S]*?)```',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    final candidate = fenceMatch != null
+        ? fenceMatch.group(1)!.trim()
+        : trimmed;
+    final objStart = candidate.indexOf('{');
+    final arrStart = candidate.indexOf('[');
+    if (objStart == -1 && arrStart == -1) return candidate;
+    final useArray = arrStart != -1 && (objStart == -1 || arrStart < objStart);
+    final start = useArray ? arrStart : objStart;
+    final end = candidate.lastIndexOf(useArray ? ']' : '}');
+    if (end > start) {
+      return candidate.substring(start, end + 1).trim();
+    }
+    return candidate;
   }
 
   Future<http.Response> _sendWithTimeout(

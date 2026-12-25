@@ -79,6 +79,7 @@ class _FakeCloudLlm implements CloudLlmClient {
     required String userPrompt,
     double temperature = 0.3,
     int maxTokens = 1024,
+    bool jsonMode = false,
   }) async => '';
 
   @override

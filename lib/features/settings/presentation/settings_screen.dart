@@ -526,21 +526,27 @@ class _PrivacyBackupSection extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '일일 스냅샷 보관 개수: $retentionCount개',
+                    retentionCount <= 0
+                        ? '일일 스냅샷 보관 개수: 무제한'
+                        : '일일 스냅샷 보관 개수: $retentionCount개',
                     style: text.bodyMedium?.tabular,
                   ),
                 ),
-                IconButton(
-                  tooltip: '보관 개수 감소',
-                  onPressed: retentionCount > 1
-                      ? () => onRetentionChanged(retentionCount - 1)
-                      : null,
-                  icon: const Icon(Icons.remove_circle_outline),
-                ),
-                IconButton(
-                  tooltip: '보관 개수 증가',
-                  onPressed: () => onRetentionChanged(retentionCount + 1),
-                  icon: const Icon(Icons.add_circle_outline),
+                DropdownButton<int>(
+                  value: const [0, 7, 14, 30].contains(retentionCount)
+                      ? retentionCount
+                      : 0,
+                  items: const [0, 7, 14, 30]
+                      .map(
+                        (n) => DropdownMenuItem<int>(
+                          value: n,
+                          child: Text(n == 0 ? '무제한' : '$n개'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) onRetentionChanged(v);
+                  },
                 ),
               ],
             ),

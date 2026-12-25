@@ -340,7 +340,12 @@ class NotificationLinkTray extends StatelessWidget {
           )
         else
           ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 280),
+            constraints: BoxConstraints(
+              maxHeight: (MediaQuery.sizeOf(context).height * 0.45).clamp(
+                140.0,
+                280.0,
+              ),
+            ),
             child: Scrollbar(
               child: SingleChildScrollView(
                 child: Column(
@@ -610,6 +615,14 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
             children: [
               TextField(
                 controller: _nameController,
+                maxLength: 80,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '새 템플릿 이름',

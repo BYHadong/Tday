@@ -326,18 +326,29 @@ class _AdaptiveShell extends ConsumerWidget {
           minimum: EdgeInsets.only(bottom: gestureClearance),
           child: Row(
             children: [
-              NavigationRail(
-                selectedIndex: mobileIndex,
-                onDestinationSelected: (i) =>
-                    context.go(mobileNavItems[i].path),
-                labelType: NavigationRailLabelType.all,
-                destinations: [
-                  for (final item in mobileNavItems)
-                    NavigationRailDestination(
-                      icon: Icon(item.icon),
-                      label: Text(item.label),
+              LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
                     ),
-                ],
+                    child: IntrinsicHeight(
+                      child: NavigationRail(
+                        selectedIndex: mobileIndex,
+                        onDestinationSelected: (i) =>
+                            context.go(mobileNavItems[i].path),
+                        labelType: NavigationRailLabelType.all,
+                        destinations: [
+                          for (final item in mobileNavItems)
+                            NavigationRailDestination(
+                              icon: Icon(item.icon),
+                              label: Text(item.label),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ),
               Expanded(child: body),
             ],

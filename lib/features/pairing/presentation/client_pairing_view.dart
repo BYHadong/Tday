@@ -55,17 +55,22 @@ class _ClientActions {
 
   LanClientController get _client => ref.read(lanClientProvider.notifier);
 
-  Future<bool> togglePhoneVad() async {
+  Future<Map<String, Object?>> togglePhoneVad() async {
     final bridge = ref.read(collectorBridgeProvider);
     final res = await bridge.togglePhoneVoiceCapture();
     await ingestCollectedData(ref.read(tdayStoreProvider), bridge);
-    final active = res['isRecording'] == true;
+    final vadState =
+        res['vadState'] as String? ??
+        (res['isRecording'] == true ? 'recording' : 'off');
     if (context.mounted) {
-      _show(
-        active ? '폰 저전력 VAD 수집을 시작했습니다 (워치 배터리 절약).' : '폰 저전력 VAD 수집을 중지했습니다.',
-      );
+      final msg = switch (vadState) {
+        'armed_standby' => '대기 중 · 워치 VAD 중단 시 자동 인계됩니다.',
+        'recording' => '백업 녹음 중 · 폰 마이크로 저전력 VAD 수집을 시작했습니다.',
+        _ => '폰 저전력 VAD 백업을 껐습니다.',
+      };
+      _show(msg);
     }
-    return active;
+    return res;
   }
 
   Future<void> scan() async {
@@ -296,8 +301,20 @@ class _PhoneVadOffloadCard extends ConsumerStatefulWidget {
 }
 
 class _PhoneVadOffloadCardState extends ConsumerState<_PhoneVadOffloadCard> {
-  bool _isRecording = false;
+  String _vadState = 'off';
+  int? _watchBatteryPct;
   bool _loading = false;
+
+  void _applyStatus(Map<String, Object?> status) {
+    final rawVad = status['vadState'];
+    if (rawVad is String && rawVad.isNotEmpty) {
+      _vadState = rawVad;
+    } else {
+      _vadState = status['isRecording'] == true ? 'recording' : 'off';
+    }
+    final battery = status['watchBatteryPct'];
+    _watchBatteryPct = battery is num ? battery.toInt() : null;
+  }
 
   @override
   void initState() {
@@ -307,7 +324,7 @@ class _PhoneVadOffloadCardState extends ConsumerState<_PhoneVadOffloadCard> {
           .read(collectorBridgeProvider)
           .getPhoneVoiceCaptureStatus();
       if (mounted) {
-        setState(() => _isRecording = status['isRecording'] == true);
+        setState(() => _applyStatus(status));
       }
     });
   }
@@ -316,6 +333,34 @@ class _PhoneVadOffloadCardState extends ConsumerState<_PhoneVadOffloadCard> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final isArmed = _vadState == 'armed_standby';
+    final isRecording = _vadState == 'recording';
+    final isEnabled = isArmed || isRecording;
+
+    final IconData iconData;
+    final Color iconColor;
+    final String statusLabel;
+    final String buttonLabel;
+
+    if (isRecording) {
+      iconData = Icons.mic;
+      iconColor = scheme.error;
+      statusLabel = '백업 녹음 중';
+      buttonLabel = '중지';
+    } else if (isArmed) {
+      iconData = Icons.hearing;
+      iconColor = scheme.primary;
+      statusLabel = _watchBatteryPct != null
+          ? '대기 중 · 워치 VAD 중단 시 자동 인계 (워치 $_watchBatteryPct%)'
+          : '대기 중 · 워치 VAD 중단 시 자동 인계';
+      buttonLabel = '끄기';
+    } else {
+      iconData = Icons.mic_none;
+      iconColor = scheme.onSurfaceVariant;
+      statusLabel = '꺼짐';
+      buttonLabel = '켜기';
+    }
+
     return Container(
       padding: const EdgeInsets.all(TdaySpace.s12),
       decoration: BoxDecoration(
@@ -324,24 +369,28 @@ class _PhoneVadOffloadCardState extends ConsumerState<_PhoneVadOffloadCard> {
       ),
       child: Row(
         children: [
-          Icon(
-            _isRecording ? Icons.mic : Icons.mic_none,
-            color: _isRecording ? scheme.error : scheme.primary,
-          ),
+          Icon(iconData, color: iconColor),
           const SizedBox(width: TdaySpace.s12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('폰 저전력 VAD 수집 (워치 배터리 절약)', style: text.titleSmall),
+                Text(
+                  '폰 저전력 VAD 백업',
+                  style: text.titleSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: TdaySpace.s4),
                 Text(
-                  _isRecording
-                      ? '폰 마이크로 초절전 음성 감시 중'
-                      : '회의·책상 작업 시 워치 대신 폰 마이크로 수집',
+                  statusLabel,
                   style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                    color: isEnabled
+                        ? scheme.onSurface
+                        : scheme.onSurfaceVariant,
                   ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
@@ -352,15 +401,15 @@ class _PhoneVadOffloadCardState extends ConsumerState<_PhoneVadOffloadCard> {
                 ? null
                 : () async {
                     setState(() => _loading = true);
-                    final next = await widget.actions.togglePhoneVad();
+                    final status = await widget.actions.togglePhoneVad();
                     if (mounted) {
                       setState(() {
-                        _isRecording = next;
+                        _applyStatus(status);
                         _loading = false;
                       });
                     }
                   },
-            child: Text(_isRecording ? '중지' : '켜기'),
+            child: Text(buttonLabel),
           ),
         ],
       ),

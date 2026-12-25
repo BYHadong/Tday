@@ -120,22 +120,37 @@ void _draftPaymentsFromNotifications(
     );
     if (hasDuplicate) continue;
 
-    final categoryId = store.categories
-        .firstWhere(
-          (c) => c.name == parsed.category,
-          orElse: () => store.categories.first,
-        )
-        .id;
+    final matchedSub = (!parsed.isIncome && !parsed.isCancellation)
+        ? PaymentNotificationParser.matchSubscription(
+            merchant: parsed.merchant,
+            amount: parsed.amount,
+            timestampUtc: n.receivedAtUtc,
+            subscriptions: store.subscriptions,
+          )
+        : null;
+    final categoryId =
+        matchedSub?.categoryId ??
+        store.categories
+            .firstWhere(
+              (c) => c.name == parsed.category,
+              orElse: () => store.categories.first,
+            )
+            .id;
+    final memoParts = <String>[
+      if (parsed.sourceLabel.isNotEmpty) '${parsed.sourceLabel} 자동수집',
+      if (matchedSub != null) '구독 자동매칭: ${matchedSub.name}',
+    ];
     store.upsertPayment(
       PaymentLog(
         id: 'pay_notif_${n.id}',
         amount: parsed.amount,
         merchant: parsed.merchant,
         categoryId: categoryId,
+        subscriptionId: matchedSub?.id,
         timestampUtc: n.receivedAtUtc,
         isCancelled: parsed.isCancellation,
         isIncome: parsed.isIncome,
-        memo: parsed.sourceLabel.isNotEmpty ? '${parsed.sourceLabel} 자동수집' : '',
+        memo: memoParts.join(' · '),
         sourceVersion: SourceVersion.aiDraft,
         lowConfidenceReview: parsed.needsUserReview,
       ),

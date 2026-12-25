@@ -356,11 +356,12 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
     required List<GoogleCalendarInfo> sortedCalendars,
     required Set<String> activeSelectedIds,
   }) {
+    final hasGoogleAccount = _googleAccount != null;
     final statusParts = <String>[
-      if (_googleAccount != null) '연결됨: ${_googleAccount!.email}',
-      if (syncState.isSyncing)
+      if (hasGoogleAccount) '연결됨: ${_googleAccount!.email}' else '미연결 · 로그인 필요',
+      if (hasGoogleAccount && syncState.isSyncing)
         '동기화 중...'
-      else if (lastSync != null)
+      else if (hasGoogleAccount && lastSync != null)
         '마지막 동기화 ${_formatTime(lastSync.toLocal())}',
     ];
 
@@ -454,73 +455,25 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
             ),
           ),
         ),
-        if (settings.gmailSuggestionsEnabled)
-          IconButton(
-            tooltip: '메일에서 찾은 일정',
-            visualDensity: VisualDensity.compact,
-            icon: _loadingGmail
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.mark_email_read_outlined, size: 18),
-            onPressed: _loadingGmail ? null : _fetchGmailCandidates,
-          ),
-        IconButton(
-          tooltip: '지금 동기화',
-          visualDensity: VisualDensity.compact,
-          icon: syncState.isSyncing
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.refresh, size: 18),
-          onPressed: syncState.isSyncing ? null : () => _syncNow(settings),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCompactHeader({
-    required BuildContext context,
-    required ColorScheme cs,
-    required TextTheme text,
-    required IntegrationSettings settings,
-    required GoogleSyncState syncState,
-    required DateTime? lastSync,
-  }) {
-    final label = settings.googleTasksEnabled ? 'Google Tasks' : 'Gmail 일정 추천';
-    return Row(
-      children: [
-        Icon(Icons.cloud_sync_outlined, size: 18, color: cs.primary),
-        const SizedBox(width: TdaySpace.s8),
-        Expanded(
-          child: Text(
-            syncState.isSyncing
-                ? 'Google 동기화 중...'
-                : lastSync != null
-                ? '$label · ${_formatTime(lastSync.toLocal())}'
-                : label,
-            style: text.bodySmall,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (settings.gmailSuggestionsEnabled)
-          IconButton(
-            tooltip: '메일에서 찾은 일정',
-            visualDensity: VisualDensity.compact,
-            icon: _loadingGmail
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.mark_email_read_outlined, size: 18),
-            onPressed: _loadingGmail ? null : _fetchGmailCandidates,
-          ),
-        if (settings.googleTasksEnabled)
+        if (!hasGoogleAccount)
+          TextButton(
+            onPressed: () => context.push(TdayRoute.integrations),
+            child: const Text('계정 연결'),
+          )
+        else ...[
+          if (settings.gmailSuggestionsEnabled)
+            IconButton(
+              tooltip: '메일에서 찾은 일정',
+              visualDensity: VisualDensity.compact,
+              icon: _loadingGmail
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.mark_email_read_outlined, size: 18),
+              onPressed: _loadingGmail ? null : _fetchGmailCandidates,
+            ),
           IconButton(
             tooltip: '지금 동기화',
             visualDensity: VisualDensity.compact,
@@ -533,6 +486,71 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
                 : const Icon(Icons.refresh, size: 18),
             onPressed: syncState.isSyncing ? null : () => _syncNow(settings),
           ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCompactHeader({
+    required BuildContext context,
+    required ColorScheme cs,
+    required TextTheme text,
+    required IntegrationSettings settings,
+    required GoogleSyncState syncState,
+    required DateTime? lastSync,
+  }) {
+    final hasGoogleAccount = _googleAccount != null;
+    final label = settings.googleTasksEnabled ? 'Google Tasks' : 'Gmail 일정 추천';
+    return Row(
+      children: [
+        Icon(Icons.cloud_sync_outlined, size: 18, color: cs.primary),
+        const SizedBox(width: TdaySpace.s8),
+        Expanded(
+          child: Text(
+            !hasGoogleAccount
+                ? '$label · 로그인 필요'
+                : syncState.isSyncing
+                ? 'Google 동기화 중...'
+                : lastSync != null
+                ? '$label · ${_formatTime(lastSync.toLocal())}'
+                : label,
+            style: text.bodySmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (!hasGoogleAccount)
+          TextButton(
+            onPressed: () => context.push(TdayRoute.integrations),
+            child: const Text('계정 연결'),
+          )
+        else ...[
+          if (settings.gmailSuggestionsEnabled)
+            IconButton(
+              tooltip: '메일에서 찾은 일정',
+              visualDensity: VisualDensity.compact,
+              icon: _loadingGmail
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.mark_email_read_outlined, size: 18),
+              onPressed: _loadingGmail ? null : _fetchGmailCandidates,
+            ),
+          if (settings.googleTasksEnabled)
+            IconButton(
+              tooltip: '지금 동기화',
+              visualDensity: VisualDensity.compact,
+              icon: syncState.isSyncing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh, size: 18),
+              onPressed: syncState.isSyncing ? null : () => _syncNow(settings),
+            ),
+        ],
       ],
     );
   }

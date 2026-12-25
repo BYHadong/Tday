@@ -24,6 +24,10 @@ class HomeDiaryBriefingCard extends ConsumerWidget {
         (defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.linux);
+    final llmConfig = ref.watch(tdayStoreProvider.select((s) => s.llmConfig));
+    if (!canUseLlm(llmConfig, isDesktopPlatform: isDesktopPlatform)) {
+      return const SizedBox.shrink();
+    }
     final diary = ref.watch(
       tdayStoreProvider.select((s) => s.diaryForDate(todayKey)),
     );
@@ -53,7 +57,7 @@ class HomeDiaryBriefingCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: TdaySpace.s8),
-              if (isDesktopPlatform)
+              if (canUseLlm(llmConfig, isDesktopPlatform: isDesktopPlatform))
                 TextButton.icon(
                   key: const ValueKey('home_ai_timeline_button'),
                   style: TextButton.styleFrom(
@@ -239,6 +243,15 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final store = ref.watch(tdayStoreProvider);
+    final isDesktopPlatform =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux);
+    final allowLlm = canUseLlm(
+      store.llmConfig,
+      isDesktopPlatform: isDesktopPlatform,
+    );
     final dateKey = DiaryGenerator.dateKeyOf(_selectedDate);
     final diary = store.diaryForDate(dateKey);
 
@@ -306,10 +319,14 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
       onCancel: _editing
           ? () => setState(() => _editing = false)
           : () => Navigator.of(context).pop(),
-      submitLabel: _editing ? '일기 저장' : (diary == null ? '일기 생성' : '다시 생성'),
+      submitLabel: _editing
+          ? '일기 저장'
+          : (!allowLlm ? '닫기' : (diary == null ? '일기 생성' : '다시 생성')),
       onSubmit: _editing
           ? () => _saveEdit(diary)
-          : (_generating ? null : _generate),
+          : (!allowLlm
+                ? () => Navigator.of(context).pop()
+                : (_generating ? null : _generate)),
       children: [
         TdayAuthoringSectionCard(
           icon: Icons.analytics_outlined,

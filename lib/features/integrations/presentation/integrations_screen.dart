@@ -646,12 +646,12 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         brandKind: BrandServiceKind.googleDrive,
         title: 'Google Drive',
         subtitle: '암호화 백업(.tdayenc) 자동 저장 및 복원',
-        isEnabled: settings.googleDriveBackupEnabled,
+        isEnabled: isGoogleConnected && settings.googleDriveBackupEnabled,
         statusLabel: settings.googleDriveBackupEnabled
             ? (!isGoogleConnected
-                  ? 'PC 연동 · 로그인'
+                  ? '로그인 필요'
                   : (driveMissingScope ? '권한 필요' : '연결됨'))
-            : null,
+            : '미연결',
         statusIsError: isGoogleConnected && driveMissingScope,
         onTap: () =>
             setState(() => _selectedApp = IntegrationAppId.googleDrive),
@@ -663,12 +663,12 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         brandKind: BrandServiceKind.googleCalendar,
         title: 'Google Calendar',
         subtitle: '일정 양방향 동기화 및 프로필별 색상 구분',
-        isEnabled: settings.googleCalendarEnabled,
+        isEnabled: isGoogleConnected && settings.googleCalendarEnabled,
         statusLabel: settings.googleCalendarEnabled
             ? (!isGoogleConnected
-                  ? 'PC 연동 · 로그인'
+                  ? '로그인 필요'
                   : (calMissingScope ? '권한 필요' : '연결됨'))
-            : null,
+            : '미연결',
         statusIsError: isGoogleConnected && calMissingScope,
         onTap: () =>
             setState(() => _selectedApp = IntegrationAppId.googleCalendar),
@@ -680,12 +680,12 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         brandKind: BrandServiceKind.googleTasks,
         title: 'Google Tasks',
         subtitle: '할 일 목록 실시간 양방향 동기화',
-        isEnabled: settings.googleTasksEnabled,
+        isEnabled: isGoogleConnected && settings.googleTasksEnabled,
         statusLabel: settings.googleTasksEnabled
             ? (!isGoogleConnected
-                  ? 'PC 연동 · 로그인'
+                  ? '로그인 필요'
                   : (tasksMissingScope ? '권한 필요' : '연결됨'))
-            : null,
+            : '미연결',
         statusIsError: isGoogleConnected && tasksMissingScope,
         onTap: () =>
             setState(() => _selectedApp = IntegrationAppId.googleTasks),
@@ -697,12 +697,12 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         brandKind: BrandServiceKind.gmail,
         title: 'Gmail',
         subtitle: '최근 메일에서 일정 후보 자동 추출 (읽기 전용)',
-        isEnabled: settings.gmailSuggestionsEnabled,
+        isEnabled: isGoogleConnected && settings.gmailSuggestionsEnabled,
         statusLabel: settings.gmailSuggestionsEnabled
             ? (!isGoogleConnected
-                  ? 'PC 연동 · 로그인'
+                  ? '로그인 필요'
                   : (gmailMissingScope ? '권한 필요' : '연결됨'))
-            : null,
+            : '미연결',
         statusIsError: isGoogleConnected && gmailMissingScope,
         onTap: () => setState(() => _selectedApp = IntegrationAppId.gmail),
         onToggle: (v) => _handleAppToggle(IntegrationAppId.gmail, v),
@@ -718,8 +718,10 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         subtitle: isMsConnected
             ? '${_microsoftAccount!.email} · OneDrive 암호화 백업'
             : 'OneDrive 클라우드 암호화 백업 연결',
-        isEnabled: settings.oneDriveBackupEnabled,
-        statusLabel: settings.oneDriveBackupEnabled ? '연결됨' : null,
+        isEnabled: isMsConnected && settings.oneDriveBackupEnabled,
+        statusLabel: settings.oneDriveBackupEnabled
+            ? (isMsConnected ? '연결됨' : '로그인 필요')
+            : '미연결',
         onTap: () => setState(() => _selectedApp = IntegrationAppId.oneDrive),
         onToggle: (v) => _handleAppToggle(IntegrationAppId.oneDrive, v),
         onDelete: () => _handleAppDelete(IntegrationAppId.oneDrive),
