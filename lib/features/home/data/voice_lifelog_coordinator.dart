@@ -7,6 +7,7 @@ import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/platform/pc_audio_vault.dart';
 import '../../../core/platform/whisper_stt_service.dart';
+import '../../timeline/data/timeline_ai_generator.dart';
 import 'diary_generator.dart';
 
 /// Orchestrates the PC-side voice lifelog pipeline:
@@ -18,17 +19,20 @@ class VoiceLifelogCoordinator {
     required PcAudioVault vault,
     required WhisperSttService stt,
     required DiaryGenerator diaryGenerator,
+    TimelineAiGenerator? timelineAiGenerator,
     DateTime Function()? clock,
   }) : _store = store,
        _vault = vault,
        _stt = stt,
        _diaryGenerator = diaryGenerator,
+       _timelineAiGenerator = timelineAiGenerator,
        _clock = clock ?? (() => DateTime.now().toUtc());
 
   final TdayStore _store;
   final PcAudioVault _vault;
   final WhisperSttService _stt;
   final DiaryGenerator _diaryGenerator;
+  final TimelineAiGenerator? _timelineAiGenerator;
   final DateTime Function() _clock;
 
   /// Seals [rawAudioBytes] encrypted at rest, runs `:42818` STT, and triggers
@@ -94,6 +98,10 @@ class VoiceLifelogCoordinator {
           updatedAtUtc: now,
         );
 
+    await _timelineAiGenerator?.generateForDate(
+      store: _store,
+      localDate: localDate,
+    );
     await _diaryGenerator.generateForDate(store: _store, localDate: localDate);
     return current;
   }
@@ -156,6 +164,7 @@ class VoiceLifelogCoordinator {
     }
 
     for (final d in touchedDates) {
+      await _timelineAiGenerator?.generateForDate(store: _store, localDate: d);
       await _diaryGenerator.generateForDate(store: _store, localDate: d);
     }
     return completed;
@@ -170,5 +179,6 @@ final voiceLifelogCoordinatorProvider = Provider<VoiceLifelogCoordinator>((
     vault: ref.watch(pcAudioVaultProvider),
     stt: ref.watch(whisperSttServiceProvider),
     diaryGenerator: ref.watch(diaryGeneratorProvider),
+    timelineAiGenerator: ref.watch(timelineAiGeneratorProvider),
   );
 });

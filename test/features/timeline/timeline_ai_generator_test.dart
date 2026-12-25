@@ -174,4 +174,60 @@ void main() {
     final linkedPay = store.payments.singleWhere((p) => p.id == 'pay_lunch');
     expect(linkedPay.activityBlockId, aiBlock.id);
   });
+
+  test(
+    'TimelineAiGenerator parses Ollama {"activities": [...]} wrapper JSON',
+    () async {
+      final now = DateTime.utc(2026, 12, 25, 10, 0);
+      final store = TdayStore(clock: () => now, seed: false);
+      store.upsertVoiceTranscript(
+        VoiceTranscriptSegment(
+          id: 'seg_wrap',
+          chunkId: 'chunk_wrap',
+          dateKey: '2026-12-25',
+          startedAtUtc: DateTime(2026, 12, 25, 10, 0).toUtc(),
+          endedAtUtc: DateTime(2026, 12, 25, 12, 0).toUtc(),
+          startOffsetMs: 0,
+          endOffsetMs: 60000,
+          text: 'Tday LIVE 개발 회의',
+          updatedAtUtc: now,
+        ),
+      );
+      final wrappedJson = jsonEncode({
+        'activities': [
+          {
+            'title': 'Tday LIVE 개발 회의',
+            'start': '10:00',
+            'end': '12:00',
+            'categoryId': 'cat_work',
+            'note': '',
+            'paymentIds': [],
+          },
+          {
+            'title': '강남역 점심 식사',
+            'start': '13:00',
+            'end': '14:00',
+            'categoryId': 'cat_food',
+            'note': '강남역',
+            'paymentIds': [],
+          },
+        ],
+      });
+      final router = LlmRouter(
+        readConfig: () => const LlmConfig(modelName: 'gemma4:e4b'),
+        secretStore: InMemorySecretStore(),
+        localLlm: _FakeLocalLlm(wrappedJson),
+        cloudLlm: _FakeCloudLlm(),
+      );
+      final res = await TimelineAiGenerator(
+        router: router,
+        clock: () => now,
+      ).generateForDate(store: store, localDate: DateTime(2026, 12, 25));
+      expect(res.createdCount, 2);
+      expect(
+        store.activities.map((a) => a.title).toList(),
+        containsAll(['Tday LIVE 개발 회의', '강남역 점심 식사']),
+      );
+    },
+  );
 }

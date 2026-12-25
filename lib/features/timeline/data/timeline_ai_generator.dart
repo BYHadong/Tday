@@ -481,8 +481,14 @@ class TimelineAiGenerator {
       final List<Object?>? items;
       if (decoded is List) {
         items = decoded;
-      } else if (decoded is Map<String, Object?> && decoded['blocks'] is List) {
-        items = decoded['blocks'] as List;
+      } else if (decoded is Map<String, Object?>) {
+        final candidate =
+            decoded['blocks'] ??
+            decoded['activities'] ??
+            decoded['timeline'] ??
+            decoded['items'] ??
+            decoded.values.whereType<List<Object?>>().firstOrNull;
+        items = candidate is List ? candidate : null;
       } else {
         items = null;
       }

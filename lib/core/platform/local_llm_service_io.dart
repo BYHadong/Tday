@@ -198,6 +198,43 @@ class IoLocalLlmService implements LocalLlmService {
     );
     final selectedModel =
         model ?? recommendModelForTier(HardwareTier.midGpu).textModel;
+    final res = await _generateStructuredStream(
+      base: base,
+      model: selectedModel,
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+      formatJson: formatJson,
+      temperature: temperature,
+      onTokenProgress: onTokenProgress,
+    );
+    if (res != null) return res;
+    if (_isLoopback(base.host)) {
+      final installed = await listInstalledModels(endpoint: base);
+      if (installed.isNotEmpty && installed.first != selectedModel) {
+        final retry = await _generateStructuredStream(
+          base: base,
+          model: installed.first,
+          systemPrompt: systemPrompt,
+          userPrompt: userPrompt,
+          formatJson: formatJson,
+          temperature: temperature,
+          onTokenProgress: onTokenProgress,
+        );
+        if (retry != null) return retry;
+      }
+    }
+    throw LocalLlmException('Ollama model not found: $selectedModel');
+  }
+
+  Future<String?> _generateStructuredStream({
+    required Uri base,
+    required String model,
+    required String systemPrompt,
+    required String userPrompt,
+    required bool formatJson,
+    required double temperature,
+    void Function(int charCount)? onTokenProgress,
+  }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final uri = base.replace(path: '/api/generate');
@@ -205,7 +242,7 @@ class IoLocalLlmService implements LocalLlmService {
       request.headers.contentType = ContentType.json;
       request.write(
         jsonEncode({
-          'model': selectedModel,
+          'model': model,
           'system': systemPrompt,
           'prompt': userPrompt,
           'stream': true,
@@ -214,6 +251,10 @@ class IoLocalLlmService implements LocalLlmService {
         }),
       );
       final response = await request.close();
+      if (response.statusCode == HttpStatus.notFound) {
+        await response.drain<void>();
+        return null;
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw LocalLlmException('Ollama returned HTTP ${response.statusCode}');
       }
