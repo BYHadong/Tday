@@ -174,6 +174,7 @@ void main() {
     });
 
     final pcStore = TdayStore(clock: () => DateTime.utc(2026, 12, 24, 14, 0));
+    pcStore.updateLlmConfig(const LlmConfig(endpointUrl: 'http://127.0.0.1:9'));
     final phoneStore = TdayStore(
       clock: () => DateTime.utc(2026, 12, 24, 14, 0),
     );
@@ -288,6 +289,7 @@ void main() {
     });
 
     final store = TdayStore();
+    store.updateLlmConfig(const LlmConfig(endpointUrl: 'http://127.0.0.1:9'));
     final container = ProviderContainer(
       overrides: [
         tdayStoreSourceProvider.overrideWithValue(store),
@@ -426,6 +428,7 @@ void main() {
 
   test('DiaryGenerator preserves user-edited diary into pendingAiDraftText & builds chronological summary', () async {
     final store = TdayStore();
+    store.updateLlmConfig(const LlmConfig(endpointUrl: 'http://127.0.0.1:9'));
     final container = ProviderContainer(
       overrides: [
         tdayStoreSourceProvider.overrideWithValue(store),

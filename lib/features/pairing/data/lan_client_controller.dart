@@ -264,7 +264,9 @@ class LanClientController extends Notifier<bool> {
     } on LanSyncException catch (e) {
       return LanFailed(e.kind);
     } finally {
-      state = false;
+      if (ref.mounted) {
+        state = false;
+      }
     }
   }
 

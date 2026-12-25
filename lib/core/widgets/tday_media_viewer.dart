@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart';
+import '../platform/cloud_backup/google_drive_live_sync.dart';
 import '../platform/cloud_backup/google_drive_photo_service.dart';
 
 const _tdayVideoExtensions = {
@@ -244,11 +245,12 @@ class _TdayCloudImageState extends ConsumerState<TdayCloudImage> {
   String? _resolvedPath;
   bool _loading = false;
   bool _failed = false;
+  bool _pendingResolve = false;
 
   @override
   void initState() {
     super.initState();
-    _resolve();
+    _initResolveState();
   }
 
   @override
@@ -256,15 +258,18 @@ class _TdayCloudImageState extends ConsumerState<TdayCloudImage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.localPath != widget.localPath ||
         oldWidget.driveFileId != widget.driveFileId) {
-      _resolve();
+      _initResolveState();
     }
   }
 
-  void _resolve() {
+  /// Updates fields synchronously without calling `setState()` during lifecycle
+  /// hooks; defers async cache/Drive resolution via microtask.
+  void _initResolveState() {
     if (File(widget.localPath).existsSync()) {
       _resolvedPath = widget.localPath;
       _loading = false;
       _failed = false;
+      _pendingResolve = false;
       return;
     }
     final driveId = widget.driveFileId;
@@ -272,18 +277,66 @@ class _TdayCloudImageState extends ConsumerState<TdayCloudImage> {
       _resolvedPath = null;
       _loading = false;
       _failed = false;
+      _pendingResolve = false;
       return;
     }
-    _downloadFromDrive(driveId);
+    _resolvedPath = null;
+    _loading = true;
+    _failed = false;
+    _pendingResolve = true;
+    Future.microtask(() {
+      if (!mounted || !_pendingResolve) return;
+      _pendingResolve = false;
+      _resolveAsync(driveId);
+    });
   }
 
-  Future<void> _downloadFromDrive(String driveId) async {
+  Future<void> _resolveAsync(String driveId) async {
+    final fileName = _tdayMediaFileName(widget.localPath);
+    if (File(widget.localPath).existsSync()) {
+      if (!mounted) return;
+      setState(() {
+        _resolvedPath = widget.localPath;
+        _loading = false;
+        _failed = false;
+      });
+      return;
+    }
+    final cachedPath = await GoogleDrivePhotoService.findExistingCachedPath(
+      driveId,
+      fileName,
+    );
+    if (!mounted) return;
+    if (cachedPath != null) {
+      setState(() {
+        _resolvedPath = cachedPath;
+        _loading = false;
+        _failed = false;
+      });
+      return;
+    }
+    await _downloadFromDrive(driveId, allowSetLoading: false);
+  }
+
+  Future<void> _downloadFromDrive(
+    String driveId, {
+    bool allowSetLoading = true,
+  }) async {
     final service = ref.read(googleDrivePhotoServiceProvider);
-    if (service == null) return;
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
+    if (service == null) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _failed = false;
+      });
+      return;
+    }
+    if (allowSetLoading && mounted) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
     try {
       final path = await service.downloadDriveFileById(
         driveId,
@@ -293,6 +346,7 @@ class _TdayCloudImageState extends ConsumerState<TdayCloudImage> {
       setState(() {
         _resolvedPath = path;
         _loading = false;
+        _failed = false;
       });
     } catch (_) {
       if (!mounted) return;
@@ -305,6 +359,26 @@ class _TdayCloudImageState extends ConsumerState<TdayCloudImage> {
 
   @override
   Widget build(BuildContext context) {
+    final driveId = widget.driveFileId;
+    if (driveId != null && driveId.isNotEmpty) {
+      ref.listen(googleDrivePhotoServiceProvider, (prev, next) {
+        if (prev == null &&
+            next != null &&
+            _resolvedPath == null &&
+            !_loading) {
+          _resolveAsync(driveId);
+        }
+      });
+      ref.listen(googleDriveLiveSyncProvider.select((s) => s.lastSyncedAtUtc), (
+        prev,
+        next,
+      ) {
+        if (next != prev && _resolvedPath == null && !_loading) {
+          _resolveAsync(driveId);
+        }
+      });
+    }
+
     final cs = Theme.of(context).colorScheme;
     final path = _resolvedPath;
     if (path != null && File(path).existsSync()) {

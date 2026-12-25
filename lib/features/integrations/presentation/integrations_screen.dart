@@ -254,8 +254,7 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
               _microsoftError = e.message;
             }
           });
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(e.message)));
+          showTdaySnackBar(context, message: e.message);
         }
         return;
       } catch (e) {
@@ -268,8 +267,7 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
             _microsoftError = msg;
           }
         });
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(msg)));
+        showTdaySnackBar(context, message: msg);
         return;
       } finally {
         if (mounted) {
@@ -493,8 +491,7 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
 
     if (mounted) {
       setState(() => _selectedApp = null);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('연동이 삭제되었습니다.')));
+      showTdaySnackBar(context, message: '연동이 삭제되었습니다.');
     }
   }
 
@@ -529,8 +526,7 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
       await secrets.write(SecretKeys.googleDesktopClientSecret, desktopSecret);
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('OAuth 클라이언트 설정을 저장했습니다.')));
+    showTdaySnackBar(context, message: 'OAuth 클라이언트 설정을 저장했습니다.');
   }
 
   Future<void> _resetAdvancedConfig() async {
@@ -543,8 +539,7 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
         .read(secretStoreProvider)
         .delete(SecretKeys.googleDesktopClientSecret);
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('기본 OAuth 설정으로 초기화했습니다.')));
+    showTdaySnackBar(context, message: '기본 OAuth 설정으로 초기화했습니다.');
   }
 
   @override

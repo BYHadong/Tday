@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/services.dart';
 
+import '../domain/sleep_models.dart';
 import 'external_activity.dart';
 import 'platform_models.dart';
 
@@ -82,6 +83,24 @@ abstract interface class CollectorPlatformBridge {
 
   /// Toggles Phone low-power 2-stage VAD capture (offloads watch battery).
   Future<Map<String, Object?>> togglePhoneVoiceCapture();
+
+  /// Returns Health Connect & Activity Recognition permission state for sleep detection.
+  Future<SleepPermissionStatus> getSleepPermissionStatus();
+
+  /// Requests Health Connect `READ_SLEEP` and/or `ACTIVITY_RECOGNITION`.
+  Future<SleepPermissionStatus> requestSleepPermissions();
+
+  /// Registers Google Play Services Sleep API segment updates.
+  Future<bool> registerSleepApiUpdates();
+
+  /// Unregisters Google Play Services Sleep API segment updates.
+  Future<bool> unregisterSleepApiUpdates();
+
+  /// Returns normalized sleep candidate maps for `[startUtcMs, endUtcMs)`.
+  Future<List<SleepCandidate>> getDetectedSleepCandidates({
+    required int startUtcMs,
+    required int endUtcMs,
+  });
 }
 
 /// MethodChannel-backed [CollectorPlatformBridge] for Android.
@@ -401,6 +420,69 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
     }
   }
 
+  @override
+  Future<SleepPermissionStatus> getSleepPermissionStatus() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getSleepPermissionStatus',
+      );
+      if (raw == null) return const SleepPermissionStatus();
+      return SleepPermissionStatus.fromMap(_stringKeyMap(raw));
+    } on PlatformException {
+      return const SleepPermissionStatus();
+    } on MissingPluginException {
+      return const SleepPermissionStatus();
+    }
+  }
+
+  @override
+  Future<SleepPermissionStatus> requestSleepPermissions() async {
+    externalActivity.expectReturn();
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'requestSleepPermissions',
+      );
+      if (raw == null) return const SleepPermissionStatus();
+      return SleepPermissionStatus.fromMap(_stringKeyMap(raw));
+    } on PlatformException {
+      return const SleepPermissionStatus();
+    } on MissingPluginException {
+      return const SleepPermissionStatus();
+    }
+  }
+
+  @override
+  Future<bool> registerSleepApiUpdates() =>
+      _invokeBool('registerSleepApiUpdates');
+
+  @override
+  Future<bool> unregisterSleepApiUpdates() =>
+      _invokeBool('unregisterSleepApiUpdates');
+
+  @override
+  Future<List<SleepCandidate>> getDetectedSleepCandidates({
+    required int startUtcMs,
+    required int endUtcMs,
+  }) async {
+    try {
+      final raw = await _channel.invokeListMethod<Map<Object?, Object?>>(
+        'getDetectedSleepCandidates',
+        {'startUtcMs': startUtcMs, 'endUtcMs': endUtcMs},
+      );
+      if (raw == null) return const [];
+      return raw
+          .map((e) => SleepCandidate.fromJson(_stringKeyMap(e)))
+          .where((c) => c.id.isNotEmpty && c.endUtc.isAfter(c.startUtc))
+          .toList(growable: false);
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    } on FormatException {
+      return const [];
+    }
+  }
+
   Future<bool> _invokeBool(String method) async {
     try {
       final result = await _channel.invokeMethod<bool>(method);
@@ -658,5 +740,69 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
   Future<Map<String, Object?>> togglePhoneVoiceCapture() async {
     _phoneVadRecording = !_phoneVadRecording;
     return getPhoneVoiceCaptureStatus();
+  }
+
+  SleepPermissionStatus _sleepPermissions = const SleepPermissionStatus();
+  final List<SleepCandidate> _sleepCandidates = [];
+
+  void setSleepPermissions(SleepPermissionStatus status) {
+    _sleepPermissions = status;
+  }
+
+  void seedSleepCandidate(SleepCandidate candidate) {
+    _sleepCandidates.removeWhere((c) => c.id == candidate.id);
+    _sleepCandidates.add(candidate);
+  }
+
+  @override
+  Future<SleepPermissionStatus> getSleepPermissionStatus() async =>
+      _sleepPermissions;
+
+  @override
+  Future<SleepPermissionStatus> requestSleepPermissions() async {
+    _sleepPermissions = const SleepPermissionStatus(
+      healthConnectAvailable: true,
+      healthConnectReadSleepGranted: true,
+      activityRecognitionGranted: true,
+      sleepApiRegistered: true,
+    );
+    return _sleepPermissions;
+  }
+
+  @override
+  Future<bool> registerSleepApiUpdates() async {
+    if (!_sleepPermissions.activityRecognitionGranted) return false;
+    _sleepPermissions = SleepPermissionStatus(
+      healthConnectAvailable: _sleepPermissions.healthConnectAvailable,
+      healthConnectReadSleepGranted:
+          _sleepPermissions.healthConnectReadSleepGranted,
+      activityRecognitionGranted: _sleepPermissions.activityRecognitionGranted,
+      sleepApiRegistered: true,
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> unregisterSleepApiUpdates() async {
+    _sleepPermissions = SleepPermissionStatus(
+      healthConnectAvailable: _sleepPermissions.healthConnectAvailable,
+      healthConnectReadSleepGranted:
+          _sleepPermissions.healthConnectReadSleepGranted,
+      activityRecognitionGranted: _sleepPermissions.activityRecognitionGranted,
+      sleepApiRegistered: false,
+    );
+    return true;
+  }
+
+  @override
+  Future<List<SleepCandidate>> getDetectedSleepCandidates({
+    required int startUtcMs,
+    required int endUtcMs,
+  }) async {
+    final s = DateTime.fromMillisecondsSinceEpoch(startUtcMs, isUtc: true);
+    final e = DateTime.fromMillisecondsSinceEpoch(endUtcMs, isUtc: true);
+    return _sleepCandidates
+        .where((c) => c.overlaps(s, e))
+        .toList(growable: false);
   }
 }

@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +17,7 @@ import '../../calendar/presentation/todo_authoring_modal.dart';
 import '../../integrations/data/integration_settings.dart';
 import '../../ledger/presentation/ledger_dialogs.dart';
 import '../../pairing/presentation/watch_voice_pipeline_card.dart';
+import '../../home/presentation/sleep_suggestion_card.dart';
 import '../data/timeline_ai_generator.dart';
 import 'block_editor_modal.dart';
 import 'timeline_inline_authoring_card.dart';
@@ -39,6 +43,12 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
 
   late DateTime _selectedDayStart;
   bool _newestFirst = true;
+
+  bool get _isDesktopPlatform =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
 
   @override
   void initState() {
@@ -140,20 +150,16 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
 
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
     if (error != null) {
-      messenger?.showSnackBar(SnackBar(content: Text('AI 타임라인 작성 실패: $error')));
+      showTdayMessengerSnackBar(messenger, message: 'AI 타임라인 작성 실패: $error');
       return;
     }
     if (result == null) return;
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(
-          result.createdCount > 0
-              ? 'AI 타임라인 ${result.createdCount}건 생성 (결제 연결 ${result.linkedPaymentCount}건 · ${result.engineLabel})'
-              : '생성할 기록이 없거나 기존 수정 일과와 겹칩니다.',
-        ),
-      ),
+    showTdayMessengerSnackBar(
+      messenger,
+      message: result.createdCount > 0
+          ? 'AI 타임라인 ${result.createdCount}건 생성 (결제 연결 ${result.linkedPaymentCount}건 · ${result.engineLabel})'
+          : '생성할 기록이 없거나 기존 수정 일과와 겹칩니다.',
     );
   }
 
@@ -255,12 +261,13 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               ],
             ),
             actions: [
-              IconButton(
-                key: const ValueKey('timeline_ai_generate_button'),
-                onPressed: _runAiTimelineGeneration,
-                tooltip: 'AI 타임라인 자동 작성',
-                icon: const Icon(Icons.auto_awesome),
-              ),
+              if (_isDesktopPlatform)
+                IconButton(
+                  key: const ValueKey('timeline_ai_generate_button'),
+                  onPressed: _runAiTimelineGeneration,
+                  tooltip: 'AI 타임라인 자동 작성',
+                  icon: const Icon(Icons.auto_awesome),
+                ),
               TextButton.icon(
                 key: const ValueKey('timeline_sort_toggle_mobile'),
                 onPressed: () => setState(() => _newestFirst = !_newestFirst),
@@ -298,6 +305,21 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                   );
                   return Column(
                     children: [
+                      if (_store
+                          .sleepCandidatesForDate(_selectedDayStart)
+                          .isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            TdaySpace.s16,
+                            TdaySpace.s12,
+                            TdaySpace.s16,
+                            0,
+                          ),
+                          child: SleepSuggestionCard(
+                            selectedDayStart: _selectedDayStart,
+                            clock: widget.clock,
+                          ),
+                        ),
                       Expanded(child: list),
                       if (unlinked.isNotEmpty)
                         _MobileTrayBar(
@@ -317,6 +339,15 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (_store
+                          .sleepCandidatesForDate(_selectedDayStart)
+                          .isNotEmpty) ...[
+                        SleepSuggestionCard(
+                          selectedDayStart: _selectedDayStart,
+                          clock: widget.clock,
+                        ),
+                        const SizedBox(height: TdaySpace.s16),
+                      ],
                       DesktopTimeline2Card(
                         blocks: dayBlocks,
                         payments: _store.payments,
@@ -502,14 +533,12 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   void _dismissPaymentLinkWithUndo(PaymentLog payment) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     _store.dismissPaymentLink(payment.id);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text('${payment.merchant} 알림을 목록에서 숨겼습니다.'),
-        action: SnackBarAction(
-          label: '되돌리기',
-          onPressed: () => _store.restorePaymentLinkDismiss(payment.id),
-        ),
+    showTdayMessengerSnackBar(
+      messenger,
+      message: '${payment.merchant} 알림을 목록에서 숨겼습니다.',
+      action: SnackBarAction(
+        label: '되돌리기',
+        onPressed: () => _store.restorePaymentLinkDismiss(payment.id),
       ),
     );
   }
@@ -517,14 +546,12 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   void _deletePaymentWithUndo(PaymentLog payment) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     _store.deletePayment(payment.id);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text('${payment.merchant} 지출을 삭제했습니다.'),
-        action: SnackBarAction(
-          label: '되돌리기',
-          onPressed: () => _store.restorePayment(payment.id),
-        ),
+    showTdayMessengerSnackBar(
+      messenger,
+      message: '${payment.merchant} 지출을 삭제했습니다.',
+      action: SnackBarAction(
+        label: '되돌리기',
+        onPressed: () => _store.restorePayment(payment.id),
       ),
     );
   }
@@ -875,6 +902,7 @@ class _ManualPaymentDialogState extends State<_ManualPaymentDialog> {
               TextField(
                 controller: _amountCtrl,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   suffixText: '원',

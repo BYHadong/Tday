@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +19,11 @@ class HomeDiaryBriefingCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final todayKey = DiaryGenerator.dateKeyOf(DateTime.now());
+    final isDesktopPlatform =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux);
     final diary = ref.watch(
       tdayStoreProvider.select((s) => s.diaryForDate(todayKey)),
     );
@@ -46,79 +53,77 @@ class HomeDiaryBriefingCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: TdaySpace.s8),
-              TextButton.icon(
-                key: const ValueKey('home_ai_timeline_button'),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                onPressed: () async {
-                  final progress = ValueNotifier<AiProcessProgress>(
-                    const AiProcessProgress(
-                      percent: 5,
-                      stageLabel: 'AI 타임라인 분석 준비 중...',
-                    ),
-                  );
-                  showDialog<void>(
-                    context: context,
-                    barrierDismissible: false,
-                    builder: (_) => PopScope(
-                      canPop: false,
-                      child: Dialog(
-                        child: Padding(
-                          padding: const EdgeInsets.all(TdaySpace.s16),
-                          child: ValueListenableBuilder<AiProcessProgress>(
-                            valueListenable: progress,
-                            builder: (_, p, _) => TdayAiProgressCard(
-                              progress: p,
-                              title: 'AI 타임라인 자동 작성',
+              if (isDesktopPlatform)
+                TextButton.icon(
+                  key: const ValueKey('home_ai_timeline_button'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () async {
+                    final progress = ValueNotifier<AiProcessProgress>(
+                      const AiProcessProgress(
+                        percent: 5,
+                        stageLabel: 'AI 타임라인 분석 준비 중...',
+                      ),
+                    );
+                    showDialog<void>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (_) => PopScope(
+                        canPop: false,
+                        child: Dialog(
+                          child: Padding(
+                            padding: const EdgeInsets.all(TdaySpace.s16),
+                            child: ValueListenableBuilder<AiProcessProgress>(
+                              valueListenable: progress,
+                              builder: (_, p, _) => TdayAiProgressCard(
+                                progress: p,
+                                title: 'AI 타임라인 자동 작성',
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                  TimelineAiGenerationResult? res;
-                  Object? err;
-                  try {
-                    res = await ref
-                        .read(timelineAiGeneratorProvider)
-                        .generateForDate(
-                          store: ref.read(tdayStoreProvider),
-                          localDate: DateTime.now(),
-                          alsoGenerateDiary: true,
-                          onProgress: (p) => progress.value = p,
-                        );
-                  } catch (e) {
-                    err = e;
-                  } finally {
-                    if (context.mounted) {
-                      Navigator.of(context, rootNavigator: true).pop();
+                    );
+                    TimelineAiGenerationResult? res;
+                    Object? err;
+                    try {
+                      res = await ref
+                          .read(timelineAiGeneratorProvider)
+                          .generateForDate(
+                            store: ref.read(tdayStoreProvider),
+                            localDate: DateTime.now(),
+                            alsoGenerateDiary: true,
+                            onProgress: (p) => progress.value = p,
+                          );
+                    } catch (e) {
+                      err = e;
+                    } finally {
+                      if (context.mounted) {
+                        Navigator.of(context, rootNavigator: true).pop();
+                      }
+                      progress.dispose();
                     }
-                    progress.dispose();
-                  }
-                  if (!context.mounted) return;
-                  final msg = ScaffoldMessenger.maybeOf(context);
-                  msg?.hideCurrentSnackBar();
-                  if (err != null) {
-                    msg?.showSnackBar(
-                      SnackBar(content: Text('AI 타임라인 작성 실패: $err')),
-                    );
-                  } else if (res != null) {
-                    msg?.showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          res.createdCount > 0
-                              ? 'AI 타임라인 ${res.createdCount}건 생성 (${res.engineLabel})'
-                              : '분석할 기록이 없거나 기존 수정 일과와 겹칩니다.',
-                        ),
-                      ),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.auto_awesome, size: 14),
-                label: const Text('AI 타임라인'),
-              ),
+                    if (!context.mounted) return;
+                    final msg = ScaffoldMessenger.maybeOf(context);
+                    if (err != null) {
+                      showTdayMessengerSnackBar(
+                        msg,
+                        message: 'AI 타임라인 작성 실패: $err',
+                      );
+                    } else if (res != null) {
+                      showTdayMessengerSnackBar(
+                        msg,
+                        message: res.createdCount > 0
+                            ? 'AI 타임라인 ${res.createdCount}건 생성 (${res.engineLabel})'
+                            : '분석할 기록이 없거나 기존 수정 일과와 겹칩니다.',
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.auto_awesome, size: 14),
+                  label: const Text('AI 타임라인'),
+                ),
               Text(
                 diary != null ? diary.engine : '일기 생성',
                 style: Theme.of(context).textTheme.labelMedium
@@ -223,8 +228,7 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
     ref.read(tdayStoreProvider).deleteDailyDiary(dateKey);
     setState(() => _editing = false);
     if (mounted) {
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(const SnackBar(content: Text('오늘의 일기를 삭제했습니다.')));
+      showTdaySnackBar(context, message: '오늘의 일기를 삭제했습니다.');
       Navigator.of(context).pop();
     }
   }

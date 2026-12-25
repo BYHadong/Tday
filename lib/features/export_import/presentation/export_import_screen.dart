@@ -353,9 +353,7 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
       _previewDailyPlans = const [];
       _previewSubscriptions = const [];
     });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$importedCount건 가져오기가 완료되었습니다.')));
+    showTdaySnackBar(context, message: '$importedCount건 가져오기가 완료되었습니다.');
   }
 
   Future<void> _exportReport() async {
@@ -376,14 +374,11 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
       mimeType: mime,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          saved != null
-              ? '${_format.label} 파일이 저장되었습니다.'
-              : '${_format.label} 내보내기가 취소되었습니다.',
-        ),
-      ),
+    showTdaySnackBar(
+      context,
+      message: saved != null
+          ? '${_format.label} 파일이 저장되었습니다.'
+          : '${_format.label} 내보내기가 취소되었습니다.',
     );
   }
 

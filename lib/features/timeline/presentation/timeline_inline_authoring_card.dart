@@ -88,8 +88,7 @@ class _DesktopInlineBlockAuthoringCardState
   void _saveBlock() {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('활동 제목을 입력해 주세요.')));
+      showTdaySnackBar(context, message: '활동 제목을 입력해 주세요.');
       return;
     }
     final startLocal = DateTime(
@@ -122,8 +121,7 @@ class _DesktopInlineBlockAuthoringCardState
     );
     _titleController.clear();
     setState(_applyAutoSlot);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('"$title" 일과 블록을 저장했습니다.')));
+    showTdaySnackBar(context, message: '"$title" 일과 블록을 저장했습니다.');
   }
 
   @override

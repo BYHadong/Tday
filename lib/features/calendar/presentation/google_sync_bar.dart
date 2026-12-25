@@ -10,6 +10,7 @@ import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/google/gmail_suggestion_service.dart';
 import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
+import '../../../core/widgets/tday_snackbar.dart';
 import '../../../theme/tday_theme.dart';
 import '../../integrations/data/integration_settings.dart';
 import 'calendar_profile_palette.dart';
@@ -125,9 +126,7 @@ class _GoogleSyncBarState extends ConsumerState<GoogleSyncBar> {
           .where((e) => e.messageId != c.messageId)
           .toList();
     });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('${c.suggestedTitle} 일정을 추가했습니다.')));
+    showTdaySnackBar(context, message: '${c.suggestedTitle} 일정을 추가했습니다.');
   }
 
   void _dismissCandidate(GmailScheduleCandidate c) {

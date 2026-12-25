@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/platform.dart';
@@ -115,6 +116,7 @@ class _ManualPairingDialogState extends State<_ManualPairingDialog> {
             TextField(
               controller: _code,
               keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: InputDecoration(
                 labelText: PairingStrings.manualCodeLabel,
                 errorText: _error,

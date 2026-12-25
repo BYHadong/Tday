@@ -10,5 +10,6 @@ export 'tday_media_viewer.dart';
 export 'tday_photo_attachment_field.dart';
 export 'tday_pill_tab_bar.dart';
 export 'tday_sheets.dart';
+export 'tday_snackbar.dart';
 export 'tday_state_view.dart';
 export 'tday_swipe_tab_view.dart';

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/platform/platform.dart';
+import '../../../core/widgets/tday_snackbar.dart';
 import '../../../theme/tday_theme.dart';
 import '../data/lan_hub_controller.dart';
 import 'pairing_strings.dart';
@@ -122,17 +123,12 @@ class _RunningHub extends ConsumerWidget {
                         : () async {
                             final ok = await hub.allowWindowsFirewall();
                             if (!context.mounted) return;
-                            ScaffoldMessenger.of(context)
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    ok
-                                        ? PairingStrings.firewallAllowedSuccess
-                                        : PairingStrings.firewallAllowedFailed,
-                                  ),
-                                ),
-                              );
+                            showTdaySnackBar(
+                              context,
+                              message: ok
+                                  ? PairingStrings.firewallAllowedSuccess
+                                  : PairingStrings.firewallAllowedFailed,
+                            );
                           },
                     icon: state.fixingFirewall
                         ? const SizedBox(

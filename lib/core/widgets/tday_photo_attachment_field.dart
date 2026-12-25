@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../theme/tday_theme.dart';
 import '../platform/cloud_backup/google_drive_photo_service.dart';
 import 'tday_media_viewer.dart';
+import 'tday_snackbar.dart';
 
 /// Reads clipboard image bytes on desktop (`pasteboard`) and Android (`MethodChannel`).
 abstract final class ClipboardImageHelper {
@@ -107,13 +108,9 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
     if (!mounted) return;
     if (pasted != null) {
       widget.onChanged([...widget.photoPaths, pasted]);
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('클립보드 이미지를 첨부했습니다.')));
+      showTdaySnackBar(context, message: '클립보드 이미지를 첨부했습니다.');
     } else {
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('클립보드에 이미지가 없습니다.')));
+      showTdaySnackBar(context, message: '클립보드에 이미지가 없습니다.');
     }
   }
 
@@ -125,9 +122,7 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('카메라로 사진을 찍지 못했습니다.')));
+      showTdaySnackBar(context, message: '카메라로 사진을 찍지 못했습니다.');
     }
   }
 
@@ -139,9 +134,7 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('동영상을 촬영하지 못했습니다.')));
+      showTdaySnackBar(context, message: '동영상을 촬영하지 못했습니다.');
     }
   }
 
@@ -153,9 +146,7 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('갤러리 미디어를 불러오지 못했습니다.')));
+      showTdaySnackBar(context, message: '갤러리 미디어를 불러오지 못했습니다.');
     }
   }
 
@@ -172,9 +163,7 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('미디어를 불러오지 못했습니다.')));
+      showTdaySnackBar(context, message: '미디어를 불러오지 못했습니다.');
     }
   }
 

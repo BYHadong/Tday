@@ -289,6 +289,8 @@ class AppSettings {
     this.isVaultInitialized = false,
     this.localDeviceId = '',
     this.targetActiveMinutes = 480,
+    this.sleepDetectionEnabled = false,
+    this.sleepHeuristicFallbackEnabled = true,
   });
 
   final bool hasCompletedOnboarding;
@@ -306,6 +308,12 @@ class AppSettings {
   /// Daily target active time in minutes used on Home progress rings.
   final int targetActiveMinutes;
 
+  /// Enables 3-tier privacy-first sleep detection on Android.
+  final bool sleepDetectionEnabled;
+
+  /// Allows Tier 3 overnight screen-off heuristic fallback when Tiers 1/2 are absent.
+  final bool sleepHeuristicFallbackEnabled;
+
   AppSettings copyWith({
     bool? hasCompletedOnboarding,
     String? languageCode,
@@ -318,6 +326,8 @@ class AppSettings {
     bool? isVaultInitialized,
     String? localDeviceId,
     int? targetActiveMinutes,
+    bool? sleepDetectionEnabled,
+    bool? sleepHeuristicFallbackEnabled,
   }) {
     return AppSettings(
       hasCompletedOnboarding:
@@ -331,6 +341,10 @@ class AppSettings {
       isVaultInitialized: isVaultInitialized ?? this.isVaultInitialized,
       localDeviceId: localDeviceId ?? this.localDeviceId,
       targetActiveMinutes: targetActiveMinutes ?? this.targetActiveMinutes,
+      sleepDetectionEnabled:
+          sleepDetectionEnabled ?? this.sleepDetectionEnabled,
+      sleepHeuristicFallbackEnabled:
+          sleepHeuristicFallbackEnabled ?? this.sleepHeuristicFallbackEnabled,
     );
   }
 
@@ -345,6 +359,8 @@ class AppSettings {
     'isVaultInitialized': isVaultInitialized,
     'localDeviceId': localDeviceId,
     'targetActiveMinutes': targetActiveMinutes,
+    'sleepDetectionEnabled': sleepDetectionEnabled,
+    'sleepHeuristicFallbackEnabled': sleepHeuristicFallbackEnabled,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
@@ -361,5 +377,8 @@ class AppSettings {
       60,
       1440,
     ),
+    sleepDetectionEnabled: json['sleepDetectionEnabled'] as bool? ?? false,
+    sleepHeuristicFallbackEnabled:
+        json['sleepHeuristicFallbackEnabled'] as bool? ?? true,
   );
 }

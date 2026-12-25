@@ -6,6 +6,7 @@ import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/platform.dart';
+import '../../../core/widgets/tday_snackbar.dart';
 import '../../../theme/tday_theme.dart';
 import '../data/collected_data_ingest.dart';
 import '../data/lan_client_controller.dart';
@@ -114,9 +115,7 @@ class _ClientActions {
   void unpair(String hubId) => _client.unpair(hubId);
 
   void _show(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showTdaySnackBar(context, message: message);
   }
 }
 

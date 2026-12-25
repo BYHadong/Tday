@@ -269,6 +269,13 @@ abstract final class TdayTheme {
         dataRowMaxHeight: 56,
         dividerThickness: 1,
       ),
+
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(TdayRadius.md),
+        ),
+      ),
     );
   }
 }

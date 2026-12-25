@@ -1,6 +1,5 @@
-import 'dart:io';
-
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -153,9 +152,12 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                               if (insights.isNotEmpty &&
                                   (isWide ||
                                       (!kIsWeb &&
-                                          (Platform.isWindows ||
-                                              Platform.isMacOS ||
-                                              Platform.isLinux)))) ...[
+                                          (defaultTargetPlatform ==
+                                                  TargetPlatform.windows ||
+                                              defaultTargetPlatform ==
+                                                  TargetPlatform.macOS ||
+                                              defaultTargetPlatform ==
+                                                  TargetPlatform.linux)))) ...[
                                 _LeakInsightSection(insights: insights),
                                 const SizedBox(height: TdaySpace.s16),
                               ],

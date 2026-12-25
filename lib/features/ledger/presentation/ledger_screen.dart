@@ -31,7 +31,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   String _selectedCategoryId = 'all';
   String _statusFilter =
       'all'; // all | normal | inflow | dutch | cancelled | review
-  bool _monthOnlyFilter = true;
+  final bool _monthOnlyFilter = true;
   bool _calendarExpanded = false;
   bool _desktopTableMode = false;
   DateTime? _selectedDateFilter;
@@ -170,18 +170,16 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     }
     setState(() => _selectedIds.clear());
     final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text('선택한 지출 ${deletedIds.length}건을 삭제했습니다.'),
-        action: SnackBarAction(
-          label: '되돌리기',
-          onPressed: () {
-            for (final id in deletedIds) {
-              _store.restorePayment(id);
-            }
-          },
-        ),
+    showTdayMessengerSnackBar(
+      messenger,
+      message: '선택한 지출 ${deletedIds.length}건을 삭제했습니다.',
+      action: SnackBarAction(
+        label: '되돌리기',
+        onPressed: () {
+          for (final id in deletedIds) {
+            _store.restorePayment(id);
+          }
+        },
       ),
     );
   }
@@ -269,8 +267,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       categories: _store.categories,
       selectedCategoryId: _selectedCategoryId,
       statusFilter: _statusFilter,
-      monthOnlyFilter: _monthOnlyFilter,
-      focusedMonth: _focusedMonth,
       selectedDateFilter: _selectedDateFilter,
       reviewCount: lowConfidence.length,
       desktopTableMode: _desktopTableMode,
@@ -278,10 +274,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       onSearchChanged: (v) => setState(() => _searchQuery = v),
       onStatusChanged: (v) => setState(() => _statusFilter = v),
       onCategoryChanged: (v) => setState(() => _selectedCategoryId = v),
-      onMonthOnlyChanged: (v) => setState(() {
-        _monthOnlyFilter = v;
-        if (!v) _selectedDateFilter = null;
-      }),
       onClearDateFilter: () => setState(() => _selectedDateFilter = null),
       onToggleDesktopTableMode: (v) => setState(() {
         _desktopTableMode = v;

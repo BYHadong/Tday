@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../theme/tday_theme.dart';
+import '../../widgets/tday_snackbar.dart';
 import '../cloud_endpoints.dart';
 import '../oauth/authorized_client.dart';
 import '../oauth/oauth_session.dart';
@@ -68,7 +69,56 @@ class GoogleDrivePhotoService {
         .toList();
   }
 
+  /// Returns the persistent on-disk cache file inside
+  /// `<ApplicationSupportDirectory>/media_cache/`.
+  static Future<File> persistentCacheFile(
+    String fileId,
+    String filename,
+  ) async {
+    final appDir = await getApplicationSupportDirectory();
+    final safeName = filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final mediaDir = Directory(
+      '${appDir.path}${Platform.pathSeparator}media_cache',
+    );
+    if (!mediaDir.existsSync()) {
+      mediaDir.createSync(recursive: true);
+    }
+    return File(
+      '${mediaDir.path}${Platform.pathSeparator}drive_${fileId}_$safeName',
+    );
+  }
+
+  /// Checks persistent `media_cache/` (and legacy `photo_cache/`) without any
+  /// network call. Returns the cached file path if it exists and is non-empty.
+  static Future<String?> findExistingCachedPath(
+    String fileId,
+    String filename,
+  ) async {
+    try {
+      final appDir = await getApplicationSupportDirectory();
+      final safeName = filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final mediaFile = File(
+        '${appDir.path}${Platform.pathSeparator}media_cache${Platform.pathSeparator}drive_${fileId}_$safeName',
+      );
+      if (mediaFile.existsSync() && mediaFile.lengthSync() > 0) {
+        return mediaFile.path;
+      }
+      final legacyFile = File(
+        '${appDir.path}${Platform.pathSeparator}photo_cache${Platform.pathSeparator}drive_${fileId}_$safeName',
+      );
+      if (legacyFile.existsSync() && legacyFile.lengthSync() > 0) {
+        return legacyFile.path;
+      }
+    } catch (_) {
+      // Ignore if path_provider is unavailable in a headless test host.
+    }
+    return null;
+  }
+
   Future<String> downloadToLocalCache(GoogleDrivePhotoItem item) async {
+    final cached = await findExistingCachedPath(item.id, item.name);
+    if (cached != null) return cached;
+
     final uri = Uri.parse(
       '${_endpoints.googleApisBase}/drive/v3/files/${item.id}',
     ).replace(queryParameters: const <String, String>{'alt': 'media'});
@@ -76,17 +126,7 @@ class GoogleDrivePhotoService {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('사진을 내려받지 못했습니다. (HTTP ${res.statusCode})');
     }
-    final appDir = await getApplicationSupportDirectory();
-    final cacheDir = Directory(
-      '${appDir.path}${Platform.pathSeparator}photo_cache',
-    );
-    if (!cacheDir.existsSync()) {
-      cacheDir.createSync(recursive: true);
-    }
-    final safeName = item.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final file = File(
-      '${cacheDir.path}${Platform.pathSeparator}drive_${item.id}_$safeName',
-    );
+    final file = await persistentCacheFile(item.id, item.name);
     await file.writeAsBytes(res.bodyBytes, flush: true);
     return file.path;
   }
@@ -294,9 +334,7 @@ class _GoogleDrivePhotoSheetState extends State<_GoogleDrivePhotoSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _downloadingId = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('사진을 불러오지 못했습니다. 다시 시도해 주세요.')),
-      );
+      showTdaySnackBar(context, message: '사진을 불러오지 못했습니다. 다시 시도해 주세요.');
     }
   }
 

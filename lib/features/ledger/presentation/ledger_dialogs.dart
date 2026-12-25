@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
@@ -195,6 +196,9 @@ class _LowConfidenceReviewDialogState extends State<LowConfidenceReviewDialog> {
                         child: TextField(
                           controller: _amountCtrls[item.id],
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
                           decoration: TdayAuthoringInputDecoration.of(
                             context,
                             hintText: '금액',
@@ -289,14 +293,12 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
     final paymentId = widget.payment.id;
     widget.store.deletePayment(paymentId);
     Navigator.of(context).pop();
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text('${widget.payment.merchant} 지출을 삭제했습니다.'),
-        action: SnackBarAction(
-          label: '되돌리기',
-          onPressed: () => widget.store.restorePayment(paymentId),
-        ),
+    showTdayMessengerSnackBar(
+      messenger,
+      message: '${widget.payment.merchant} 지출을 삭제했습니다.',
+      action: SnackBarAction(
+        label: '되돌리기',
+        onPressed: () => widget.store.restorePayment(paymentId),
       ),
     );
   }
@@ -419,6 +421,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
                     child: TextField(
                       controller: _amountController,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       onChanged: (_) => setState(() {}),
                       decoration: TdayAuthoringInputDecoration.of(
                         context,
@@ -456,6 +459,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
                 TextField(
                   controller: _refundController,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: TdayAuthoringInputDecoration.of(
                     context,
                     hintText: '환불 금액',
@@ -475,6 +479,7 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
                 TextField(
                   controller: _myShareController,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   onChanged: (_) => setState(() {}),
                   decoration: TdayAuthoringInputDecoration.of(
                     context,
@@ -1048,6 +1053,7 @@ class _SubscriptionEditDialogState extends State<SubscriptionEditDialog> {
               TextField(
                 controller: _amountCtrl,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 onChanged: (_) => setState(() {}),
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
@@ -1151,6 +1157,9 @@ class _SubscriptionEditDialogState extends State<SubscriptionEditDialog> {
                         key: const ValueKey('sub_billing_month_field'),
                         controller: _monthCtrl,
                         keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         onChanged: (_) => setState(() {}),
                         decoration: TdayAuthoringInputDecoration.of(
                           context,
@@ -1165,6 +1174,9 @@ class _SubscriptionEditDialogState extends State<SubscriptionEditDialog> {
                         key: const ValueKey('sub_billing_day_field'),
                         controller: _dayCtrl,
                         keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         onChanged: (_) => setState(() {}),
                         decoration: TdayAuthoringInputDecoration.of(
                           context,
@@ -1180,6 +1192,7 @@ class _SubscriptionEditDialogState extends State<SubscriptionEditDialog> {
                   key: const ValueKey('sub_billing_day_field'),
                   controller: _dayCtrl,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   onChanged: (_) => setState(() {}),
                   decoration: TdayAuthoringInputDecoration.of(
                     context,
@@ -1360,6 +1373,7 @@ class _BudgetEditDialogState extends State<BudgetEditDialog> {
               TextField(
                 controller: _limitCtrl,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 onChanged: (_) => setState(() {}),
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
@@ -1524,6 +1538,7 @@ class _ManualExpenseAddDialogState extends State<ManualExpenseAddDialog> {
               TextField(
                 controller: _amountCtrl,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '금액',
@@ -1995,6 +2010,7 @@ class _DebtLoanEditDialogState extends State<DebtLoanEditDialog> {
                 key: const ValueKey('debt_loan_amount_field'),
                 controller: _amountController,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '예: 150000',

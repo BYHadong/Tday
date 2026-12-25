@@ -7,6 +7,7 @@ import '../services/quick_capture_parser.dart';
 import '../utils/utils.dart';
 import 'tday_authoring_card.dart';
 import 'tday_date_time_picker.dart';
+import 'tday_snackbar.dart';
 
 /// 3-second quick-capture modal sheet for notes and real payment notification linking.
 class QuickCaptureSheet extends StatefulWidget {
@@ -104,12 +105,9 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
       );
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            count > 1 ? '$count개 시간대 일과로 분할 저장되었습니다.' : '빠른 기록이 저장되었습니다.',
-          ),
-        ),
+      showTdayMessengerSnackBar(
+        messenger,
+        message: count > 1 ? '$count개 시간대 일과로 분할 저장되었습니다.' : '빠른 기록이 저장되었습니다.',
       );
       return;
     }
@@ -120,7 +118,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
     }
     final messenger = ScaffoldMessenger.maybeOf(context);
     Navigator.of(context).pop();
-    messenger?.showSnackBar(const SnackBar(content: Text('빠른 기록이 저장되었습니다.')));
+    showTdayMessengerSnackBar(messenger, message: '빠른 기록이 저장되었습니다.');
   }
 
   String _hhmm(DateTime dt) =>
@@ -314,7 +312,7 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
           ),
         TdayAuthoringSectionCard(
           icon: Icons.category_outlined,
-          title: '자동 분류 카테고리 & 신뢰도',
+          title: '자동 분류 카테고리',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -356,8 +354,6 @@ class _QuickCaptureSheetState extends State<QuickCaptureSheet> {
                     ),
                 ],
               ),
-              const SizedBox(height: TdaySpace.s12),
-              const TdayAiConfidenceShieldBar(label: '로컬 LLM 신뢰도', percent: 96),
             ],
           ),
         ),

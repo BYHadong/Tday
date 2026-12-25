@@ -185,9 +185,7 @@ class _IntegrationAppDetailViewState
           .where((e) => e.messageId != c.messageId)
           .toList();
     });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('${c.suggestedTitle} 일정을 추가했습니다.')));
+    showTdaySnackBar(context, message: '${c.suggestedTitle} 일정을 추가했습니다.');
   }
 
   @override

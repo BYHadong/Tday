@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/domain/domain.dart';
@@ -629,6 +630,7 @@ class _RoutineTemplateDialogState extends State<RoutineTemplateDialog> {
                     child: TextField(
                       controller: _durationController,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       decoration: TdayAuthoringInputDecoration.of(
                         context,
                         suffixText: '분',

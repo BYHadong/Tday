@@ -74,9 +74,127 @@ class TdayStore extends ChangeNotifier {
   final List<RagChunk> _ragChunks = [];
   final List<Reservation> _reservations = [];
   final List<LocationVisit> _locationVisits = [];
+  final List<SleepCandidate> _pendingSleepCandidates = [];
+  final Set<String> _dismissedSleepCandidateIds = {};
   final Map<String, bool> _reminderEnabled = {};
   final Map<String, DateTime> _tombstones = {};
   bool _persistScheduled = false;
+
+  List<SleepCandidate> get pendingSleepCandidates =>
+      List.unmodifiable(_pendingSleepCandidates);
+  Set<String> get dismissedSleepCandidateIds =>
+      Set.unmodifiable(_dismissedSleepCandidateIds);
+
+  /// Returns unconfirmed sleep candidates intersecting the overnight window
+  /// associated with [localDayStart] (ignoring dismissed or already-logged sleep).
+  List<SleepCandidate> sleepCandidatesForDate(DateTime localDayStart) {
+    final dayStart = DateTime(
+      localDayStart.year,
+      localDayStart.month,
+      localDayStart.day,
+    );
+    final dayEnd = dayStart.add(const Duration(days: 1));
+    final sleepBlocks = _activities
+        .where((a) => !a.isDeleted && a.categoryId == 'cat_sleep')
+        .toList();
+    return _pendingSleepCandidates.where((c) {
+      if (_dismissedSleepCandidateIds.contains(c.id)) return false;
+      final localEnd = c.endUtc.toLocal();
+      final localStart = c.startUtc.toLocal();
+      final belongsToDay =
+          (!localEnd.isBefore(dayStart) && localEnd.isBefore(dayEnd)) ||
+          (!localStart.isBefore(dayStart) && localStart.isBefore(dayEnd));
+      if (!belongsToDay) return false;
+      return !sleepBlocks.any((b) => c.overlaps(b.startUtc, b.endUtc));
+    }).toList();
+  }
+
+  /// Stores deduplicated sleep candidates, skipping dismissed IDs and intervals
+  /// already covered by an existing `cat_sleep` [ActivityBlock].
+  void ingestSleepCandidates(List<SleepCandidate> candidates) {
+    if (candidates.isEmpty) return;
+    final sleepBlocks = _activities
+        .where((a) => !a.isDeleted && a.categoryId == 'cat_sleep')
+        .toList();
+    var changed = false;
+    for (final c in candidates) {
+      if (c.id.isEmpty || !c.endUtc.isAfter(c.startUtc)) continue;
+      if (_dismissedSleepCandidateIds.contains(c.id)) continue;
+      if (sleepBlocks.any((b) => c.overlaps(b.startUtc, b.endUtc))) continue;
+      final sameIdIdx = _pendingSleepCandidates.indexWhere((e) => e.id == c.id);
+      if (sameIdIdx >= 0) {
+        if (_pendingSleepCandidates[sameIdIdx] != c) {
+          _pendingSleepCandidates[sameIdIdx] = c;
+          changed = true;
+        }
+        continue;
+      }
+      final overlapIdx = _pendingSleepCandidates.indexWhere(
+        (e) => e.overlaps(c.startUtc, c.endUtc),
+      );
+      if (overlapIdx >= 0) {
+        final existing = _pendingSleepCandidates[overlapIdx];
+        if (c.source.tierPriority < existing.source.tierPriority) {
+          _pendingSleepCandidates[overlapIdx] = c;
+          changed = true;
+        }
+        continue;
+      }
+      _pendingSleepCandidates.add(c);
+      changed = true;
+    }
+    if (changed) _commit();
+  }
+
+  /// Commits a detected [SleepCandidate] as a user-confirmed `cat_sleep` block
+  /// and removes it from the pending suggestions list.
+  ActivityBlock confirmSleepCandidate(SleepCandidate candidate) {
+    final now = _clock();
+    final block = ActivityBlock(
+      id: 'act_sleep_${candidate.startUtc.millisecondsSinceEpoch}',
+      title: '수면',
+      startUtc: candidate.startUtc.toUtc(),
+      endUtc: candidate.endUtc.toUtc(),
+      categoryId: 'cat_sleep',
+      note: candidate.stagesSummary ?? '',
+      sourceVersion: SourceVersion.userEdited,
+      updatedAtUtc: now,
+    );
+    _pendingSleepCandidates.removeWhere((c) => c.id == candidate.id);
+    _dismissedSleepCandidateIds.remove(candidate.id);
+    _activities.removeWhere((a) => a.id == block.id);
+    _activities.add(block);
+    _commit();
+    return block;
+  }
+
+  /// Removes a pending sleep candidate so it can be re-evaluated after custom save.
+  void removePendingSleepCandidate(String id) {
+    final before = _pendingSleepCandidates.length;
+    _pendingSleepCandidates.removeWhere((c) => c.id == id);
+    if (_pendingSleepCandidates.length != before) {
+      _commit();
+    }
+  }
+
+  /// Dismisses a sleep candidate so it will not be prompted again.
+  void dismissSleepCandidate(String id) {
+    final added = _dismissedSleepCandidateIds.add(id);
+    final before = _pendingSleepCandidates.length;
+    _pendingSleepCandidates.removeWhere((c) => c.id == id);
+    if (added || _pendingSleepCandidates.length != before) {
+      _commit();
+    }
+  }
+
+  /// Restores a previously dismissed sleep candidate (for Undo).
+  void restoreDismissedSleepCandidate(SleepCandidate candidate) {
+    _dismissedSleepCandidateIds.remove(candidate.id);
+    if (!_pendingSleepCandidates.any((c) => c.id == candidate.id)) {
+      _pendingSleepCandidates.add(candidate);
+    }
+    _commit();
+  }
 
   // --- Google sync ---
   final Set<String> _processedGmailIds = {};
@@ -2081,6 +2199,10 @@ class TdayStore extends ChangeNotifier {
     'ragChunks': _ragChunks.map((r) => r.toJson()).toList(),
     'reservations': _reservations.map((r) => r.toJson()).toList(),
     'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
+    'pendingSleepCandidates': _pendingSleepCandidates
+        .map((c) => c.toJson())
+        .toList(),
+    'dismissedSleepCandidateIds': _dismissedSleepCandidateIds.toList(),
     'dailyDiaries': _dailyDiaries.map((d) => d.toJson()).toList(),
     'voiceChunks': _voiceChunks.map((c) => c.toJson()).toList(),
     'voiceTranscripts': _voiceTranscripts.map((s) => s.toJson()).toList(),
@@ -2265,6 +2387,22 @@ class TdayStore extends ChangeNotifier {
             LocationVisit.fromJson,
           ),
         );
+    }
+    final sleepRaw = json['pendingSleepCandidates'];
+    if (sleepRaw is List) {
+      _pendingSleepCandidates
+        ..clear()
+        ..addAll(
+          sleepRaw.whereType<Map<String, Object?>>().map(
+            SleepCandidate.fromJson,
+          ),
+        );
+    }
+    final dismissedSleepRaw = json['dismissedSleepCandidateIds'];
+    if (dismissedSleepRaw is List) {
+      _dismissedSleepCandidateIds
+        ..clear()
+        ..addAll(dismissedSleepRaw.whereType<String>());
     }
     final diariesRaw = json['dailyDiaries'];
     if (diariesRaw is List) {

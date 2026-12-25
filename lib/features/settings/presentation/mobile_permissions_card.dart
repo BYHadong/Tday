@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/data/data.dart';
+import '../../../core/domain/domain.dart';
 import '../../../core/platform/platform.dart';
 import '../../../features/pairing/data/lan_providers.dart';
 import '../../../theme/tday_theme.dart';
@@ -20,6 +22,7 @@ class _MobilePermissionsSectionCardState
     with WidgetsBindingObserver {
   MobilePermissionStatus _status = const MobilePermissionStatus();
   NotificationCollectionPrefs _prefs = const NotificationCollectionPrefs();
+  SleepPermissionStatus _sleepStatus = const SleepPermissionStatus();
 
   CollectorPlatformBridge get _bridge => ref.read(collectorBridgeProvider);
 
@@ -46,11 +49,41 @@ class _MobilePermissionsSectionCardState
   Future<void> _refresh() async {
     final status = await _bridge.getPermissionStatus();
     final prefs = await _bridge.getNotificationFilterPrefs();
+    final sleepStatus = await _bridge.getSleepPermissionStatus();
     if (!mounted) return;
     setState(() {
       _status = status;
       _prefs = prefs;
+      _sleepStatus = sleepStatus;
     });
+  }
+
+  Future<void> _requestSleepPermissions() async {
+    final updated = await _bridge.requestSleepPermissions();
+    if (!mounted) return;
+    setState(() => _sleepStatus = updated);
+    if (updated.activityRecognitionGranted) {
+      await _bridge.registerSleepApiUpdates();
+    }
+    await _refresh();
+  }
+
+  Future<void> _toggleSleepDetection(bool enabled) async {
+    final store = ref.read(tdayStoreProvider);
+    store.updateAppSettings(
+      store.appSettings.copyWith(sleepDetectionEnabled: enabled),
+    );
+    if (enabled) {
+      if (_sleepStatus.activityRecognitionGranted) {
+        await _bridge.registerSleepApiUpdates();
+      }
+      await ref
+          .read(sleepDetectionServiceProvider)
+          .refreshForDate(store: store, localDate: DateTime.now());
+    } else {
+      await _bridge.unregisterSleepApiUpdates();
+    }
+    await _refresh();
   }
 
   Future<void> _requestPostNotifications() async {
@@ -258,6 +291,86 @@ class _MobilePermissionsSectionCardState
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: _openRulesModal,
+            ),
+            const Divider(height: 1),
+            Consumer(
+              builder: (context, ref, _) {
+                final store = ref.watch(tdayStoreProvider);
+                final sleepEnabled = store.appSettings.sleepDetectionEnabled;
+                final heuristicEnabled =
+                    store.appSettings.sleepHeuristicFallbackEnabled;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SwitchListTile(
+                      key: const ValueKey('sleep_detection_toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      secondary: Icon(
+                        Icons.bedtime_outlined,
+                        color: sleepEnabled ? cs.primary : cs.onSurfaceVariant,
+                      ),
+                      title: const Text('수면 자동 감지'),
+                      subtitle: const Text(
+                        '우선순위: Health Connect → Sleep API → 화면 꺼짐 자동 추정',
+                      ),
+                      value: sleepEnabled,
+                      onChanged: _toggleSleepDetection,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: TdaySpace.s8),
+                      child: Wrap(
+                        spacing: TdaySpace.s8,
+                        runSpacing: TdaySpace.s4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _StatusPill(
+                            label: _sleepStatus.healthConnectReadSleepGranted
+                                ? 'Health Connect 연결됨'
+                                : 'Health Connect 미연결',
+                            color: _sleepStatus.healthConnectReadSleepGranted
+                                ? tday.success
+                                : cs.onSurfaceVariant,
+                          ),
+                          _StatusPill(
+                            label: _sleepStatus.activityRecognitionGranted
+                                ? 'Sleep API 허용됨'
+                                : 'Sleep API 미허용',
+                            color: _sleepStatus.activityRecognitionGranted
+                                ? tday.success
+                                : cs.onSurfaceVariant,
+                          ),
+                          OutlinedButton(
+                            key: const ValueKey(
+                              'sleep_connect_permissions_btn',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: _requestSleepPermissions,
+                            child: const Text('권한 연결'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SwitchListTile(
+                      key: const ValueKey('sleep_heuristic_fallback_toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('휴리스틱 폴백'),
+                      subtitle: const Text(
+                        '센서/권한이 없을 때 야간 화면 꺼짐·충전 시간으로 추정합니다.',
+                      ),
+                      value: heuristicEnabled,
+                      onChanged: sleepEnabled
+                          ? (v) => store.updateAppSettings(
+                              store.appSettings.copyWith(
+                                sleepHeuristicFallbackEnabled: v,
+                              ),
+                            )
+                          : null,
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),

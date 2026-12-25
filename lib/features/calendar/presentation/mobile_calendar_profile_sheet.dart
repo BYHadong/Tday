@@ -168,14 +168,10 @@ class _MobileCalendarProfileSheetState
       }
     } on OAuthException catch (e) {
       if (e.cancelled || !mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(e.message)));
+      showTdaySnackBar(context, message: e.message);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Google 로그인 실패: $e')));
+      showTdaySnackBar(context, message: 'Google 로그인 실패: $e');
     } finally {
       if (mounted) setState(() => _reauthBusy = false);
     }

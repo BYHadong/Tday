@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/platform/whisper_stt_service.dart';
+import '../../../core/widgets/tday_snackbar.dart';
 import '../../../theme/tday_theme.dart';
 import '../../home/data/voice_lifelog_coordinator.dart';
 
@@ -58,14 +59,11 @@ class _WatchVoicePipelineCardState
       _sttOnline = online;
       _retrying = false;
     });
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          online
-              ? (count > 0 ? '대기 음성 $count건을 전사했습니다.' : '전사할 대기 음성이 없습니다.')
-              : 'Whisper STT 서버(127.0.0.1:42818)가 오프라인입니다.',
-        ),
-      ),
+    showTdaySnackBar(
+      context,
+      message: online
+          ? (count > 0 ? '대기 음성 $count건을 전사했습니다.' : '전사할 대기 음성이 없습니다.')
+          : 'Whisper STT 서버(127.0.0.1:42818)가 오프라인입니다.',
     );
   }
 

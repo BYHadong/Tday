@@ -126,9 +126,18 @@ class TimelineAiGenerator {
         .where(
           (a) =>
               !a.isDeleted &&
-              a.sourceVersion == SourceVersion.userEdited &&
+              a.sourceVersion != SourceVersion.aiDraft &&
               a.endUtc.toLocal().isAfter(dayStart) &&
               a.startUtc.toLocal().isBefore(dayEnd),
+        )
+        .toList();
+
+    final detectedSleepCandidates = store
+        .sleepCandidatesForDate(dayStart)
+        .where(
+          (c) =>
+              c.source == SleepSource.healthConnect ||
+              c.source == SleepSource.sleepApi,
         )
         .toList();
 
@@ -140,6 +149,7 @@ class TimelineAiGenerator {
       notes: notes,
       todos: todos,
       existingUserBlocks: existingUserBlocks,
+      detectedSleepCandidates: detectedSleepCandidates,
     );
 
     if (voiceSegs.isEmpty &&
@@ -163,7 +173,7 @@ class TimelineAiGenerator {
       const AiProcessProgress(percent: 20, stageLabel: 'AI 타임라인 초안 구성 중...'),
     );
 
-    final heuristicDrafts = _buildHeuristicDrafts(
+    final rawHeuristicDrafts = _buildHeuristicDrafts(
       dayStart: dayStart,
       voiceSegs: voiceSegs,
       visits: visits,
@@ -171,6 +181,13 @@ class TimelineAiGenerator {
       notes: notes,
       todos: todos,
     );
+    final heuristicDrafts = rawHeuristicDrafts
+        .where(
+          (d) => !detectedSleepCandidates.any(
+            (s) => s.overlaps(d.startLocal.toUtc(), d.endLocal.toUtc()),
+          ),
+        )
+        .toList();
 
     final result = await _router.generateText(
       systemPrompt: systemPrompt,
@@ -203,15 +220,21 @@ class TimelineAiGenerator {
       fallback: heuristicDrafts,
     );
 
-    // Replace only previous unedited aiDraft blocks on this date.
+    // Replace any pre-existing aiDraft blocks on this date (including any
+    // colliding with user-authored manual/userEdited/imported blocks).
     final now = _clock();
     final staleAiIds = store.activities
         .where(
           (a) =>
               !a.isDeleted &&
               a.sourceVersion == SourceVersion.aiDraft &&
-              a.endUtc.toLocal().isAfter(dayStart) &&
-              a.startUtc.toLocal().isBefore(dayEnd),
+              ((a.endUtc.toLocal().isAfter(dayStart) &&
+                      a.startUtc.toLocal().isBefore(dayEnd)) ||
+                  existingUserBlocks.any(
+                    (u) =>
+                        u.startUtc.isBefore(a.endUtc) &&
+                        u.endUtc.isAfter(a.startUtc),
+                  )),
         )
         .map((a) => a.id)
         .toList();
@@ -316,6 +339,7 @@ class TimelineAiGenerator {
     required List<QuickNote> notes,
     required List<TodoSchedule> todos,
     required List<ActivityBlock> existingUserBlocks,
+    List<SleepCandidate> detectedSleepCandidates = const [],
   }) {
     final buf = StringBuffer();
     if (existingUserBlocks.isNotEmpty) {
@@ -323,6 +347,14 @@ class TimelineAiGenerator {
       for (final b in existingUserBlocks) {
         buf.writeln(
           '- ${_hhmm(b.startUtc.toLocal())}~${_hhmm(b.endUtc.toLocal())} ${b.title}',
+        );
+      }
+    }
+    if (detectedSleepCandidates.isNotEmpty) {
+      buf.writeln('[감지된 수면 구간 — 주간 일과 배치 제외 참고용 (자동 저장 금지)]');
+      for (final s in detectedSleepCandidates) {
+        buf.writeln(
+          '- ${_hhmm(s.startUtc.toLocal())}~${_hhmm(s.endUtc.toLocal())} (${s.source.label})',
         );
       }
     }

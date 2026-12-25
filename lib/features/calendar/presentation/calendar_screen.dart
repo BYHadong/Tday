@@ -129,22 +129,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       }
     } on OAuthException catch (e) {
       if (e.cancelled || !mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(e.message),
-            action: SnackBarAction(
-              label: '계정 연동',
-              onPressed: () => context.push(TdayRoute.integrations),
-            ),
-          ),
-        );
+      showTdaySnackBar(
+        context,
+        message: e.message,
+        action: SnackBarAction(
+          label: '계정 연동',
+          onPressed: () => context.push(TdayRoute.integrations),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Google 로그인 실패: $e')));
+      showTdaySnackBar(context, message: 'Google 로그인 실패: $e');
     } finally {
       if (mounted) setState(() => _reauthBusy = false);
     }
@@ -168,8 +163,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   void _convertToActivity(TodoSchedule item) {
     final block = _store.convertTodoToActivity(item.id);
     if (block == null) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('${item.title} 일과로 전환했습니다.')));
+    showTdaySnackBar(context, message: '${item.title} 일과로 전환했습니다.');
     context.go(TdayRoute.timeline);
   }
 

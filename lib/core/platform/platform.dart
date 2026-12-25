@@ -12,5 +12,6 @@ export 'payment_notification_parser.dart';
 export 'platform_file_service.dart';
 export 'platform_models.dart';
 export 'secret_store.dart';
+export 'sleep_detection_service.dart';
 export 'tday_crypto.dart';
 export 'windows_firewall_helper.dart';

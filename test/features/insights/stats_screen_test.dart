@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tday/core/data/data.dart';
@@ -29,7 +31,7 @@ void main() {
 
     expect(find.text('가계부'), findsOneWidget);
     expect(find.text('통계'), findsOneWidget);
-    expect(find.text('PC 로컬 LLM 3축 누수 탐지'), findsOneWidget);
+    expect(find.text('PC 로컬 LLM 3축 누수 탐지'), findsNothing);
     expect(find.text('카테고리별 시간 vs 지출 비교'), findsOneWidget);
     expect(find.text('요일 × 시간대 소비·활동 히트맵'), findsOneWidget);
 
@@ -44,22 +46,28 @@ void main() {
   testWidgets('StatsScreen renders wide layout and empty state', (
     tester,
   ) async {
-    final store = TdayStore(clock: () => DateTime.utc(2026, 12, 11));
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      final store = TdayStore(clock: () => DateTime.utc(2026, 12, 11));
 
-    await tester.pumpTday(
-      store: store,
-      wrap(
-        StatsScreen(clock: () => DateTime.utc(2026, 12, 11)),
-        size: const Size(1440, 900),
-      ),
-    );
+      await tester.pumpTday(
+        store: store,
+        wrap(
+          StatsScreen(clock: () => DateTime.utc(2026, 12, 11)),
+          size: const Size(1440, 900),
+        ),
+      );
 
-    expect(find.text('카테고리별 시간 vs 지출 비교'), findsOneWidget);
-    expect(find.text('요일 × 시간대 소비·활동 히트맵'), findsOneWidget);
+      expect(find.text('PC 로컬 LLM 3축 누수 탐지'), findsOneWidget);
+      expect(find.text('카테고리별 시간 vs 지출 비교'), findsOneWidget);
+      expect(find.text('요일 × 시간대 소비·활동 히트맵'), findsOneWidget);
 
-    tester.setTdayUiState(UiStateMode.empty);
-    await tester.pumpAndSettle();
-    expect(find.text('분석할 기록이 아직 없습니다'), findsOneWidget);
+      tester.setTdayUiState(UiStateMode.empty);
+      await tester.pumpAndSettle();
+      expect(find.text('분석할 기록이 아직 없습니다'), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets(

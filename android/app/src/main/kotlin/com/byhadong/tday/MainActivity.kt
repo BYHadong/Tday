@@ -23,9 +23,18 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.SleepSessionRecord
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -39,11 +48,14 @@ class MainActivity : FlutterActivity() {
     private var pendingSaveBytes: ByteArray? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingPermissionRequestCode: Int? = null
+    private var pendingSleepPermResult: MethodChannel.Result? = null
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         ensureNotificationChannel()
         TdayLocationDwellTracker.startIfPermitted(applicationContext)
+        TdaySleepDetector.registerScreenStateObserver(applicationContext)
         val storageHelper = TdayVaultDbHelper(applicationContext)
 
         MethodChannel(
@@ -499,13 +511,93 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "getSleepPermissionStatus" -> {
+                    activityScope.launch {
+                        val status = TdaySleepDetector.getSleepPermissionStatus(applicationContext)
+                        result.success(status)
+                    }
+                }
+
+                "requestSleepPermissions" -> {
+                    if (TdaySleepDetector.isHealthConnectAvailable(applicationContext)) {
+                        if (pendingSleepPermResult != null) {
+                            result.error("PERMISSION_IN_PROGRESS", "Sleep permission request active", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingSleepPermResult = result
+                        try {
+                            val contract = PermissionController.createRequestPermissionResultContract()
+                            val intent = contract.createIntent(
+                                this,
+                                setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
+                            )
+                            startActivityForResult(intent, REQUEST_HEALTH_CONNECT_SLEEP)
+                        } catch (_: Exception) {
+                            pendingSleepPermResult = null
+                            requestActivityRecognitionForSleep(result)
+                        }
+                    } else {
+                        requestActivityRecognitionForSleep(result)
+                    }
+                }
+
+                "registerSleepApiUpdates" -> {
+                    result.success(TdaySleepDetector.registerSleepApiUpdates(applicationContext))
+                }
+
+                "unregisterSleepApiUpdates" -> {
+                    result.success(TdaySleepDetector.unregisterSleepApiUpdates(applicationContext))
+                }
+
+                "getDetectedSleepCandidates" -> {
+                    val startUtcMs = call.argument<Number>("startUtcMs")?.toLong()
+                        ?: (System.currentTimeMillis() - 36L * 60L * 60L * 1000L)
+                    val endUtcMs = call.argument<Number>("endUtcMs")?.toLong()
+                        ?: System.currentTimeMillis()
+                    activityScope.launch {
+                        val candidates = withContext(Dispatchers.IO) {
+                            TdaySleepDetector.getDetectedSleepCandidates(
+                                applicationContext,
+                                startUtcMs,
+                                endUtcMs
+                            )
+                        }
+                        result.success(candidates)
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
     }
 
+    private fun requestActivityRecognitionForSleep(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            TdaySleepDetector.hasActivityRecognitionPermission(applicationContext)
+        ) {
+            TdaySleepDetector.registerSleepApiUpdates(applicationContext)
+            activityScope.launch {
+                result.success(TdaySleepDetector.getSleepPermissionStatus(applicationContext))
+            }
+            return
+        }
+        if (pendingPermissionResult != null) {
+            result.error("PERMISSION_IN_PROGRESS", "Permission request already active", null)
+            return
+        }
+        pendingPermissionResult = result
+        pendingPermissionRequestCode = REQUEST_ACTIVITY_RECOGNITION
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
+            REQUEST_ACTIVITY_RECOGNITION
+        )
+    }
+
     override fun onDestroy() {
         PhoneAudioVault.onChunkSealedListener = null
+        TdaySleepDetector.unregisterScreenStateObserver(applicationContext)
+        activityScope.cancel()
         super.onDestroy()
     }
 
@@ -555,6 +647,16 @@ class MainActivity : FlutterActivity() {
                         "savedChunkCount" to TdayPhoneVoiceRecorderService.savedChunkCountState,
                     ),
                 )
+                return
+            }
+            REQUEST_ACTIVITY_RECOGNITION -> {
+                val ok = TdaySleepDetector.hasActivityRecognitionPermission(applicationContext)
+                if (ok) {
+                    TdaySleepDetector.registerSleepApiUpdates(applicationContext)
+                }
+                activityScope.launch {
+                    callback.success(TdaySleepDetector.getSleepPermissionStatus(applicationContext))
+                }
                 return
             }
             else -> grantResults.any { it == PackageManager.PERMISSION_GRANTED }
@@ -658,6 +760,22 @@ class MainActivity : FlutterActivity() {
             return
         }
 
+        if (requestCode == REQUEST_HEALTH_CONNECT_SLEEP) {
+            val callback = pendingSleepPermResult ?: return
+            pendingSleepPermResult = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                !TdaySleepDetector.hasActivityRecognitionPermission(applicationContext)
+            ) {
+                requestActivityRecognitionForSleep(callback)
+                return
+            }
+            TdaySleepDetector.registerSleepApiUpdates(applicationContext)
+            activityScope.launch {
+                callback.success(TdaySleepDetector.getSleepPermissionStatus(applicationContext))
+            }
+            return
+        }
+
         if (requestCode == REQUEST_SAVE_FILE) {
             val callback = pendingSaveResult ?: return
             val bytes = pendingSaveBytes
@@ -690,6 +808,8 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_FOREGROUND_LOCATION = 4202
         private const val REQUEST_BACKGROUND_LOCATION = 4203
         private const val REQUEST_RECORD_AUDIO = 4204
+        private const val REQUEST_ACTIVITY_RECOGNITION = 4205
+        private const val REQUEST_HEALTH_CONNECT_SLEEP = 4206
         private const val REMINDER_CHANNEL_ID = "tday_reminders"
     }
 }

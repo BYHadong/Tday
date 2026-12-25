@@ -63,9 +63,9 @@ void main() {
       );
 
       expect(find.text('AI 3초 빠른 기록'), findsOneWidget);
-      expect(find.text('로컬 LLM 신뢰도'), findsOneWidget);
-      expect(find.text('96%'), findsOneWidget);
-      expect(find.text('🔒 온디바이스 LLM · 외부 전송 0건'), findsOneWidget);
+      expect(find.text('자동 분류 카테고리'), findsOneWidget);
+      expect(find.text('로컬 LLM 신뢰도'), findsNothing);
+      expect(find.text('96%'), findsNothing);
 
       await tester.enterText(find.byType(TextField).first, '팀 발표 후 카페 4500원');
       await tester.pump();

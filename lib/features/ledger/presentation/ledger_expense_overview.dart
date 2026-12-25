@@ -909,8 +909,6 @@ class LedgerExpenseFilterStrip extends StatelessWidget {
     required this.categories,
     required this.selectedCategoryId,
     required this.statusFilter,
-    required this.monthOnlyFilter,
-    required this.focusedMonth,
     required this.selectedDateFilter,
     required this.reviewCount,
     required this.desktopTableMode,
@@ -918,7 +916,6 @@ class LedgerExpenseFilterStrip extends StatelessWidget {
     required this.onSearchChanged,
     required this.onStatusChanged,
     required this.onCategoryChanged,
-    required this.onMonthOnlyChanged,
     required this.onClearDateFilter,
     required this.onToggleDesktopTableMode,
     required this.onBulkChangeCategory,
@@ -929,8 +926,6 @@ class LedgerExpenseFilterStrip extends StatelessWidget {
   final List<Category> categories;
   final String selectedCategoryId;
   final String statusFilter;
-  final bool monthOnlyFilter;
-  final DateTime focusedMonth;
   final DateTime? selectedDateFilter;
   final int reviewCount;
   final bool desktopTableMode;
@@ -938,11 +933,132 @@ class LedgerExpenseFilterStrip extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
   final ValueChanged<String> onStatusChanged;
   final ValueChanged<String> onCategoryChanged;
-  final ValueChanged<bool> onMonthOnlyChanged;
   final VoidCallback onClearDateFilter;
   final ValueChanged<bool> onToggleDesktopTableMode;
   final ValueChanged<String> onBulkChangeCategory;
   final VoidCallback onBulkDeleteSelected;
+
+  Future<void> _openCategoryFilterDialog(
+    BuildContext context,
+    List<Category> expenseCats,
+  ) async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (dlgCtx) {
+        final cs = Theme.of(dlgCtx).colorScheme;
+        final tt = Theme.of(dlgCtx).textTheme;
+        final isAll = selectedCategoryId == 'all';
+        return AlertDialog(
+          title: const Text('카테고리 필터'),
+          content: SizedBox(
+            width: 380,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 420),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ListTile(
+                      key: const ValueKey('ledger_cat_option_all'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(TdayRadius.md),
+                        side: BorderSide(
+                          color: isAll ? cs.primary : cs.outlineVariant,
+                          width: isAll ? 1.5 : 1,
+                        ),
+                      ),
+                      tileColor: isAll
+                          ? cs.primaryContainer.withValues(alpha: 0.45)
+                          : null,
+                      leading: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: cs.primaryContainer,
+                        child: Icon(
+                          Icons.apps_rounded,
+                          size: 18,
+                          color: cs.onPrimaryContainer,
+                        ),
+                      ),
+                      title: Text(
+                        '전체 카테고리',
+                        style: tt.bodyMedium?.copyWith(
+                          fontWeight: isAll ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      trailing: isAll
+                          ? Icon(Icons.check_rounded, color: cs.primary)
+                          : null,
+                      onTap: () => Navigator.of(dlgCtx).pop('all'),
+                    ),
+                    const SizedBox(height: TdaySpace.s8),
+                    for (final c in expenseCats) ...[
+                      Builder(
+                        builder: (_) {
+                          final selected = selectedCategoryId == c.id;
+                          return Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: TdaySpace.s8,
+                            ),
+                            child: ListTile(
+                              key: ValueKey('ledger_cat_option_${c.id}'),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  TdayRadius.md,
+                                ),
+                                side: BorderSide(
+                                  color: selected
+                                      ? cs.primary
+                                      : cs.outlineVariant,
+                                  width: selected ? 1.5 : 1,
+                                ),
+                              ),
+                              tileColor: selected
+                                  ? cs.primaryContainer.withValues(alpha: 0.45)
+                                  : null,
+                              leading: TdayCategoryBadgeAvatar(
+                                tone: c.tone,
+                                iconName: c.iconName,
+                                categoryName: c.name,
+                                size: 32,
+                              ),
+                              title: Text(
+                                c.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tt.bodyMedium?.copyWith(
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                              trailing: selected
+                                  ? Icon(Icons.check_rounded, color: cs.primary)
+                                  : null,
+                              onTap: () => Navigator.of(dlgCtx).pop(c.id),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dlgCtx).pop(),
+              child: const Text('닫기'),
+            ),
+          ],
+        );
+      },
+    );
+    if (picked != null) {
+      onCategoryChanged(picked);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1024,25 +1140,13 @@ class LedgerExpenseFilterStrip extends StatelessWidget {
       runSpacing: TdaySpace.s8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        PopupMenuButton<String>(
-          tooltip: '카테고리 필터',
-          onSelected: onCategoryChanged,
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'all', child: Text('전체 카테고리')),
-            for (final c in expenseCats)
-              PopupMenuItem(value: c.id, child: Text(c.name)),
-          ],
-          child: _StripPillLabel(text: '카테고리: $selectedCatName'),
-        ),
-        PopupMenuButton<bool>(
-          tooltip: '기간 필터',
-          onSelected: onMonthOnlyChanged,
-          itemBuilder: (_) => [
-            PopupMenuItem(value: true, child: Text('${focusedMonth.month}월만')),
-            const PopupMenuItem(value: false, child: Text('전체 기간')),
-          ],
-          child: _StripPillLabel(
-            text: monthOnlyFilter ? '${focusedMonth.month}월만' : '전체 기간',
+        Tooltip(
+          message: '카테고리 필터',
+          child: InkWell(
+            key: const ValueKey('ledger_category_filter_button'),
+            borderRadius: BorderRadius.circular(TdayRadius.full),
+            onTap: () => _openCategoryFilterDialog(context, expenseCats),
+            child: _StripPillLabel(text: '카테고리: $selectedCatName'),
           ),
         ),
         if (selectedDateFilter != null)

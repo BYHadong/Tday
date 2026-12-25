@@ -20,6 +20,7 @@ import '../../timeline/presentation/timeline_widgets.dart';
 import 'diary_sheet.dart';
 import 'home_providers.dart';
 import 'home_widgets.dart';
+import 'sleep_suggestion_card.dart';
 
 /// `SCR-003` Home dashboard showing today's budget, active time, timeline, and todos.
 class HomeScreen extends ConsumerWidget {
@@ -121,8 +122,9 @@ class HomeScreen extends ConsumerWidget {
                     onTapLink: (payment) {
                       Navigator.of(ctx).pop();
                       if (todayBlocks.isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('먼저 일과 블록을 추가해 주세요.')),
+                        showTdaySnackBar(
+                          context,
+                          message: '먼저 일과 블록을 추가해 주세요.',
                         );
                         return;
                       }
@@ -158,15 +160,13 @@ class HomeScreen extends ConsumerWidget {
                     onDismissLink: (p) {
                       liveStore.dismissPaymentLink(p.id);
                       final messenger = ScaffoldMessenger.maybeOf(context);
-                      messenger?.hideCurrentSnackBar();
-                      messenger?.showSnackBar(
-                        SnackBar(
-                          content: Text('${p.merchant} 알림을 목록에서 숨겼습니다.'),
-                          action: SnackBarAction(
-                            label: '되돌리기',
-                            onPressed: () =>
-                                liveStore.restorePaymentLinkDismiss(p.id),
-                          ),
+                      showTdayMessengerSnackBar(
+                        messenger,
+                        message: '${p.merchant} 알림을 목록에서 숨겼습니다.',
+                        action: SnackBarAction(
+                          label: '되돌리기',
+                          onPressed: () =>
+                              liveStore.restorePaymentLinkDismiss(p.id),
                         ),
                       );
                     },
@@ -191,14 +191,12 @@ class HomeScreen extends ConsumerWidget {
                     onDeletePayment: (p) {
                       liveStore.deletePayment(p.id);
                       final messenger = ScaffoldMessenger.maybeOf(context);
-                      messenger?.hideCurrentSnackBar();
-                      messenger?.showSnackBar(
-                        SnackBar(
-                          content: Text('${p.merchant} 지출을 삭제했습니다.'),
-                          action: SnackBarAction(
-                            label: '되돌리기',
-                            onPressed: () => liveStore.restorePayment(p.id),
-                          ),
+                      showTdayMessengerSnackBar(
+                        messenger,
+                        message: '${p.merchant} 지출을 삭제했습니다.',
+                        action: SnackBarAction(
+                          label: '되돌리기',
+                          onPressed: () => liveStore.restorePayment(p.id),
                         ),
                       );
                     },
@@ -269,14 +267,11 @@ class HomeScreen extends ConsumerWidget {
           rawText: text,
           targetDate: dayStart,
         );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              count > 1
-                  ? '$count개 시간대 일과로 분할 저장했습니다.'
-                  : '"$text" 빠른 기록을 저장했습니다.',
-            ),
-          ),
+        showTdaySnackBar(
+          context,
+          message: count > 1
+              ? '$count개 시간대 일과로 분할 저장했습니다.'
+              : '"$text" 빠른 기록을 저장했습니다.',
         );
       },
     );
@@ -311,6 +306,19 @@ class HomeScreen extends ConsumerWidget {
                   child: HomeDiaryBriefingCard(),
                 ),
             ],
+            if (store.sleepCandidatesForDate(dayStart).isNotEmpty)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  width >= 1024 ? TdaySpace.s24 : TdaySpace.s16,
+                  TdaySpace.s8,
+                  width >= 1024 ? TdaySpace.s24 : TdaySpace.s16,
+                  0,
+                ),
+                child: SleepSuggestionCard(
+                  selectedDayStart: dayStart,
+                  clock: clock,
+                ),
+              ),
             Expanded(
               child: TdayStateView(
                 mode: mode,

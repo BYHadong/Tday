@@ -12,6 +12,7 @@ import '../../../core/platform/cloud_backup/cloud_backup_target.dart';
 import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/local_backup_service.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
+import '../../../core/widgets/tday_snackbar.dart';
 import '../../../core/widgets/tday_state_view.dart';
 import '../../../theme/tday_theme.dart';
 import '../../integrations/data/integration_settings.dart';
@@ -175,35 +176,30 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
           )) {
         unawaited(_refreshSnapshots(CloudBackupTargetId.googleDrive));
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _googleDraftSelection.isEmpty
-                ? 'Google 서비스 연동이 해제되었습니다.'
-                : '선택한 Google 항목(${_googleDraftSelection.length}개) 연동이 적용되었습니다.',
-          ),
-        ),
+      showTdaySnackBar(
+        context,
+        message: _googleDraftSelection.isEmpty
+            ? 'Google 서비스 연동이 해제되었습니다.'
+            : '선택한 Google 항목(${_googleDraftSelection.length}개) 연동이 적용되었습니다.',
       );
     } on OAuthException catch (e) {
       if (!mounted) return;
       if (!e.cancelled) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.message),
-            action: SnackBarAction(
-              label: '계정 설정',
-              onPressed: () async {
-                await context.push(TdayRoute.integrations);
-                if (mounted) await _loadAccountsAndLists();
-              },
-            ),
+        showTdaySnackBar(
+          context,
+          message: e.message,
+          action: SnackBarAction(
+            label: '계정 설정',
+            onPressed: () async {
+              await context.push(TdayRoute.integrations);
+              if (mounted) await _loadAccountsAndLists();
+            },
           ),
         );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('연결 실패: $e')));
+      showTdaySnackBar(context, message: '연결 실패: $e');
     } finally {
       if (mounted) setState(() => _googleApplying = false);
     }
@@ -268,24 +264,22 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     } on OAuthException catch (e) {
       if (!mounted) return false;
       if (!e.cancelled) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.message),
-            action: SnackBarAction(
-              label: '계정 설정',
-              onPressed: () async {
-                await context.push(TdayRoute.integrations);
-                if (mounted) await _loadAccountsAndLists();
-              },
-            ),
+        showTdaySnackBar(
+          context,
+          message: e.message,
+          action: SnackBarAction(
+            label: '계정 설정',
+            onPressed: () async {
+              await context.push(TdayRoute.integrations);
+              if (mounted) await _loadAccountsAndLists();
+            },
           ),
         );
       }
       return false;
     } catch (e) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('연결 실패: $e')));
+      showTdaySnackBar(context, message: '연결 실패: $e');
       return false;
     }
   }
@@ -331,8 +325,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     try {
       await ref.read(cloudBackupSchedulerProvider.notifier).runNow();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('클라우드 백업이 완료되었습니다.')));
+      showTdaySnackBar(context, message: '클라우드 백업이 완료되었습니다.');
       if (_googleAccount != null) {
         unawaited(_refreshSnapshots(CloudBackupTargetId.googleDrive));
       }
@@ -341,8 +334,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
       }
     } on CloudBackupException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showTdaySnackBar(context, message: e.message);
     }
   }
 
@@ -420,8 +412,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
     confirmController.dispose();
 
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('백업 암호가 저장되었습니다.')));
+      showTdaySnackBar(context, message: '백업 암호가 저장되었습니다.');
     }
   }
 
@@ -556,8 +547,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
           .read(cloudBackupSchedulerProvider.notifier)
           .restoreFromPreview(preview!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('백업에서 데이터를 복원했습니다.')));
+        showTdaySnackBar(context, message: '백업에서 데이터를 복원했습니다.');
       }
     }
   }
@@ -574,8 +564,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
       unawaited(_refreshSnapshots(target));
     } on CloudBackupException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showTdaySnackBar(context, message: e.message);
     }
   }
 

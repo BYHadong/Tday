@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' hide Category;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -510,6 +511,7 @@ class _PinSetupStep extends StatelessWidget {
           const SizedBox(height: TdaySpace.s12),
           TextField(
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             maxLength: 6,
             obscureText: true,
             style: text.titleMedium?.tabular,
@@ -522,6 +524,7 @@ class _PinSetupStep extends StatelessWidget {
           const SizedBox(height: TdaySpace.s12),
           TextField(
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             maxLength: 6,
             obscureText: true,
             style: text.titleMedium?.tabular,

@@ -15,12 +15,14 @@ class BlockEditorModal extends StatefulWidget {
     required this.clock,
     required this.selectedDayStart,
     required this.existing,
+    this.onSaved,
   });
 
   final TdayStore store;
   final Clock clock;
   final DateTime selectedDayStart;
   final ActivityBlock? existing;
+  final VoidCallback? onSaved;
 
   @override
   State<BlockEditorModal> createState() => _BlockEditorModalState();
@@ -153,6 +155,19 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
       if (proceed != true || !mounted) return;
     }
 
+    final retainedCloudIds = <String, String>{};
+    final priorCloudIds = existing?.photoCloudIds ?? const {};
+    if (priorCloudIds.isNotEmpty && _photoPaths.isNotEmpty) {
+      final retainedKeys = <String>{
+        for (final p in _photoPaths) ...[p, p.split(RegExp(r'[/\\]')).last],
+      };
+      for (final entry in priorCloudIds.entries) {
+        if (retainedKeys.contains(entry.key)) {
+          retainedCloudIds[entry.key] = entry.value;
+        }
+      }
+    }
+
     widget.store.upsertActivity(
       ActivityBlock(
         id: isNew ? 'act_${now.millisecondsSinceEpoch}' : existing.id,
@@ -162,10 +177,12 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
         categoryId: _categoryId,
         note: _noteController.text.trim(),
         photoPaths: _photoPaths,
+        photoCloudIds: retainedCloudIds,
         sourceVersion: isNew ? SourceVersion.manual : SourceVersion.userEdited,
         updatedAtUtc: now,
       ),
     );
+    widget.onSaved?.call();
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -197,13 +214,12 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
         : null;
     Navigator.of(context).pop();
     if (latest != null) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('${existing.title} 일과를 삭제했습니다.'),
-          action: SnackBarAction(
-            label: '되돌리기',
-            onPressed: () => widget.store.revertChangeLog(latest.id),
-          ),
+      showTdayMessengerSnackBar(
+        messenger,
+        message: '${existing.title} 일과를 삭제했습니다.',
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () => widget.store.revertChangeLog(latest.id),
         ),
       );
     }
@@ -437,7 +453,9 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
               const SizedBox(height: TdaySpace.s12),
               TextField(
                 controller: _noteController,
-                maxLines: 2,
+                minLines: 2,
+                maxLines: null,
+                keyboardType: TextInputType.multiline,
                 decoration: TdayAuthoringInputDecoration.of(
                   context,
                   hintText: '일과 메모를 입력하세요',

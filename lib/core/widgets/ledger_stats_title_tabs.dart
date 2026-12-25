@@ -74,7 +74,7 @@ class LedgerStatsTitleTabs extends StatelessWidget {
           selected: !isLedgerSelected,
           onTap: onSelectStats,
         ),
-        if (trailing != null) ...[const Spacer(), Flexible(child: trailing!)],
+        if (trailing != null) ...[const Spacer(), trailing!],
       ],
     );
   }

@@ -11,6 +11,7 @@ import '../../../features/integrations/data/integration_settings.dart';
 import '../../data/tday_store.dart';
 import '../../data/tday_store_provider.dart';
 import '../../data/tday_store_sync.dart';
+import '../../logging/structured_file_logger.dart';
 import '../cloud_endpoints.dart';
 import '../oauth/authorized_client.dart';
 import '../oauth/oauth_session.dart';
@@ -429,6 +430,7 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
         );
         await target.writeLatest(payload);
       }
+      await _downloadMissingRemotePhotos();
       _lastAutoSyncUtc = DateTime.now().toUtc();
       state = state.copyWith(
         isSyncing: false,
@@ -467,8 +469,16 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
           updatedMap[path] = driveId;
           updatedMap[fileName] = driveId;
           changed = true;
-        } catch (_) {
-          // Skip failed photo upload without aborting live sync.
+        } catch (e, st) {
+          TdayLog.warning(
+            'GoogleDriveLiveSyncController._uploadPendingActivityPhotos',
+            'Failed uploading photo $path: $e',
+          );
+          assert(() {
+            // ignore: avoid_print
+            print('photo upload failed: $e\n$st');
+            return true;
+          }());
         }
       }
       if (changed) {
@@ -482,6 +492,38 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
           );
         } finally {
           _applyingRemote = false;
+        }
+      }
+    }
+  }
+
+  /// Pre-downloads any remote `photoCloudIds` missing from local disk/cache into
+  /// persistent `<ApplicationSupportDirectory>/media_cache/`.
+  Future<void> _downloadMissingRemotePhotos() async {
+    final photoService = ref.read(googleDrivePhotoServiceProvider);
+    if (photoService == null) return;
+    final snapshot = _store.activities
+        .where((a) => !a.isDeleted && a.photoCloudIds.isNotEmpty)
+        .toList();
+    for (final block in snapshot) {
+      for (final path in block.photoPaths) {
+        if (File(path).existsSync()) continue;
+        final fileName = path.split(RegExp(r'[/\\]')).last;
+        final driveId =
+            block.photoCloudIds[path] ?? block.photoCloudIds[fileName];
+        if (driveId == null || driveId.isEmpty) continue;
+        final cached = await GoogleDrivePhotoService.findExistingCachedPath(
+          driveId,
+          fileName,
+        );
+        if (cached != null) continue;
+        try {
+          await photoService.downloadDriveFileById(driveId, fileName);
+        } catch (e) {
+          TdayLog.warning(
+            'GoogleDriveLiveSyncController._downloadMissingRemotePhotos',
+            'Failed downloading photo $fileName ($driveId): $e',
+          );
         }
       }
     }

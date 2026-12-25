@@ -79,23 +79,15 @@ class _RoutineAuthoringFormState extends State<RoutineAuthoringForm> {
   void _save() {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('활동 내용을 입력해 주세요.')));
+      showTdaySnackBar(context, message: '활동 내용을 입력해 주세요.');
       return;
     }
     if (_endDate.isBefore(_startDate)) {
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          const SnackBar(content: Text('종료일은 시작일과 같거나 이후여야 합니다.')),
-        );
+      showTdaySnackBar(context, message: '종료일은 시작일과 같거나 이후여야 합니다.');
       return;
     }
     if (_weekdays.isEmpty) {
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('반복 요일을 1개 이상 선택해 주세요.')));
+      showTdaySnackBar(context, message: '반복 요일을 1개 이상 선택해 주세요.');
       return;
     }
 
@@ -126,9 +118,7 @@ class _RoutineAuthoringFormState extends State<RoutineAuthoringForm> {
       ),
     );
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(const SnackBar(content: Text('루틴을 저장했습니다.')));
+    showTdaySnackBar(context, message: '루틴을 저장했습니다.');
   }
 
   @override

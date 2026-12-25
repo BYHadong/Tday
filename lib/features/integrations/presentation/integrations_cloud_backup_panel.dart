@@ -9,6 +9,7 @@ import '../../../core/platform/cloud_backup/cloud_backup_target.dart';
 import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/local_backup_service.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
+import '../../../core/widgets/tday_snackbar.dart';
 import '../../../theme/tday_theme.dart';
 
 /// Unified Cloud Backup & 2-Step Encrypted Restore panel embedded in
@@ -106,13 +107,11 @@ class _IntegrationsCloudBackupPanelState
     try {
       await ref.read(cloudBackupSchedulerProvider.notifier).runNow();
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('클라우드 백업이 완료되었습니다.')));
+      showTdaySnackBar(context, message: '클라우드 백업이 완료되었습니다.');
       unawaited(_maybeRefreshSnapshots());
     } on CloudBackupException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showTdaySnackBar(context, message: e.message);
     }
   }
 
@@ -190,8 +189,7 @@ class _IntegrationsCloudBackupPanelState
     confirmController.dispose();
 
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('백업 암호가 저장되었습니다.')));
+      showTdaySnackBar(context, message: '백업 암호가 저장되었습니다.');
     }
   }
 
@@ -321,8 +319,7 @@ class _IntegrationsCloudBackupPanelState
           .read(cloudBackupSchedulerProvider.notifier)
           .restoreFromPreview(preview!);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('백업에서 데이터를 복원했습니다.')));
+        showTdaySnackBar(context, message: '백업에서 데이터를 복원했습니다.');
       }
     }
   }
@@ -336,8 +333,7 @@ class _IntegrationsCloudBackupPanelState
       unawaited(_refreshSnapshots());
     } on CloudBackupException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      showTdaySnackBar(context, message: e.message);
     }
   }
 

@@ -858,11 +858,7 @@ class _IconGridPicker extends StatelessWidget {
       onSelect(customKey);
     } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          const SnackBar(content: Text('커스텀 아이콘 이미지를 처리하지 못했습니다.')),
-        );
+      showTdaySnackBar(context, message: '커스텀 아이콘 이미지를 처리하지 못했습니다.');
     }
   }
 

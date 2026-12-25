@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -89,6 +90,7 @@ class _TdayLockScreenState extends State<TdayLockScreen> {
                   controller: _controller,
                   obscureText: true,
                   keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   maxLength: 6,
                   decoration: InputDecoration(
                     labelText: 'PIN 입력',
