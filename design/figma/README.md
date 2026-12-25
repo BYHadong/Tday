@@ -1,7 +1,16 @@
-# Tday · Figma 디자인 (Material 3 / Flutter · v0.2.4)
+# Tday · Figma 디자인 (Material 3 / Flutter · v0.2.5 · Wear v0.1.1)
 
 - **원본 Figma**: https://www.figma.com/design/ClHEb5ARFz4UTAjEGiOpG7/Tday
-- **기준 구현**: `dev` 브랜치 Flutter v0.2.4 프론트엔드 (`lib/theme/`, `lib/app/tday_shell.dart`, `lib/features/*/presentation/`)
+- **기준 구현**: `dev` 브랜치 Flutter v0.2.5 (`2a58010`) · `watch-app` 브랜치 Wear OS v0.1.1 (`260a186`)
+
+## v0.2.5 · Wear OS v0.1.1 프론트엔드 동기화 반영 사항
+
+- **Wear OS v0.1.1 (`FLOW 8`, `146:652`)**: `W-02`/`W-04` 원형 전송 진행률(`보낸 파일 N / 전체 M`, `남은 K개`), `/voice/ack` (`integrityVerified: true`) 직후 `.opus.enc` 즉시 제로 와이프 삭제, Phone VAD 3상태 바통 패스(`OFF` / `ARMED_STANDBY` / `RECORDING`).
+- **설정 & 데이터 주권 (`SCR-010`)**: 일일 스냅샷 보관 개수 기본값 **`무제한` (0)** 및 모바일 **3단계 수면 자동 감지** 안내 반영.
+- **계정 연동 (`SCR-013`)**: 로컬 OAuth 토큰이 없는 경우 **`미연결`** / **`로그인 필요 · 계정 연결`**으로 진실하게 표시.
+- **가계부 (`SCR-005`)**: 중복 `12월만` 기간 드롭다운을 **`카테고리: 전체 ⌄`** 풀 아이콘 다이얼로그로 대체.
+- **AI 3초 빠른 기록 (`MODAL-01` / `MODAL-M01`)**: `자동 분류 카테고리`에서 **`로컬 LLM 신뢰도 96%`** 바 제거.
+- 모든 기존 프로토타입 `reactions` **100% 보존** 확인 완료.
 - **스타일**: Tday 브랜드 · Primary 하늘색(Sky) + 파스텔 보조색 + Luminous Authoring/Tab 토큰 · Noto Sans KR · Material Symbols Rounded
 - **레이아웃/컴포넌트 구조**: 일관된 8px 모서리(`Button`, `Nav Indicator`, `Input`), 12px 카드(`Card`), 16px 모달(`Dialog`/`BottomSheet`), 999px 플로팅 필(`TdayPillTabBar`, `TdayAiQuickCaptureButton`, `SearchBar`), ReactBits `timeline-2` (PC 4열 수평 타임라인) & `timeline-3` (모바일 시간 슬롯 룰러) 적용.
 
