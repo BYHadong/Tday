@@ -14,6 +14,7 @@ import 'package:tday/core/platform/local_llm_service.dart';
 import 'package:tday/core/platform/secret_store.dart';
 import 'package:tday/core/widgets/widgets.dart';
 import 'package:tday/features/ledger/presentation/ledger_expense_overview.dart';
+import 'package:tday/features/ledger/presentation/ledger_screen.dart';
 import 'package:tday/features/timeline/data/timeline_ai_generator.dart';
 import 'package:tday/features/timeline/presentation/block_editor_modal.dart';
 import 'package:tday/features/timeline/presentation/timeline_screen.dart';
@@ -469,6 +470,102 @@ void main() {
       expect(find.text('96%'), findsNothing);
       expect(find.byType(TdayAiConfidenceShieldBar), findsNothing);
       expect(find.textContaining('학업/일정'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'LedgerScreen wraps action buttons inside 344x882 at 1.3x text scale',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(344, 882));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.utc(2026, 12, 25, 2, 0);
+      final store = TdayStore(clock: () => now, seed: false);
+
+      await tester.pumpTday(
+        store: store,
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(344, 882),
+            textScaler: TextScaler.linear(1.3),
+          ),
+          child: MaterialApp(
+            theme: TdayTheme.light,
+            home: Scaffold(body: LedgerScreen(clock: () => now)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.text('명세서 CSV 업로드')).right,
+        lessThanOrEqualTo(344.0),
+      );
+      expect(
+        tester.getRect(find.text('지출 추가')).right,
+        lessThanOrEqualTo(344.0),
+      );
+    },
+  );
+
+  testWidgets(
+    'LedgerExpenseFilterStrip category dialog clips scrolled list and shows Divider',
+    (tester) async {
+      final now = DateTime.utc(2026, 12, 25, 2, 0);
+      final store = TdayStore(clock: () => now, seed: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TdayTheme.light,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: LedgerExpenseFilterStrip(
+                isDesktop: true,
+                categories: store.categories,
+                selectedCategoryId: 'all',
+                statusFilter: 'all',
+                selectedDateFilter: null,
+                reviewCount: 0,
+                desktopTableMode: false,
+                selectedIds: const {},
+                onSearchChanged: (_) {},
+                onStatusChanged: (_) {},
+                onCategoryChanged: (_) {},
+                onClearDateFilter: () {},
+                onToggleDesktopTableMode: (_) {},
+                onBulkChangeCategory: (_) {},
+                onBulkDeleteSelected: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('ledger_category_filter_button')),
+      );
+      await tester.pumpAndSettle();
+
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.byType(Divider)),
+        findsOneWidget,
+      );
+      final scroll = tester.widget<SingleChildScrollView>(
+        find.descendant(
+          of: dialog,
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(scroll.clipBehavior, Clip.hardEdge);
+      final clippedMat = tester
+          .widgetList<Material>(
+            find.descendant(of: dialog, matching: find.byType(Material)),
+          )
+          .where((m) => m.clipBehavior == Clip.hardEdge);
+      expect(clippedMat, isNotEmpty);
     },
   );
 }
