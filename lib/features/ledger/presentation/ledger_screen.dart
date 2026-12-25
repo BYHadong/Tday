@@ -589,13 +589,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             children: [
               tabBar,
               const SizedBox(height: TdaySpace.s12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: primaryAction,
-                ),
-              ),
+              Align(alignment: Alignment.centerRight, child: primaryAction),
             ],
           );
         }

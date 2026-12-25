@@ -323,7 +323,7 @@ class HomeScreen extends ConsumerWidget {
               child: TdayStateView(
                 mode: mode,
                 emptyTitle: '오늘 기록이 아직 없습니다',
-                emptySubtitle: '첫 일과를 기록해 오늘의 시간과 예산을 확인하세요.',
+                emptySubtitle: '첫 일과를 기록해\n오늘의 시간과 예산을 확인하세요.',
                 onRetry: () => ref
                     .read(uiStateModeProvider.notifier)
                     .set(UiStateMode.content),

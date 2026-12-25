@@ -363,22 +363,26 @@ class _AdaptiveShell extends ConsumerWidget {
         ],
       ),
       body: body,
-      bottomNavigationBar: mobileIndex != null
-          ? NavigationBar(
-              selectedIndex: mobileIndex,
-              onDestinationSelected: (i) => context.go(mobileNavItems[i].path),
-              destinations: [
-                for (final item in mobileNavItems)
-                  NavigationDestination(
-                    icon: Icon(item.icon),
-                    label: item.label,
-                  ),
-              ],
-            )
-          : _UnselectedMobileNavBar(
-              items: mobileNavItems,
-              onSelect: (path) => context.go(path),
-            ),
+      bottomNavigationBar: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.08,
+        child: mobileIndex != null
+            ? NavigationBar(
+                selectedIndex: mobileIndex,
+                onDestinationSelected: (i) =>
+                    context.go(mobileNavItems[i].path),
+                destinations: [
+                  for (final item in mobileNavItems)
+                    NavigationDestination(
+                      icon: Icon(item.icon),
+                      label: item.label,
+                    ),
+                ],
+              )
+            : _UnselectedMobileNavBar(
+                items: mobileNavItems,
+                onSelect: (path) => context.go(path),
+              ),
+      ),
     );
   }
 }

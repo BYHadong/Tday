@@ -950,100 +950,132 @@ class LedgerExpenseFilterStrip extends StatelessWidget {
         final isAll = selectedCategoryId == 'all';
         return AlertDialog(
           title: const Text('카테고리 필터'),
+          contentPadding: const EdgeInsets.fromLTRB(
+            TdaySpace.s24,
+            TdaySpace.s16,
+            TdaySpace.s24,
+            TdaySpace.s8,
+          ),
           content: SizedBox(
             width: 380,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 420),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ListTile(
-                      key: const ValueKey('ledger_cat_option_all'),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(TdayRadius.md),
-                        side: BorderSide(
-                          color: isAll ? cs.primary : cs.outlineVariant,
-                          width: isAll ? 1.5 : 1,
-                        ),
-                      ),
-                      tileColor: isAll
-                          ? cs.primaryContainer.withValues(alpha: 0.45)
-                          : null,
-                      leading: CircleAvatar(
-                        radius: 16,
-                        backgroundColor: cs.primaryContainer,
-                        child: Icon(
-                          Icons.apps_rounded,
-                          size: 18,
-                          color: cs.onPrimaryContainer,
-                        ),
-                      ),
-                      title: Text(
-                        '전체 카테고리',
-                        style: tt.bodyMedium?.copyWith(
-                          fontWeight: isAll ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                      trailing: isAll
-                          ? Icon(Icons.check_rounded, color: cs.primary)
-                          : null,
-                      onTap: () => Navigator.of(dlgCtx).pop('all'),
-                    ),
-                    const SizedBox(height: TdaySpace.s8),
-                    for (final c in expenseCats) ...[
-                      Builder(
-                        builder: (_) {
-                          final selected = selectedCategoryId == c.id;
-                          return Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: TdaySpace.s8,
-                            ),
-                            child: ListTile(
-                              key: ValueKey('ledger_cat_option_${c.id}'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 380),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      clipBehavior: Clip.hardEdge,
+                      child: SingleChildScrollView(
+                        clipBehavior: Clip.hardEdge,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ListTile(
+                              key: const ValueKey('ledger_cat_option_all'),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
                                   TdayRadius.md,
                                 ),
                                 side: BorderSide(
-                                  color: selected
-                                      ? cs.primary
-                                      : cs.outlineVariant,
-                                  width: selected ? 1.5 : 1,
+                                  color: isAll ? cs.primary : cs.outlineVariant,
+                                  width: isAll ? 1.5 : 1,
                                 ),
                               ),
-                              tileColor: selected
+                              tileColor: isAll
                                   ? cs.primaryContainer.withValues(alpha: 0.45)
                                   : null,
-                              leading: TdayCategoryBadgeAvatar(
-                                tone: c.tone,
-                                iconName: c.iconName,
-                                categoryName: c.name,
-                                size: 32,
+                              leading: CircleAvatar(
+                                radius: 16,
+                                backgroundColor: cs.primaryContainer,
+                                child: Icon(
+                                  Icons.apps_rounded,
+                                  size: 18,
+                                  color: cs.onPrimaryContainer,
+                                ),
                               ),
                               title: Text(
-                                c.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                '전체 카테고리',
                                 style: tt.bodyMedium?.copyWith(
-                                  fontWeight: selected
+                                  fontWeight: isAll
                                       ? FontWeight.w700
                                       : FontWeight.w500,
                                 ),
                               ),
-                              trailing: selected
+                              trailing: isAll
                                   ? Icon(Icons.check_rounded, color: cs.primary)
                                   : null,
-                              onTap: () => Navigator.of(dlgCtx).pop(c.id),
+                              onTap: () => Navigator.of(dlgCtx).pop('all'),
                             ),
-                          );
-                        },
+                            const SizedBox(height: TdaySpace.s8),
+                            for (final c in expenseCats) ...[
+                              Builder(
+                                builder: (_) {
+                                  final selected = selectedCategoryId == c.id;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(
+                                      bottom: TdaySpace.s8,
+                                    ),
+                                    child: ListTile(
+                                      key: ValueKey(
+                                        'ledger_cat_option_${c.id}',
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          TdayRadius.md,
+                                        ),
+                                        side: BorderSide(
+                                          color: selected
+                                              ? cs.primary
+                                              : cs.outlineVariant,
+                                          width: selected ? 1.5 : 1,
+                                        ),
+                                      ),
+                                      tileColor: selected
+                                          ? cs.primaryContainer.withValues(
+                                              alpha: 0.45,
+                                            )
+                                          : null,
+                                      leading: TdayCategoryBadgeAvatar(
+                                        tone: c.tone,
+                                        iconName: c.iconName,
+                                        categoryName: c.name,
+                                        size: 32,
+                                      ),
+                                      title: Text(
+                                        c.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: tt.bodyMedium?.copyWith(
+                                          fontWeight: selected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                      trailing: selected
+                                          ? Icon(
+                                              Icons.check_rounded,
+                                              color: cs.primary,
+                                            )
+                                          : null,
+                                      onTap: () =>
+                                          Navigator.of(dlgCtx).pop(c.id),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                    ],
-                  ],
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(height: TdaySpace.s8),
+                const Divider(height: 1),
+              ],
             ),
           ),
           actions: [
