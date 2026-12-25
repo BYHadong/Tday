@@ -77,9 +77,11 @@
       const assets = Array.isArray(data.assets) ? data.assets : [];
       const androidAsset = assets.find((a) => /android.*\.apk$/i.test(a.name || ''));
       const windowsAsset = assets.find((a) => /windows.*\.zip$/i.test(a.name || ''));
+      const wearAsset = assets.find((a) => /wear.*\.apk$/i.test(a.name || ''));
 
       bindPlatform('android', androidAsset, tag, dateStr);
       bindPlatform('windows', windowsAsset, tag, dateStr);
+      bindPlatform('wear', wearAsset, tag, dateStr);
     } catch (_) {
       setFallback('최신 버전은 GitHub Releases에서 확인');
     }
@@ -92,7 +94,13 @@
     const meta = document.getElementById('meta-' + platform);
     if (meta && asset) {
       const parts = [];
-      if (tag) parts.push('버전 ' + tag);
+      if (platform === 'wear') {
+        const wm = /v\d+\.\d+\.\d+/i.exec(asset.name || '');
+        if (wm) parts.push('버전 ' + wm[0]);
+        else if (tag) parts.push('버전 ' + tag);
+      } else if (tag) {
+        parts.push('버전 ' + tag);
+      }
       if (asset.size) parts.push(formatSize(asset.size));
       if (dateStr) parts.push(dateStr);
       meta.textContent = parts.join(' · ');

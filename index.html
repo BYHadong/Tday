@@ -65,7 +65,7 @@
               <a class="btn btn-black btn-lg" href="#download">무료 다운로드</a>
               <a class="btn btn-outline btn-lg" href="https://github.com/BYHadong/Tday" target="_blank" rel="noopener">GitHub에서 보기</a>
             </div>
-            <div class="version-line" id="version-badge">최신 릴리스 (v0.2.4) 불러오는 중…</div>
+            <div class="version-line" id="version-badge">최신 릴리스 (v0.2.5) 불러오는 중…</div>
           </div>
 
           <div class="hero-visual">
@@ -83,6 +83,7 @@
           <div class="mono">지원 플랫폼 · 연동</div>
           <div class="trust-logos">
             <span>Android</span>
+            <span>Wear OS</span>
             <span>Windows</span>
             <span>Google Drive</span>
             <span>OneDrive</span>
@@ -286,14 +287,14 @@
       <div class="container">
         <div class="section-head">
           <span class="mono">DOWNLOAD</span>
-          <h2 class="section-title">Android &amp; Windows 다운로드</h2>
+          <h2 class="section-title">Android · Windows · Wear OS 다운로드</h2>
           <p class="section-sub">GitHub Releases에서 최신 배포 파일을 자동으로 불러옵니다.</p>
         </div>
 
         <div class="dl-grid">
           <article class="dl-card">
             <h3 class="item-title">Android</h3>
-            <div class="dl-meta" id="meta-android">버전 v0.2.4 · Android 8.0+ · APK</div>
+            <div class="dl-meta" id="meta-android">버전 v0.2.5 · Android 8.0+ · APK</div>
             <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px;">
               <a class="btn btn-black" data-dl="android" data-platform="android" href="https://github.com/BYHadong/Tday/releases/latest">
                 Android APK 다운로드 <span class="rec-tag" hidden>내 기기용 추천</span>
@@ -318,7 +319,7 @@
 
           <article class="dl-card">
             <h3 class="item-title">Windows</h3>
-            <div class="dl-meta" id="meta-windows">버전 v0.2.4 · Windows 10/11 · 64-bit · ZIP</div>
+            <div class="dl-meta" id="meta-windows">버전 v0.2.5 · Windows 10/11 · 64-bit · ZIP</div>
             <a class="btn btn-black" data-dl="windows" data-platform="windows" href="https://github.com/BYHadong/Tday/releases/latest">
               Windows ZIP 다운로드 <span class="rec-tag" hidden>내 기기용 추천</span>
             </a>
@@ -333,6 +334,27 @@
                 <li><code>Tday-windows-*.zip</code> 파일의 압축을 원하는 폴더에 풉니다.</li>
                 <li>폴더 안의 <code>tday.exe</code>를 실행합니다.</li>
                 <li>SmartScreen 경고가 뜨면 <strong>추가 정보 → 실행</strong>을 누릅니다.</li>
+              </ol>
+            </details>
+          </article>
+
+          <article class="dl-card">
+            <h3 class="item-title">Wear OS</h3>
+            <div class="dl-meta" id="meta-wear">버전 v0.1.1 · Wear OS 4+ · APK</div>
+            <a class="btn btn-black" data-dl="wear" data-platform="wear" href="https://github.com/BYHadong/Tday/releases/latest">
+              Wear OS APK 다운로드
+            </a>
+            <div class="sha-row" id="sha-wear" hidden>
+              <span>SHA-256:</span>
+              <code id="sha-code-wear"></code>
+              <button type="button" class="btn-mini" id="sha-copy-wear">복사</button>
+            </div>
+            <details>
+              <summary>Wear OS 무선 ADB 설치 방법</summary>
+              <ol>
+                <li>워치에서 <strong>설정 → 개발자 옵션 → 무선 디버깅</strong>을 켭니다.</li>
+                <li>PC에서 <code>adb pair &lt;워치_IP&gt;:&lt;페어링_포트&gt;</code> 및 <code>adb connect &lt;워치_IP&gt;:&lt;연결_포트&gt;</code>를 실행합니다.</li>
+                <li><code>adb install Tday-wear-v0.1.1.apk</code>로 설치합니다. (폰 앱과 동일한 서명 키)</li>
               </ol>
             </details>
           </article>
