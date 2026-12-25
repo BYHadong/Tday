@@ -11,6 +11,7 @@ class ActivityBlock {
     this.locationVisitId,
     this.note = '',
     this.photoPaths = const [],
+    this.photoCloudIds = const {},
     this.sourceVersion = SourceVersion.manual,
     this.isDeleted = false,
     required this.updatedAtUtc,
@@ -24,6 +25,9 @@ class ActivityBlock {
   final String? locationVisitId;
   final String note;
   final List<String> photoPaths;
+
+  /// Maps local filename (or original path) to its Google Drive file ID in `Tday/media/`.
+  final Map<String, String> photoCloudIds;
   final SourceVersion sourceVersion;
   final bool isDeleted;
   final DateTime updatedAtUtc;
@@ -59,6 +63,7 @@ class ActivityBlock {
     String? locationVisitId,
     String? note,
     List<String>? photoPaths,
+    Map<String, String>? photoCloudIds,
     SourceVersion? sourceVersion,
     bool? isDeleted,
     DateTime? updatedAtUtc,
@@ -72,6 +77,7 @@ class ActivityBlock {
       locationVisitId: locationVisitId ?? this.locationVisitId,
       note: note ?? this.note,
       photoPaths: photoPaths ?? this.photoPaths,
+      photoCloudIds: photoCloudIds ?? this.photoCloudIds,
       sourceVersion: sourceVersion ?? this.sourceVersion,
       isDeleted: isDeleted ?? this.isDeleted,
       updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
@@ -87,6 +93,7 @@ class ActivityBlock {
     'locationVisitId': locationVisitId,
     'note': note,
     'photoPaths': photoPaths,
+    if (photoCloudIds.isNotEmpty) 'photoCloudIds': photoCloudIds,
     'sourceVersion': sourceVersion.name,
     'isDeleted': isDeleted,
     'updatedAtUtc': updatedAtUtc.toIso8601String(),
@@ -101,6 +108,7 @@ class ActivityBlock {
     locationVisitId: json['locationVisitId'] as String?,
     note: json['note'] as String? ?? '',
     photoPaths: _parsePhotoPaths(json),
+    photoCloudIds: _parsePhotoCloudIds(json),
     sourceVersion: SourceVersion.values.byName(
       json['sourceVersion'] as String? ?? 'manual',
     ),
@@ -120,6 +128,7 @@ class ActivityBlock {
           locationVisitId == other.locationVisitId &&
           note == other.note &&
           _listEquals(photoPaths, other.photoPaths) &&
+          _mapEquals(photoCloudIds, other.photoCloudIds) &&
           sourceVersion == other.sourceVersion &&
           isDeleted == other.isDeleted &&
           updatedAtUtc == other.updatedAtUtc;
@@ -134,6 +143,9 @@ class ActivityBlock {
     locationVisitId,
     note,
     Object.hashAll(photoPaths),
+    Object.hashAllUnordered(
+      photoCloudIds.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
     sourceVersion,
     isDeleted,
     updatedAtUtc,
@@ -149,6 +161,28 @@ class ActivityBlock {
       return [single];
     }
     return const [];
+  }
+
+  static Map<String, String> _parsePhotoCloudIds(Map<String, Object?> json) {
+    final raw = json['photoCloudIds'];
+    if (raw is! Map) return const {};
+    final out = <String, String>{};
+    for (final entry in raw.entries) {
+      if (entry.key is String && entry.value is String) {
+        final v = (entry.value as String).trim();
+        if (v.isNotEmpty) out[entry.key as String] = v;
+      }
+    }
+    return out;
+  }
+
+  static bool _mapEquals(Map<String, String> a, Map<String, String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
   }
 
   static bool _listEquals(List<String> a, List<String> b) {

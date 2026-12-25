@@ -5,6 +5,7 @@ import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/google/google_sync_controller.dart';
+import '../../../core/platform/llm_router.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
@@ -12,6 +13,8 @@ import '../../calendar/presentation/calendar_widgets.dart';
 import '../../calendar/presentation/todo_authoring_modal.dart';
 import '../../integrations/data/integration_settings.dart';
 import '../../ledger/presentation/ledger_dialogs.dart';
+import '../../pairing/presentation/watch_voice_pipeline_card.dart';
+import '../data/timeline_ai_generator.dart';
 import 'block_editor_modal.dart';
 import 'timeline_inline_authoring_card.dart';
 import 'timeline_reactbits_views.dart';
@@ -50,6 +53,110 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     });
   }
 
+  Future<void> _runAiTimelineGeneration() async {
+    var includeDiary = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('AI 타임라인 자동 작성'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '음성 전사·방문 장소·결제 알림·메모를 바탕으로 AI 초안 일과를 자동 생성합니다. 직접 수정한 일과는 보존됩니다.',
+              ),
+              const SizedBox(height: TdaySpace.s8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: includeDiary,
+                title: const Text('일기도 함께 작성'),
+                subtitle: const Text('타임라인 생성 후 오늘의 일기도 자동 갱신'),
+                onChanged: (v) => setDlgState(() => includeDiary = v ?? true),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.auto_awesome, size: 16),
+              label: const Text('작성 시작'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final progressNotifier = ValueNotifier<AiProcessProgress>(
+      const AiProcessProgress(percent: 5, stageLabel: 'AI 타임라인 분석 준비 중...'),
+    );
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dlgCtx) => PopScope(
+        canPop: false,
+        child: Dialog(
+          child: Padding(
+            padding: const EdgeInsets.all(TdaySpace.s16),
+            child: ValueListenableBuilder<AiProcessProgress>(
+              valueListenable: progressNotifier,
+              builder: (_, progress, _) => TdayAiProgressCard(
+                progress: progress,
+                title: 'AI 타임라인 자동 작성',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    TimelineAiGenerationResult? result;
+    Object? error;
+    try {
+      result = await ref
+          .read(timelineAiGeneratorProvider)
+          .generateForDate(
+            store: _store,
+            localDate: _selectedDayStart,
+            alsoGenerateDiary: includeDiary,
+            onProgress: (p) {
+              progressNotifier.value = p;
+            },
+          );
+    } catch (e) {
+      error = e;
+    } finally {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      progressNotifier.dispose();
+    }
+
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    if (error != null) {
+      messenger?.showSnackBar(SnackBar(content: Text('AI 타임라인 작성 실패: $error')));
+      return;
+    }
+    if (result == null) return;
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          result.createdCount > 0
+              ? 'AI 타임라인 ${result.createdCount}건 생성 (결제 연결 ${result.linkedPaymentCount}건 · ${result.engineLabel})'
+              : '생성할 기록이 없거나 기존 수정 일과와 겹칩니다.',
+        ),
+      ),
+    );
+  }
+
   Future<void> _pickHeaderDate() async {
     final picked = await showTdayDatePicker(
       context: context,
@@ -70,7 +177,12 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
         ref.watch(tdayStoreProvider);
         final dayBlocks = _blocksForSelectedDay();
         final unlinked = _store.payments
-            .where((p) => p.activityBlockId == null)
+            .where(
+              (p) =>
+                  !p.isDeleted &&
+                  p.activityBlockId == null &&
+                  !p.skipActivityLink,
+            )
             .toList();
         final mode = ref.watch(uiStateModeProvider);
 
@@ -143,6 +255,12 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                key: const ValueKey('timeline_ai_generate_button'),
+                onPressed: _runAiTimelineGeneration,
+                tooltip: 'AI 타임라인 자동 작성',
+                icon: const Icon(Icons.auto_awesome),
+              ),
               TextButton.icon(
                 key: const ValueKey('timeline_sort_toggle_mobile'),
                 onPressed: () => setState(() => _newestFirst = !_newestFirst),
@@ -262,19 +380,30 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                           const SizedBox(width: TdaySpace.s16),
                           Expanded(
                             flex: 4,
-                            child: Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(TdaySpace.s16),
-                                child: NotificationLinkTray(
-                                  unlinkedPayments: unlinked,
-                                  onTapLink: (p) =>
-                                      _linkToBlockWithPicker(p, dayBlocks),
-                                  onAddManualPayment: () =>
-                                      _addManualPayment(dayBlocks),
-                                  onEditPayment: _editPayment,
-                                  onDeletePayment: _deletePaymentWithUndo,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(
+                                      TdaySpace.s16,
+                                    ),
+                                    child: NotificationLinkTray(
+                                      unlinkedPayments: unlinked,
+                                      onTapLink: (p) =>
+                                          _linkToBlockWithPicker(p, dayBlocks),
+                                      onDismissLink:
+                                          _dismissPaymentLinkWithUndo,
+                                      onAddManualPayment: () =>
+                                          _addManualPayment(dayBlocks),
+                                      onEditPayment: _editPayment,
+                                      onDeletePayment: _deletePaymentWithUndo,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(height: TdaySpace.s16),
+                                const WatchVoicePipelineCard(compact: true),
+                              ],
                             ),
                           ),
                         ],
@@ -370,21 +499,34 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     );
   }
 
+  void _dismissPaymentLinkWithUndo(PaymentLog payment) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    _store.dismissPaymentLink(payment.id);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('${payment.merchant} 알림을 목록에서 숨겼습니다.'),
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () => _store.restorePaymentLinkDismiss(payment.id),
+        ),
+      ),
+    );
+  }
+
   void _deletePaymentWithUndo(PaymentLog payment) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     _store.deletePayment(payment.id);
-    final latest = _store.changeLogs.isNotEmpty ? _store.changeLogs.last : null;
-    if (latest != null) {
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text('${payment.merchant} 지출을 삭제했습니다.'),
-          action: SnackBarAction(
-            label: '되돌리기',
-            onPressed: () => _store.revertChangeLog(latest.id),
-          ),
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('${payment.merchant} 지출을 삭제했습니다.'),
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () => _store.restorePayment(payment.id),
         ),
-      );
-    }
+      ),
+    );
   }
 
   void _openMobileTray(
@@ -403,6 +545,10 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             onTapLink: (p) {
               Navigator.of(context).pop();
               _linkToBlockWithPicker(p, dayBlocks);
+            },
+            onDismissLink: (p) {
+              Navigator.of(context).pop();
+              _dismissPaymentLinkWithUndo(p);
             },
             onAddManualPayment: () {
               Navigator.of(context).pop();

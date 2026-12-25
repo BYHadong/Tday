@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,22 @@ import '../data/data.dart';
 import 'cloud_llm_client.dart';
 import 'local_llm_service.dart';
 import 'secret_store.dart';
+
+/// Progress event emitted while an AI generation pipeline runs.
+class AiProcessProgress {
+  const AiProcessProgress({
+    required this.percent,
+    required this.stageLabel,
+    this.detail,
+  });
+
+  /// Integer percentage from 0 to 100.
+  final int percent;
+  final String stageLabel;
+  final String? detail;
+}
+
+typedef AiProgressCallback = void Function(AiProcessProgress progress);
 
 /// Result of an [LlmRouter] text generation call, including which engine ran.
 class LlmTextResult {
@@ -65,10 +82,16 @@ class LlmRouter {
     required String Function() heuristicFallback,
     double temperature = 0.3,
     int maxTokens = 1024,
+    AiProgressCallback? onProgress,
+    bool formatJson = false,
   }) async {
     final config = _readConfig();
     final provider = CloudLlmProvider.fromId(config.cloudProvider);
     String? cloudError;
+
+    onProgress?.call(
+      const AiProcessProgress(percent: 25, stageLabel: 'AI 모델 연결 중...'),
+    );
 
     if (config.isCloudReady && provider != null) {
       final apiKey = await _secretStore.read(SecretKeys.llmApiKey(provider.id));
@@ -76,7 +99,28 @@ class LlmRouter {
         final model = (config.cloudModel?.trim().isNotEmpty ?? false)
             ? config.cloudModel!.trim()
             : provider.defaultModel;
+        Timer? cloudTimer;
         try {
+          var currentPct = 45;
+          onProgress?.call(
+            AiProcessProgress(
+              percent: currentPct,
+              stageLabel: '${provider.displayName} 생성 중...',
+            ),
+          );
+          if (onProgress != null) {
+            cloudTimer = Timer.periodic(const Duration(milliseconds: 350), (_) {
+              if (currentPct < 83) {
+                currentPct = (currentPct + 3).clamp(45, 83);
+                onProgress(
+                  AiProcessProgress(
+                    percent: currentPct,
+                    stageLabel: '${provider.displayName} 생성 중...',
+                  ),
+                );
+              }
+            });
+          }
           final text = await _cloudLlm.generateText(
             provider: provider,
             apiKey: apiKey,
@@ -85,6 +129,9 @@ class LlmRouter {
             userPrompt: userPrompt,
             temperature: temperature,
             maxTokens: maxTokens,
+          );
+          onProgress?.call(
+            const AiProcessProgress(percent: 85, stageLabel: '응답 정리 중...'),
           );
           return LlmTextResult(
             text: text,
@@ -97,19 +144,44 @@ class LlmRouter {
           cloudError = e.message;
         } catch (_) {
           cloudError = '클라우드 LLM 호출에 실패했습니다.';
+        } finally {
+          cloudTimer?.cancel();
         }
       }
     }
 
     try {
       final endpoint = Uri.tryParse(config.endpointUrl);
-      final localText = await _localLlm.generateRagAnswer(
-        query: userPrompt,
-        retrievedChunks: [systemPrompt],
+      onProgress?.call(
+        AiProcessProgress(
+          percent: 35,
+          stageLabel: '로컬 AI(${config.modelName}) 추론 중...',
+        ),
+      );
+      final localText = await _localLlm.generateStructuredText(
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
         endpoint: endpoint,
         model: config.modelName,
+        formatJson: formatJson,
+        temperature: temperature,
+        onTokenProgress: (charCount) {
+          // Interpolate 35% -> 84% smoothly as NDJSON chunks arrive.
+          final ratio = (charCount / (maxTokens * 2.2)).clamp(0.0, 1.0);
+          final pct = (35 + ratio * 49).round();
+          onProgress?.call(
+            AiProcessProgress(
+              percent: pct,
+              stageLabel: '로컬 AI(${config.modelName}) 작성 중...',
+              detail: '$charCount자 생성됨',
+            ),
+          );
+        },
       );
       if (localText.trim().isNotEmpty) {
+        onProgress?.call(
+          const AiProcessProgress(percent: 88, stageLabel: '응답 정리 중...'),
+        );
         return LlmTextResult(
           text: localText.trim(),
           engineLabel: '로컬 ${config.modelName}',
@@ -123,6 +195,9 @@ class LlmRouter {
       // Fall through to deterministic heuristic.
     }
 
+    onProgress?.call(
+      const AiProcessProgress(percent: 82, stageLabel: '오프라인 휴리스틱 분석 적용 중...'),
+    );
     return LlmTextResult(
       text: heuristicFallback(),
       engineLabel: '휴리스틱',

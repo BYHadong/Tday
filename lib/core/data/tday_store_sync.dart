@@ -91,6 +91,7 @@ abstract final class TdayStoreSyncHelper {
       a.merchant != b.merchant ||
       a.categoryId != b.categoryId ||
       a.activityBlockId != b.activityBlockId ||
+      a.skipActivityLink != b.skipActivityLink ||
       a.isCancelled != b.isCancelled ||
       a.isRefund != b.isRefund ||
       a.refundedAmount != b.refundedAmount ||

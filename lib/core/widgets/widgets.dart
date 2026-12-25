@@ -1,4 +1,5 @@
 export 'ledger_stats_title_tabs.dart';
+export 'tday_ai_progress_card.dart';
 export 'tday_authoring_card.dart';
 export 'tday_badges.dart';
 export 'tday_brand_header.dart';

@@ -90,7 +90,10 @@ class HomeScreen extends ConsumerWidget {
     }
 
     final unlinkedPayments = store.payments
-        .where((p) => !p.isDeleted && p.activityBlockId == null)
+        .where(
+          (p) =>
+              !p.isDeleted && p.activityBlockId == null && !p.skipActivityLink,
+        )
         .toList();
 
     void openUnlinkedTray() {
@@ -98,68 +101,112 @@ class HomeScreen extends ConsumerWidget {
         context: context,
         useRootNavigator: true,
         isScrollControlled: true,
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(TdaySpace.s16),
-            child: SingleChildScrollView(
-              child: NotificationLinkTray(
-                unlinkedPayments: unlinkedPayments,
-                onTapLink: (payment) {
-                  Navigator.of(ctx).pop();
-                  if (todayBlocks.isEmpty) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('먼저 일과 블록을 추가해 주세요.')),
-                    );
-                    return;
-                  }
-                  showDialog<void>(
-                    context: context,
-                    builder: (dlgCtx) => AlertDialog(
-                      title: Text('${payment.merchant} 연결할 일과 선택'),
-                      content: SizedBox(
-                        width: 320,
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final b in todayBlocks)
-                                ListTile(
-                                  title: Text(b.title),
-                                  onTap: () {
-                                    store.upsertPayment(
-                                      payment.copyWith(activityBlockId: b.id),
-                                    );
-                                    Navigator.of(dlgCtx).pop();
-                                  },
-                                ),
-                            ],
+        builder: (ctx) => Consumer(
+          builder: (ctx, sheetRef, _) {
+            final liveStore = sheetRef.watch(tdayStoreProvider);
+            final liveUnlinked = liveStore.payments
+                .where(
+                  (p) =>
+                      !p.isDeleted &&
+                      p.activityBlockId == null &&
+                      !p.skipActivityLink,
+                )
+                .toList();
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(TdaySpace.s16),
+                child: SingleChildScrollView(
+                  child: NotificationLinkTray(
+                    unlinkedPayments: liveUnlinked,
+                    onTapLink: (payment) {
+                      Navigator.of(ctx).pop();
+                      if (todayBlocks.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('먼저 일과 블록을 추가해 주세요.')),
+                        );
+                        return;
+                      }
+                      showDialog<void>(
+                        context: context,
+                        builder: (dlgCtx) => AlertDialog(
+                          title: Text('${payment.merchant} 연결할 일과 선택'),
+                          content: SizedBox(
+                            width: 320,
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final b in todayBlocks)
+                                    ListTile(
+                                      title: Text(b.title),
+                                      onTap: () {
+                                        liveStore.upsertPayment(
+                                          payment.copyWith(
+                                            activityBlockId: b.id,
+                                          ),
+                                        );
+                                        Navigator.of(dlgCtx).pop();
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  );
-                },
-                onAddManualPayment: () {
-                  Navigator.of(ctx).pop();
-                  showTdayAuthoringModal<void>(
-                    context: context,
-                    builder: (_) => ManualExpenseAddDialog(
-                      store: store,
-                      initialDate: dayStart,
-                    ),
-                  );
-                },
-                onEditPayment: (p) {
-                  Navigator.of(ctx).pop();
-                  showTdayAuthoringModal<void>(
-                    context: context,
-                    builder: (_) => PaymentEditDialog(store: store, payment: p),
-                  );
-                },
-                onDeletePayment: (p) => store.deletePayment(p.id),
+                      );
+                    },
+                    onDismissLink: (p) {
+                      liveStore.dismissPaymentLink(p.id);
+                      final messenger = ScaffoldMessenger.maybeOf(context);
+                      messenger?.hideCurrentSnackBar();
+                      messenger?.showSnackBar(
+                        SnackBar(
+                          content: Text('${p.merchant} 알림을 목록에서 숨겼습니다.'),
+                          action: SnackBarAction(
+                            label: '되돌리기',
+                            onPressed: () =>
+                                liveStore.restorePaymentLinkDismiss(p.id),
+                          ),
+                        ),
+                      );
+                    },
+                    onAddManualPayment: () {
+                      Navigator.of(ctx).pop();
+                      showTdayAuthoringModal<void>(
+                        context: context,
+                        builder: (_) => ManualExpenseAddDialog(
+                          store: liveStore,
+                          initialDate: dayStart,
+                        ),
+                      );
+                    },
+                    onEditPayment: (p) {
+                      Navigator.of(ctx).pop();
+                      showTdayAuthoringModal<void>(
+                        context: context,
+                        builder: (_) =>
+                            PaymentEditDialog(store: liveStore, payment: p),
+                      );
+                    },
+                    onDeletePayment: (p) {
+                      liveStore.deletePayment(p.id);
+                      final messenger = ScaffoldMessenger.maybeOf(context);
+                      messenger?.hideCurrentSnackBar();
+                      messenger?.showSnackBar(
+                        SnackBar(
+                          content: Text('${p.merchant} 지출을 삭제했습니다.'),
+                          action: SnackBarAction(
+                            label: '되돌리기',
+                            onPressed: () => liveStore.restorePayment(p.id),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       );
     }
@@ -653,7 +700,8 @@ class _DesktopHomeBody extends StatelessWidget {
     final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
     final budget = store.monthlyTotalBudgetProgress(monthKey);
     final activeMinutes = _todayActiveMinutes(store, now);
-    const goalMinutes = 8 * 60;
+    final goalMinutes = store.appSettings.targetActiveMinutes.clamp(60, 1440);
+    final goalLabel = '목표 ${formatDurationMinutes(goalMinutes)}';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -684,7 +732,7 @@ class _DesktopHomeBody extends StatelessWidget {
                   horizontal: true,
                   title: '오늘 활동시간',
                   valueText: formatDurationMinutes(activeMinutes),
-                  subtitleText: '목표 8시간',
+                  subtitleText: goalLabel,
                   progress: activeMinutes / goalMinutes,
                   ringColor: cs.secondary,
                   onTap: onOpenStats,
@@ -833,7 +881,8 @@ class _SummaryRingsRow extends StatelessWidget {
     final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
     final budget = store.monthlyTotalBudgetProgress(monthKey);
     final activeMinutes = _todayActiveMinutes(store, now);
-    const goalMinutes = 8 * 60;
+    final goalMinutes = store.appSettings.targetActiveMinutes.clamp(60, 1440);
+    final goalLabel = '목표 ${formatDurationMinutes(goalMinutes)}';
 
     return Row(
       children: [
@@ -855,7 +904,7 @@ class _SummaryRingsRow extends StatelessWidget {
           child: SummaryProgressRing(
             title: '오늘 활동시간',
             valueText: formatDurationMinutes(activeMinutes),
-            subtitleText: '목표 8시간',
+            subtitleText: goalLabel,
             progress: activeMinutes / goalMinutes,
             ringSize: ringSize,
             ringColor: cs.secondary,
@@ -1163,7 +1212,11 @@ class _GoogleCalendarFlowRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (block.photoPaths.isNotEmpty)
-                    TdayAttachmentThumbnail(paths: block.photoPaths, size: 36),
+                    TdayAttachmentThumbnail(
+                      paths: block.photoPaths,
+                      photoCloudIds: block.photoCloudIds,
+                      size: 36,
+                    ),
                   if (block.photoPaths.isNotEmpty &&
                       payments
                               .where((p) => !p.isCancelled)

@@ -17,8 +17,15 @@ import '../oauth/oauth_session.dart';
 import 'cloud_backup_providers.dart';
 import 'cloud_backup_scheduler.dart';
 import 'cloud_backup_target.dart';
+import 'google_drive_photo_service.dart';
 
-/// File name in Google Drive `"Tday Backups"` folder used for live multi-device sync.
+/// Root Google Drive folder used across live sync, backups, media, and watch audio.
+const String kTdayDriveRootFolderName = 'Tday';
+
+/// Legacy Google Drive root folder name preserved for read-only fallback migration.
+const String kTdayDriveLegacyFolderName = 'Tday Backups';
+
+/// File name in Google Drive `"Tday"` folder used for live multi-device sync.
 const String kTdayDriveLiveSyncFileName = 'tday-live-sync-v1.json';
 
 /// Abstraction for reading and writing the shared live-sync JSON document.
@@ -35,7 +42,7 @@ class HttpGoogleDriveLiveSyncTarget implements GoogleDriveLiveSyncTarget {
   }) : _client = client,
        _endpoints = endpoints;
 
-  static const String _folderName = 'Tday Backups';
+  static const String _folderName = kTdayDriveRootFolderName;
   static const String _folderMimeType = 'application/vnd.google-apps.folder';
   static const Duration _timeout = Duration(seconds: 30);
 
@@ -47,7 +54,16 @@ class HttpGoogleDriveLiveSyncTarget implements GoogleDriveLiveSyncTarget {
   @override
   Future<Map<String, Object?>?> readLatest() async {
     final folderId = await _ensureFolderId();
-    final fileId = await _findSyncFileId(folderId);
+    var fileId = await _findSyncFileId(folderId);
+    if (fileId == null) {
+      // Legacy fallback: check old "Tday Backups" folder if present.
+      final legacyFolderId = await _findFolderByName(
+        kTdayDriveLegacyFolderName,
+      );
+      if (legacyFolderId != null) {
+        fileId = await _findSyncFileId(legacyFolderId);
+      }
+    }
     if (fileId == null) return null;
     final uri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files/$fileId')
         .replace(queryParameters: const <String, String>{'alt': 'media'});
@@ -155,11 +171,9 @@ class HttpGoogleDriveLiveSyncTarget implements GoogleDriveLiveSyncTarget {
     return null;
   }
 
-  Future<String> _ensureFolderId() async {
-    final cached = _cachedFolderId;
-    if (cached != null) return cached;
+  Future<String?> _findFolderByName(String name) async {
     final query =
-        "name='$_folderName' and mimeType='$_folderMimeType' and trashed=false";
+        "name='$name' and mimeType='$_folderMimeType' and trashed=false";
     final searchUri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files')
         .replace(
           queryParameters: <String, String>{
@@ -176,10 +190,20 @@ class HttpGoogleDriveLiveSyncTarget implements GoogleDriveLiveSyncTarget {
       if (files is List && files.isNotEmpty) {
         final first = files.first;
         if (first is Map<String, Object?> && first['id'] is String) {
-          _cachedFolderId = first['id']! as String;
-          return _cachedFolderId!;
+          return first['id']! as String;
         }
       }
+    }
+    return null;
+  }
+
+  Future<String> _ensureFolderId() async {
+    final cached = _cachedFolderId;
+    if (cached != null) return cached;
+    final found = await _findFolderByName(_folderName);
+    if (found != null) {
+      _cachedFolderId = found;
+      return found;
     }
     final createUri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files');
     final createRes = await _send(
@@ -398,6 +422,7 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
         }
       }
       if (pushAfterMerge) {
+        await _uploadPendingActivityPhotos();
         final latestSettings = ref.read(integrationSettingsProvider);
         final payload = _store.buildSyncPayload(
           integrationSettings: latestSettings.toJson(),
@@ -418,6 +443,47 @@ class GoogleDriveLiveSyncController extends Notifier<GoogleDriveLiveSyncState> {
       );
     } catch (e) {
       state = state.copyWith(isSyncing: false, lastError: '동기화 오류: $e');
+    }
+  }
+
+  /// Uploads any local activity photos not yet mapped in `photoCloudIds` to
+  /// `Google Drive > Tday/media/`, ignoring per-file errors so sync continues.
+  Future<void> _uploadPendingActivityPhotos() async {
+    final photoService = ref.read(googleDrivePhotoServiceProvider);
+    if (photoService == null) return;
+    final snapshot = _store.activities
+        .where((a) => !a.isDeleted && a.photoPaths.isNotEmpty)
+        .toList();
+    for (final block in snapshot) {
+      var updatedMap = Map<String, String>.from(block.photoCloudIds);
+      var changed = false;
+      for (final path in block.photoPaths) {
+        if (updatedMap.containsKey(path)) continue;
+        final file = File(path);
+        if (!file.existsSync()) continue;
+        try {
+          final driveId = await photoService.uploadMediaToTdayFolder(path);
+          final fileName = path.split(RegExp(r'[/\\]')).last;
+          updatedMap[path] = driveId;
+          updatedMap[fileName] = driveId;
+          changed = true;
+        } catch (_) {
+          // Skip failed photo upload without aborting live sync.
+        }
+      }
+      if (changed) {
+        _applyingRemote = true;
+        try {
+          _store.upsertActivity(
+            block.copyWith(
+              photoCloudIds: updatedMap,
+              updatedAtUtc: DateTime.now().toUtc(),
+            ),
+          );
+        } finally {
+          _applyingRemote = false;
+        }
+      }
     }
   }
 }

@@ -821,12 +821,12 @@ _AppSpec _appSpecFor(IntegrationAppId id) => switch (id) {
     overviewLead:
         'Tday 로컬 데이터를 사용자 암호로 먼저 암호화한 뒤 내 Google Drive의 전용 폴더에 안전하게 백업합니다.',
     features: [
-      'Google Drive 루트에 "Tday Backups" 폴더를 자동 확인 및 생성',
+      'Google Drive 루트에 "Tday" 폴더(backups/media/audio_inbox)를 자동 확인 및 생성',
       '기기 내에서 AES 암호화된 .tdayenc 스냅샷 파일만 업로드',
       '보관 개수 초과 스냅샷 자동 정리 및 2단계 복호화 복원',
     ],
-    storageDetail: '앱이 직접 Google Drive 루트에 "Tday Backups" 폴더를 만들고 그 안에 .tdayenc 암호화 파일만 저장·조회·복원합니다.',
-    permissionDetail: 'drive.file 최소 권한만 사용하므로 Tday가 직접 생성한 "Tday Backups" 폴더 및 파일 외 다른 Drive 문서에는 접근하지 않습니다.',
+    storageDetail: '앱이 직접 Google Drive 루트에 "Tday" 폴더를 만들고 그 안에 .tdayenc 암호화 파일만 저장·조회·복원합니다.',
+    permissionDetail: 'drive.file 최소 권한만 사용하므로 Tday가 직접 생성한 "Tday" 폴더 및 파일 외 다른 Drive 문서에는 접근하지 않습니다.',
   ),
   IntegrationAppId.googleCalendar => const _AppSpec(
     brandKind: BrandServiceKind.googleCalendar,

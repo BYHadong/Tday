@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
+import '../../../core/platform/llm_router.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import '../../timeline/data/timeline_ai_generator.dart';
 import '../data/diary_generator.dart';
 
 /// Home AI 브리핑 / 자동 일기 배너 카드.
@@ -44,6 +46,79 @@ class HomeDiaryBriefingCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: TdaySpace.s8),
+              TextButton.icon(
+                key: const ValueKey('home_ai_timeline_button'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () async {
+                  final progress = ValueNotifier<AiProcessProgress>(
+                    const AiProcessProgress(
+                      percent: 5,
+                      stageLabel: 'AI 타임라인 분석 준비 중...',
+                    ),
+                  );
+                  showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => PopScope(
+                      canPop: false,
+                      child: Dialog(
+                        child: Padding(
+                          padding: const EdgeInsets.all(TdaySpace.s16),
+                          child: ValueListenableBuilder<AiProcessProgress>(
+                            valueListenable: progress,
+                            builder: (_, p, _) => TdayAiProgressCard(
+                              progress: p,
+                              title: 'AI 타임라인 자동 작성',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                  TimelineAiGenerationResult? res;
+                  Object? err;
+                  try {
+                    res = await ref
+                        .read(timelineAiGeneratorProvider)
+                        .generateForDate(
+                          store: ref.read(tdayStoreProvider),
+                          localDate: DateTime.now(),
+                          alsoGenerateDiary: true,
+                          onProgress: (p) => progress.value = p,
+                        );
+                  } catch (e) {
+                    err = e;
+                  } finally {
+                    if (context.mounted) {
+                      Navigator.of(context, rootNavigator: true).pop();
+                    }
+                    progress.dispose();
+                  }
+                  if (!context.mounted) return;
+                  final msg = ScaffoldMessenger.maybeOf(context);
+                  msg?.hideCurrentSnackBar();
+                  if (err != null) {
+                    msg?.showSnackBar(
+                      SnackBar(content: Text('AI 타임라인 작성 실패: $err')),
+                    );
+                  } else if (res != null) {
+                    msg?.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          res.createdCount > 0
+                              ? 'AI 타임라인 ${res.createdCount}건 생성 (${res.engineLabel})'
+                              : '분석할 기록이 없거나 기존 수정 일과와 겹칩니다.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.auto_awesome, size: 14),
+                label: const Text('AI 타임라인'),
+              ),
               Text(
                 diary != null ? diary.engine : '일기 생성',
                 style: Theme.of(context).textTheme.labelMedium
@@ -72,27 +147,8 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
   bool _generating = false;
   bool _editing = false;
   String? _error;
-  String _selectedMood = '좋음';
+  AiProcessProgress? _progress;
   final _editController = TextEditingController();
-
-  static const _moodOptions = [
-    TdayAuthoringIconTileOption(value: '좋음', label: '좋음', emoji: '😊'),
-    TdayAuthoringIconTileOption(
-      value: '열정 · 몰입',
-      label: '열정 · 몰입',
-      emoji: '🔥',
-    ),
-    TdayAuthoringIconTileOption(
-      value: '평온 · 여유',
-      label: '평온 · 여유',
-      emoji: '🌿',
-    ),
-    TdayAuthoringIconTileOption(
-      value: '피곤 · 휴식',
-      label: '피곤 · 휴식',
-      emoji: '🌙',
-    ),
-  ];
 
   @override
   void initState() {
@@ -115,6 +171,10 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
       _generating = true;
       _error = null;
       _editing = false;
+      _progress = const AiProcessProgress(
+        percent: 5,
+        stageLabel: 'AI 일기 작성 준비 중...',
+      );
     });
     try {
       await ref
@@ -122,6 +182,9 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
           .generateForDate(
             store: ref.read(tdayStoreProvider),
             localDate: _selectedDate,
+            onProgress: (p) {
+              if (mounted) setState(() => _progress = p);
+            },
           );
     } catch (e) {
       if (mounted) {
@@ -129,7 +192,10 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
       }
     } finally {
       if (mounted) {
-        setState(() => _generating = false);
+        setState(() {
+          _generating = false;
+          _progress = null;
+        });
       }
     }
   }
@@ -301,9 +367,17 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_generating)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: TdaySpace.s24),
-                  child: Center(child: CircularProgressIndicator()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: TdaySpace.s12),
+                  child: TdayAiProgressCard(
+                    progress:
+                        _progress ??
+                        const AiProcessProgress(
+                          percent: 10,
+                          stageLabel: 'AI 일기 작성 준비 중...',
+                        ),
+                    title: 'AI 일기 작성 중',
+                  ),
                 )
               else if (_error != null)
                 Text(_error!, style: TextStyle(color: cs.error))
@@ -336,15 +410,6 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
               const SizedBox(height: TdaySpace.s12),
               const TdayAiConfidenceShieldBar(label: '요약 신뢰도', percent: 98),
             ],
-          ),
-        ),
-        TdayAuthoringSectionCard(
-          icon: Icons.sentiment_satisfied_outlined,
-          title: '오늘의 기분 & 컨디션 기록',
-          child: TdayAuthoringIconTileRow<String>(
-            options: _moodOptions,
-            selected: _selectedMood,
-            onSelected: (v) => setState(() => _selectedMood = v),
           ),
         ),
       ],

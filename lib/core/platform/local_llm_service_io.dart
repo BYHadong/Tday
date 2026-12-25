@@ -180,6 +180,68 @@ class IoLocalLlmService implements LocalLlmService {
     );
   }
 
+  @override
+  Future<String> generateStructuredText({
+    required String systemPrompt,
+    required String userPrompt,
+    Uri? endpoint,
+    bool byokConsentAccepted = false,
+    String? model,
+    bool formatJson = false,
+    double temperature = 0.3,
+    void Function(int charCount)? onTokenProgress,
+  }) async {
+    final base = endpoint ?? kDefaultOllamaEndpoint;
+    ByokConsentGuard.assertEndpointAllowed(
+      base,
+      byokConsentAccepted: byokConsentAccepted,
+    );
+    final selectedModel =
+        model ?? recommendModelForTier(HardwareTier.midGpu).textModel;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final uri = base.replace(path: '/api/generate');
+      final request = await client.postUrl(uri);
+      request.headers.contentType = ContentType.json;
+      request.write(
+        jsonEncode({
+          'model': selectedModel,
+          'system': systemPrompt,
+          'prompt': userPrompt,
+          'stream': true,
+          'options': {'temperature': temperature},
+          if (formatJson) 'format': 'json',
+        }),
+      );
+      final response = await request.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw LocalLlmException('Ollama returned HTTP ${response.statusCode}');
+      }
+      final buf = StringBuffer();
+      final lines = response
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+      await for (final line in lines) {
+        if (line.trim().isEmpty) continue;
+        try {
+          final decoded = jsonDecode(line);
+          if (decoded is Map<String, Object?>) {
+            final chunk = decoded['response'];
+            if (chunk is String && chunk.isNotEmpty) {
+              buf.write(chunk);
+              onTokenProgress?.call(buf.length);
+            }
+          }
+        } on FormatException {
+          // Ignore malformed NDJSON chunk.
+        }
+      }
+      return buf.toString();
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<String> _generate({
     required Uri base,
     required String model,

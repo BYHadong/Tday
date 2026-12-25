@@ -74,10 +74,12 @@ class TdayPhotoAttachmentField extends StatefulWidget {
   const TdayPhotoAttachmentField({
     super.key,
     required this.photoPaths,
+    this.photoCloudIds = const {},
     required this.onChanged,
   });
 
   final List<String> photoPaths;
+  final Map<String, String> photoCloudIds;
   final ValueChanged<List<String>> onChanged;
 
   @override
@@ -407,6 +409,7 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
                             onTap: () => showTdayMediaViewer(
                               context,
                               paths: widget.photoPaths,
+                              photoCloudIds: widget.photoCloudIds,
                               initialIndex: i,
                             ),
                             borderRadius: BorderRadius.circular(TdayRadius.md),
@@ -442,20 +445,15 @@ class _TdayPhotoAttachmentFieldState extends State<TdayPhotoAttachmentField> {
                                           ],
                                         ),
                                       )
-                                    : Image.file(
-                                        File(path),
+                                    : TdayCloudImage(
+                                        localPath: path,
+                                        driveFileId:
+                                            widget.photoCloudIds[path] ??
+                                            widget.photoCloudIds[fileName],
                                         width: 88,
                                         height: 88,
                                         cacheWidth: 200,
                                         fit: BoxFit.cover,
-                                        errorBuilder: (_, _, _) => Container(
-                                          width: 88,
-                                          height: 88,
-                                          color: cs.surfaceContainerHigh,
-                                          child: const Icon(
-                                            Icons.broken_image_outlined,
-                                          ),
-                                        ),
                                       ),
                               ),
                             ),

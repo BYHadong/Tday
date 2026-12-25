@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/data/data.dart';
 import '../../../core/navigation/navigation.dart';
+import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import '../../integrations/data/integration_settings.dart';
 import 'mobile_permissions_card.dart';
 
 /// SCR-010: Settings, theme/language, local encrypted backup, and data wipe.
@@ -219,6 +221,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       appLockEnabled: _store.appSettings.isAppLockEnabled,
                       onConfigurePin: _showPinDialog,
+                      targetActiveMinutes:
+                          _store.appSettings.targetActiveMinutes,
+                      onTargetActiveMinutesChanged: (mins) =>
+                          _store.updateAppSettings(
+                            _store.appSettings.copyWith(
+                              targetActiveMinutes: mins,
+                            ),
+                          ),
                     ),
                     const SizedBox(height: TdaySpace.s16),
                     _NavigationSection(
@@ -268,6 +278,8 @@ class _GeneralSection extends StatelessWidget {
     required this.onLanguageChanged,
     required this.appLockEnabled,
     required this.onConfigurePin,
+    required this.targetActiveMinutes,
+    required this.onTargetActiveMinutesChanged,
   });
 
   final ThemeMode themeMode;
@@ -276,6 +288,8 @@ class _GeneralSection extends StatelessWidget {
   final ValueChanged<String> onLanguageChanged;
   final bool appLockEnabled;
   final VoidCallback onConfigurePin;
+  final int targetActiveMinutes;
+  final ValueChanged<int> onTargetActiveMinutesChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -312,6 +326,39 @@ class _GeneralSection extends StatelessWidget {
                 ],
                 onChanged: (v) {
                   if (v != null) onLanguageChanged(v);
+                },
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('목표 활동 시간'),
+              subtitle: const Text('홈 화면 진행 링의 일일 목표'),
+              trailing: DropdownButton<int>(
+                value:
+                    const [
+                      240,
+                      300,
+                      360,
+                      420,
+                      480,
+                      540,
+                      600,
+                      720,
+                    ].contains(targetActiveMinutes)
+                    ? targetActiveMinutes
+                    : 480,
+                items: const [
+                  DropdownMenuItem(value: 240, child: Text('4시간')),
+                  DropdownMenuItem(value: 300, child: Text('5시간')),
+                  DropdownMenuItem(value: 360, child: Text('6시간')),
+                  DropdownMenuItem(value: 420, child: Text('7시간')),
+                  DropdownMenuItem(value: 480, child: Text('8시간')),
+                  DropdownMenuItem(value: 540, child: Text('9시간')),
+                  DropdownMenuItem(value: 600, child: Text('10시간')),
+                  DropdownMenuItem(value: 720, child: Text('12시간')),
+                ],
+                onChanged: (v) {
+                  if (v != null) onTargetActiveMinutesChanged(v);
                 },
               ),
             ),
@@ -398,7 +445,7 @@ class _NavigationSection extends StatelessWidget {
   }
 }
 
-class _PrivacyBackupSection extends StatelessWidget {
+class _PrivacyBackupSection extends ConsumerWidget {
   const _PrivacyBackupSection({
     required this.backupFolder,
     required this.retentionCount,
@@ -416,9 +463,19 @@ class _PrivacyBackupSection extends StatelessWidget {
   final VoidCallback onDeleteAll;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final driveEnabled = ref.watch(
+      integrationSettingsProvider.select((s) => s.googleDriveBackupEnabled),
+    );
+    final liveSync = ref.watch(googleDriveLiveSyncProvider);
+    final lastAt = liveSync.lastSyncedAtUtc?.toLocal();
+    final lastLabel = lastAt == null
+        ? '아직 동기화 기록 없음'
+        : '${lastAt.month}월 ${lastAt.day}일 '
+              '${lastAt.hour.toString().padLeft(2, '0')}:'
+              '${lastAt.minute.toString().padLeft(2, '0')}';
 
     return Card(
       child: Padding(
@@ -445,6 +502,25 @@ class _PrivacyBackupSection extends StatelessWidget {
             ),
             const SizedBox(height: TdaySpace.s12),
             Text('로컬 암호화 백업 폴더: $backupFolder', style: text.bodyMedium),
+            const SizedBox(height: TdaySpace.s8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.cloud_sync_outlined),
+              title: const Text('Google Drive > Tday'),
+              subtitle: Text(
+                driveEnabled
+                    ? '최근 클라우드 동기화: $lastLabel'
+                    : '계정 연동에서 Google Drive 활성화 시 LAN 없이 동기화됩니다.',
+              ),
+              trailing: FilledButton.tonal(
+                onPressed: (!driveEnabled || liveSync.isSyncing)
+                    ? null
+                    : () => ref
+                          .read(googleDriveLiveSyncProvider.notifier)
+                          .syncNow(),
+                child: Text(liveSync.isSyncing ? '동기화 중...' : '클라우드 동기화'),
+              ),
+            ),
             const SizedBox(height: TdaySpace.s8),
             Row(
               children: [

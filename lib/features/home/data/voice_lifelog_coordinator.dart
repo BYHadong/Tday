@@ -97,6 +97,69 @@ class VoiceLifelogCoordinator {
     await _diaryGenerator.generateForDate(store: _store, localDate: localDate);
     return current;
   }
+
+  /// Retries STT transcription for chunks that arrived while `:42818` was offline.
+  Future<int> retryPendingTranscriptions() async {
+    final online = await _stt.checkSttServerOnline();
+    if (!online) return 0;
+
+    final pending = _store.voiceChunks
+        .where(
+          (c) =>
+              !c.isDeleted &&
+              c.transcribedAtUtc == null &&
+              c.syncState == VoiceSyncState.syncedToPc,
+        )
+        .toList();
+    var completed = 0;
+    final touchedDates = <DateTime>{};
+
+    for (final chunk in pending) {
+      final bytes = await _vault.unsealChunkBytes(chunk.id);
+      if (bytes == null || bytes.isEmpty) continue;
+      final sttResult = await _stt.transcribe(
+        audioBytes: bytes,
+        filename: '${chunk.id}.opus',
+      );
+      if (!sttResult.isAvailable) break;
+
+      final now = _clock();
+      final localDate = chunk.startedAtUtc.toLocal();
+      final dateKey = DiaryGenerator.dateKeyOf(localDate);
+      for (var i = 0; i < sttResult.segments.length; i++) {
+        final seg = sttResult.segments[i];
+        _store.upsertVoiceTranscript(
+          VoiceTranscriptSegment(
+            id: '${chunk.id}_seg_$i',
+            chunkId: chunk.id,
+            dateKey: dateKey,
+            startedAtUtc: chunk.startedAtUtc.add(
+              Duration(milliseconds: seg.startMs),
+            ),
+            endedAtUtc: chunk.startedAtUtc.add(
+              Duration(milliseconds: seg.endMs),
+            ),
+            startOffsetMs: seg.startMs,
+            endOffsetMs: seg.endMs,
+            text: seg.text,
+            avgLogProb: seg.avgLogProb,
+            noSpeechProb: seg.noSpeechProb,
+            updatedAtUtc: now,
+          ),
+        );
+      }
+      _store.markVoiceChunkTranscribed(chunk.id, now);
+      touchedDates.add(
+        DateTime(localDate.year, localDate.month, localDate.day),
+      );
+      completed++;
+    }
+
+    for (final d in touchedDates) {
+      await _diaryGenerator.generateForDate(store: _store, localDate: d);
+    }
+    return completed;
+  }
 }
 
 final voiceLifelogCoordinatorProvider = Provider<VoiceLifelogCoordinator>((

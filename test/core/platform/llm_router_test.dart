@@ -22,6 +22,21 @@ class _FakeLocalLlm implements LocalLlmService {
   }
 
   @override
+  Future<String> generateStructuredText({
+    required String systemPrompt,
+    required String userPrompt,
+    Uri? endpoint,
+    bool byokConsentAccepted = false,
+    String? model,
+    bool formatJson = false,
+    double temperature = 0.3,
+    void Function(int charCount)? onTokenProgress,
+  }) async {
+    if (fail) throw const LocalLlmException('offline');
+    return '로컬 응답';
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

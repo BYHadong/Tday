@@ -20,7 +20,8 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
   }) : _client = client,
        _endpoints = endpoints;
 
-  static const String folderName = 'Tday Backups';
+  static const String folderName = kTdayDriveRootFolderName;
+  static const String backupsSubfolderName = 'backups';
   static const String _folderMimeType = 'application/vnd.google-apps.folder';
   static const int _multipartLimitBytes = 5 * 1024 * 1024;
   static const Duration _timeout = Duration(seconds: 30);
@@ -47,6 +48,20 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
   @override
   Future<List<CloudBackupSnapshot>> list() async {
     final folderId = await _ensureFolderId();
+    final snapshots = await _listSnapshotsInFolder(folderId);
+    if (snapshots.isEmpty) {
+      final legacyId = await _findNamedFolder(kTdayDriveLegacyFolderName);
+      if (legacyId != null) {
+        snapshots.addAll(await _listSnapshotsInFolder(legacyId));
+      }
+    }
+    snapshots.sort((a, b) => b.createdAtUtc.compareTo(a.createdAtUtc));
+    return snapshots;
+  }
+
+  Future<List<CloudBackupSnapshot>> _listSnapshotsInFolder(
+    String folderId,
+  ) async {
     final query = "'$folderId' in parents and trashed=false";
     final uri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files')
         .replace(
@@ -60,9 +75,9 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
     final res = await _send(() => _client.get(uri));
     _throwIfError(res, '백업 목록을 불러오지 못했습니다.');
     final decoded = jsonDecode(res.body);
-    if (decoded is! Map<String, Object?>) return const [];
+    if (decoded is! Map<String, Object?>) return <CloudBackupSnapshot>[];
     final files = decoded['files'];
-    if (files is! List) return const [];
+    if (files is! List) return <CloudBackupSnapshot>[];
     final snapshots = <CloudBackupSnapshot>[];
     for (final item in files) {
       if (item is Map<String, Object?>) {
@@ -72,7 +87,6 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
         }
       }
     }
-    snapshots.sort((a, b) => b.createdAtUtc.compareTo(a.createdAtUtc));
     return snapshots;
   }
 
@@ -97,12 +111,26 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
     final cached = _cachedFolderId;
     if (cached != null) return cached;
 
-    final query =
-        "name='$folderName' and mimeType='$_folderMimeType' and trashed=false";
+    final rootId = await _ensureNamedFolder(folderName);
+    final backupsId = await _ensureNamedFolder(
+      backupsSubfolderName,
+      parentId: rootId,
+    );
+    _cachedFolderId = backupsId;
+    return backupsId;
+  }
+
+  Future<String?> _findNamedFolder(String name, {String? parentId}) async {
+    final qParts = <String>[
+      "name='$name'",
+      "mimeType='$_folderMimeType'",
+      'trashed=false',
+      if (parentId != null) "'$parentId' in parents",
+    ];
     final searchUri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files')
         .replace(
           queryParameters: <String, String>{
-            'q': query,
+            'q': qParts.join(' and '),
             'fields': 'files(id,name)',
             'pageSize': '1',
           },
@@ -115,11 +143,16 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
       if (files is List && files.isNotEmpty) {
         final first = files.first;
         if (first is Map<String, Object?> && first['id'] is String) {
-          _cachedFolderId = first['id']! as String;
-          return _cachedFolderId!;
+          return first['id']! as String;
         }
       }
     }
+    return null;
+  }
+
+  Future<String> _ensureNamedFolder(String name, {String? parentId}) async {
+    final found = await _findNamedFolder(name, parentId: parentId);
+    if (found != null) return found;
 
     final createUri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files');
     final createRes = await _send(
@@ -127,16 +160,16 @@ class GoogleDriveBackupTarget implements CloudBackupTarget {
         createUri,
         headers: const {'Content-Type': 'application/json; charset=utf-8'},
         body: jsonEncode(<String, Object?>{
-          'name': folderName,
+          'name': name,
           'mimeType': _folderMimeType,
+          if (parentId != null) 'parents': [parentId],
         }),
       ),
     );
     _throwIfError(createRes, '백업 폴더를 생성하지 못했습니다.');
     final created = jsonDecode(createRes.body);
     if (created is Map<String, Object?> && created['id'] is String) {
-      _cachedFolderId = created['id']! as String;
-      return _cachedFolderId!;
+      return created['id']! as String;
     }
     throw const CloudBackupException('Google Drive 폴더 ID를 확인할 수 없습니다.');
   }

@@ -1,8 +1,10 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/tday_theme.dart';
+import '../platform/cloud_backup/google_drive_photo_service.dart';
 
 const _tdayVideoExtensions = {
   '.mp4',
@@ -43,6 +45,7 @@ String _tdayFormatFileSize(File file) {
 Future<void> showTdayMediaViewer(
   BuildContext context, {
   required List<String> paths,
+  Map<String, String> photoCloudIds = const {},
   int initialIndex = 0,
 }) {
   if (paths.isEmpty) return Future<void>.value();
@@ -50,18 +53,23 @@ Future<void> showTdayMediaViewer(
   return showDialog<void>(
     context: context,
     useRootNavigator: true,
-    builder: (_) =>
-        _TdayMediaViewerDialog(paths: paths, initialIndex: safeInitial),
+    builder: (_) => _TdayMediaViewerDialog(
+      paths: paths,
+      photoCloudIds: photoCloudIds,
+      initialIndex: safeInitial,
+    ),
   );
 }
 
 class _TdayMediaViewerDialog extends StatefulWidget {
   const _TdayMediaViewerDialog({
     required this.paths,
+    required this.photoCloudIds,
     required this.initialIndex,
   });
 
   final List<String> paths;
+  final Map<String, String> photoCloudIds;
   final int initialIndex;
 
   @override
@@ -153,26 +161,13 @@ class _TdayMediaViewerDialogState extends State<_TdayMediaViewerDialog> {
                       : InteractiveViewer(
                           minScale: 0.5,
                           maxScale: 4.0,
-                          child: Image.file(
-                            file,
+                          child: TdayCloudImage(
+                            localPath: path,
+                            driveFileId:
+                                widget.photoCloudIds[path] ??
+                                widget.photoCloudIds[fileName],
                             fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.broken_image_outlined,
-                                  size: 48,
-                                  color: cs.onInverseSurface,
-                                ),
-                                const SizedBox(height: TdaySpace.s8),
-                                Text(
-                                  fileName,
-                                  style: tt.bodyMedium?.copyWith(
-                                    color: cs.onInverseSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
+                            errorIconColor: cs.onInverseSurface,
                           ),
                         ),
                 );
@@ -219,15 +214,165 @@ class _TdayMediaViewerDialogState extends State<_TdayMediaViewerDialog> {
   }
 }
 
+/// Displays a local image file, automatically downloading from `Tday/media/`
+/// when [localPath] is missing locally and [driveFileId] is known.
+class TdayCloudImage extends ConsumerStatefulWidget {
+  const TdayCloudImage({
+    super.key,
+    required this.localPath,
+    this.driveFileId,
+    this.width,
+    this.height,
+    this.cacheWidth,
+    this.fit = BoxFit.cover,
+    this.errorIconColor,
+  });
+
+  final String localPath;
+  final String? driveFileId;
+  final double? width;
+  final double? height;
+  final int? cacheWidth;
+  final BoxFit fit;
+  final Color? errorIconColor;
+
+  @override
+  ConsumerState<TdayCloudImage> createState() => _TdayCloudImageState();
+}
+
+class _TdayCloudImageState extends ConsumerState<TdayCloudImage> {
+  String? _resolvedPath;
+  bool _loading = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant TdayCloudImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.localPath != widget.localPath ||
+        oldWidget.driveFileId != widget.driveFileId) {
+      _resolve();
+    }
+  }
+
+  void _resolve() {
+    if (File(widget.localPath).existsSync()) {
+      _resolvedPath = widget.localPath;
+      _loading = false;
+      _failed = false;
+      return;
+    }
+    final driveId = widget.driveFileId;
+    if (driveId == null || driveId.isEmpty) {
+      _resolvedPath = null;
+      _loading = false;
+      _failed = false;
+      return;
+    }
+    _downloadFromDrive(driveId);
+  }
+
+  Future<void> _downloadFromDrive(String driveId) async {
+    final service = ref.read(googleDrivePhotoServiceProvider);
+    if (service == null) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final path = await service.downloadDriveFileById(
+        driveId,
+        _tdayMediaFileName(widget.localPath),
+      );
+      if (!mounted) return;
+      setState(() {
+        _resolvedPath = path;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final path = _resolvedPath;
+    if (path != null && File(path).existsSync()) {
+      return Image.file(
+        File(path),
+        width: widget.width,
+        height: widget.height,
+        cacheWidth: widget.cacheWidth,
+        fit: widget.fit,
+        errorBuilder: (_, _, _) => _fallback(cs),
+      );
+    }
+    if (_loading) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        color: cs.surfaceContainerHigh,
+        alignment: Alignment.center,
+        child: const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    if (_failed && (widget.driveFileId?.isNotEmpty ?? false)) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        color: cs.surfaceContainerHigh,
+        alignment: Alignment.center,
+        child: IconButton(
+          tooltip: '다시 다운로드',
+          onPressed: () => _downloadFromDrive(widget.driveFileId!),
+          icon: Icon(
+            Icons.refresh_rounded,
+            color: widget.errorIconColor ?? cs.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    return _fallback(cs);
+  }
+
+  Widget _fallback(ColorScheme cs) => Container(
+    width: widget.width,
+    height: widget.height,
+    color: cs.surfaceContainerHigh,
+    alignment: Alignment.center,
+    child: Icon(
+      Icons.photo_outlined,
+      size: 20,
+      color: widget.errorIconColor ?? cs.onSurfaceVariant,
+    ),
+  );
+}
+
 /// Compact rounded media thumbnail for list rows; tapping opens [showTdayMediaViewer].
 class TdayAttachmentThumbnail extends StatelessWidget {
   const TdayAttachmentThumbnail({
     super.key,
     required this.paths,
+    this.photoCloudIds = const {},
     this.size = 44,
   });
 
   final List<String> paths;
+  final Map<String, String> photoCloudIds;
   final double size;
 
   @override
@@ -248,7 +393,11 @@ class TdayAttachmentThumbnail extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(TdayRadius.sm),
-            onTap: () => showTdayMediaViewer(context, paths: paths),
+            onTap: () => showTdayMediaViewer(
+              context,
+              paths: paths,
+              photoCloudIds: photoCloudIds,
+            ),
             child: Container(
               width: size,
               height: size,
@@ -272,21 +421,15 @@ class TdayAttachmentThumbnail extends StatelessWidget {
                         ),
                       )
                     else
-                      Image.file(
-                        File(first),
+                      TdayCloudImage(
+                        localPath: first,
+                        driveFileId:
+                            photoCloudIds[first] ??
+                            photoCloudIds[_tdayMediaFileName(first)],
                         width: size,
                         height: size,
                         cacheWidth: (size * 3).round(),
                         fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          color: cs.surfaceContainerHigh,
-                          alignment: Alignment.center,
-                          child: Icon(
-                            Icons.photo_outlined,
-                            size: size * 0.45,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
                       ),
                     if (paths.length > 1)
                       Positioned(

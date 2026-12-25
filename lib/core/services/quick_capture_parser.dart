@@ -123,8 +123,8 @@ abstract final class QuickCaptureParser {
     required String rawText,
     required DateTime targetDate,
     int? explicitAmount,
-    String? mood,
     String? receiptPath,
+    List<String> linkedPaymentIds = const [],
   }) {
     final text = rawText.trim();
     if (text.isEmpty) return 0;
@@ -138,7 +138,6 @@ abstract final class QuickCaptureParser {
       store.addQuickNote(
         text,
         amount: parsed.fallbackAmount,
-        mood: mood,
         receiptPath: receiptPath,
       );
       return 1;
@@ -146,17 +145,16 @@ abstract final class QuickCaptureParser {
 
     final nowUtc = DateTime.now().toUtc();
     final baseTs = nowUtc.microsecondsSinceEpoch;
+    String? firstBlockId;
     for (var i = 0; i < parsed.slots.length; i++) {
       final slot = parsed.slots[i];
       final blockId = 'act_qc_${baseTs}_$i';
+      firstBlockId ??= blockId;
       final timeCatId = _matchStoreCategoryId(
         store.categories,
         key: slot.categoryKey,
         preferExpense: false,
       );
-      final noteParts = <String>[
-        if (mood != null && mood.isNotEmpty) '기분: $mood',
-      ];
       store.upsertActivity(
         ActivityBlock(
           id: blockId,
@@ -164,7 +162,6 @@ abstract final class QuickCaptureParser {
           startUtc: slot.startLocal.toUtc(),
           endUtc: slot.endLocal.toUtc(),
           categoryId: timeCatId,
-          note: noteParts.join(' · '),
           photoPaths: receiptPath != null && i == 0 ? [receiptPath] : const [],
           sourceVersion: SourceVersion.aiDraft,
           updatedAtUtc: nowUtc,
@@ -173,7 +170,7 @@ abstract final class QuickCaptureParser {
 
       final slotAmount =
           slot.amount ?? (i == parsed.slots.length - 1 ? explicitAmount : null);
-      if (slotAmount != null && slotAmount > 0) {
+      if (slotAmount != null && slotAmount > 0 && linkedPaymentIds.isEmpty) {
         final expCatId = _matchStoreCategoryId(
           store.categories,
           key: slot.categoryKey,
@@ -190,6 +187,15 @@ abstract final class QuickCaptureParser {
             sourceVersion: SourceVersion.aiDraft,
           ),
         );
+      }
+    }
+
+    if (firstBlockId != null && linkedPaymentIds.isNotEmpty) {
+      for (final pid in linkedPaymentIds) {
+        final p = store.payments.where((e) => e.id == pid).firstOrNull;
+        if (p != null && !p.isDeleted) {
+          store.upsertPayment(p.copyWith(activityBlockId: firstBlockId));
+        }
       }
     }
     return parsed.slots.length;

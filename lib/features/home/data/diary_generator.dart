@@ -28,7 +28,11 @@ class DiaryGenerator {
   Future<DailyDiary> generateForDate({
     required TdayStore store,
     required DateTime localDate,
+    AiProgressCallback? onProgress,
   }) async {
+    onProgress?.call(
+      const AiProcessProgress(percent: 10, stageLabel: '오늘의 기록 수집 중...'),
+    );
     final dateKey = dateKeyOf(localDate);
     final summary = buildDaySummary(store: store, localDate: localDate);
     final dayChunks = store.voiceChunks
@@ -52,8 +56,12 @@ class DiaryGenerator {
       heuristicFallback: () => _heuristicDiary(dateKey, summary),
       temperature: 0.4,
       maxTokens: 1024,
+      onProgress: onProgress,
     );
 
+    onProgress?.call(
+      const AiProcessProgress(percent: 94, stageLabel: '일기 저장 중...'),
+    );
     final existing = store.diaryForDate(dateKey);
     final diary = DailyDiary(
       dateKey: dateKey,
@@ -65,6 +73,9 @@ class DiaryGenerator {
       sourceFingerprint: fingerprint,
     );
     store.saveDailyDiary(diary);
+    onProgress?.call(
+      const AiProcessProgress(percent: 100, stageLabel: '일기 작성 완료'),
+    );
     if (existing != null && existing.isUserEdited) {
       return store.diaryForDate(dateKey) ?? diary;
     }

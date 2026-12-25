@@ -8,6 +8,7 @@ import '../data/lan_hub_controller.dart';
 import '../data/lan_providers.dart';
 import 'hub_qr_card.dart';
 import 'pairing_strings.dart';
+import 'watch_voice_pipeline_card.dart';
 
 /// SCR-002 PC side: pairing QR (shown immediately) and the paired phones.
 class HubPairingView extends ConsumerStatefulWidget {
@@ -41,6 +42,7 @@ class _HubPairingViewState extends ConsumerState<HubPairingView> {
       nowUtc: now,
       onDisconnect: (id) => ref.read(tdayStoreProvider).removePairedDevice(id),
     );
+    const watchPipeline = WatchVoicePipelineCard();
     if (!widget.isWide) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -48,15 +50,24 @@ class _HubPairingViewState extends ConsumerState<HubPairingView> {
           qr,
           const SizedBox(height: TdaySpace.s16),
           devices,
+          const SizedBox(height: TdaySpace.s16),
+          watchPipeline,
         ],
       );
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: qr),
-        const SizedBox(width: TdaySpace.s16),
-        Expanded(child: devices),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: qr),
+            const SizedBox(width: TdaySpace.s16),
+            Expanded(child: devices),
+          ],
+        ),
+        const SizedBox(height: TdaySpace.s16),
+        watchPipeline,
       ],
     );
   }

@@ -23,12 +23,12 @@ void main() {
           final path = request.url.path;
           if (request.method == 'GET' && path == '/drive/v3/files') {
             final q = request.url.queryParameters['q'] ?? '';
-            if (q.contains("name='Tday Backups'")) {
+            if (q.contains("name='Tday'") || q.contains("name='backups'")) {
               return http.Response(
                 jsonEncode({
                   'files': folderCreated
                       ? [
-                          {'id': 'folder-1', 'name': 'Tday Backups'},
+                          {'id': 'folder-1', 'name': 'Tday'},
                         ]
                       : [],
                 }),
@@ -52,7 +52,7 @@ void main() {
           if (request.method == 'POST' && path == '/drive/v3/files') {
             folderCreated = true;
             return http.Response(
-              jsonEncode({'id': 'folder-1', 'name': 'Tday Backups'}),
+              jsonEncode({'id': 'folder-1', 'name': 'Tday'}),
               200,
             );
           }

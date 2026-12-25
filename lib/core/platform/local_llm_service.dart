@@ -241,6 +241,19 @@ abstract interface class LocalLlmService {
     bool byokConsentAccepted = false,
     String? model,
   });
+
+  /// Streams structured/plain generation from local Ollama, reporting accumulated
+  /// character count via [onTokenProgress] when NDJSON chunks arrive.
+  Future<String> generateStructuredText({
+    required String systemPrompt,
+    required String userPrompt,
+    Uri? endpoint,
+    bool byokConsentAccepted = false,
+    String? model,
+    bool formatJson = false,
+    double temperature = 0.3,
+    void Function(int charCount)? onTokenProgress,
+  });
 }
 
 /// Shared pure-Dart model tier recommendation helper.

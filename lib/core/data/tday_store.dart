@@ -596,6 +596,52 @@ class TdayStore extends ChangeNotifier {
     _commit();
   }
 
+  /// Restores a soft-deleted payment notification or manual expense.
+  bool restorePayment(String id) {
+    final idx = _payments.indexWhere((p) => p.id == id);
+    if (idx == -1 || !_payments[idx].isDeleted) return false;
+    _payments[idx] = _payments[idx].copyWith(
+      isDeleted: false,
+      updatedAtUtc: _clock(),
+    );
+    _recordChange(
+      entityType: 'PaymentLog',
+      entityId: id,
+      fieldName: 'isDeleted',
+      oldValue: 'true',
+      newValue: 'false',
+      changedBy: SourceVersion.userEdited,
+    );
+    _commit();
+    return true;
+  }
+
+  /// Hides an unlinked payment notification from the linking tray without
+  /// deleting it from the ledger.
+  bool dismissPaymentLink(String id) {
+    final idx = _payments.indexWhere((p) => p.id == id);
+    if (idx == -1 || _payments[idx].isDeleted) return false;
+    if (_payments[idx].skipActivityLink) return false;
+    _payments[idx] = _payments[idx].copyWith(
+      skipActivityLink: true,
+      updatedAtUtc: _clock(),
+    );
+    _commit();
+    return true;
+  }
+
+  /// Restores a previously dismissed payment notification to the linking tray.
+  bool restorePaymentLinkDismiss(String id) {
+    final idx = _payments.indexWhere((p) => p.id == id);
+    if (idx == -1 || !_payments[idx].skipActivityLink) return false;
+    _payments[idx] = _payments[idx].copyWith(
+      skipActivityLink: false,
+      updatedAtUtc: _clock(),
+    );
+    _commit();
+    return true;
+  }
+
   void upsertSubscription(Subscription sub) {
     final stamped = sub.copyWith(updatedAtUtc: _clock());
     _tombstones.remove('subscription:${stamped.id}');
@@ -1082,9 +1128,15 @@ class TdayStore extends ChangeNotifier {
       final idx = _activities.indexWhere((a) => a.id == log.entityId);
       if (idx == -1) return false;
       if (log.fieldName == 'isDeleted') {
-        _activities[idx] = _activities[idx].copyWith(isDeleted: false);
+        _activities[idx] = _activities[idx].copyWith(
+          isDeleted: false,
+          updatedAtUtc: _clock(),
+        );
       } else if (log.fieldName == 'title') {
-        _activities[idx] = _activities[idx].copyWith(title: log.oldValue);
+        _activities[idx] = _activities[idx].copyWith(
+          title: log.oldValue,
+          updatedAtUtc: _clock(),
+        );
       }
       _commit();
       return true;
@@ -1094,11 +1146,17 @@ class TdayStore extends ChangeNotifier {
       final idx = _payments.indexWhere((p) => p.id == log.entityId);
       if (idx == -1) return false;
       if (log.fieldName == 'isDeleted') {
-        _payments[idx] = _payments[idx].copyWith(isDeleted: false);
+        _payments[idx] = _payments[idx].copyWith(
+          isDeleted: false,
+          updatedAtUtc: _clock(),
+        );
       } else if (log.fieldName == 'amount') {
         final oldAmount = int.tryParse(log.oldValue);
         if (oldAmount == null) return false;
-        _payments[idx] = _payments[idx].copyWith(amount: oldAmount);
+        _payments[idx] = _payments[idx].copyWith(
+          amount: oldAmount,
+          updatedAtUtc: _clock(),
+        );
       }
       _commit();
       return true;
@@ -1108,7 +1166,10 @@ class TdayStore extends ChangeNotifier {
       final idx = _todos.indexWhere((t) => t.id == log.entityId);
       if (idx == -1) return false;
       if (log.fieldName == 'isDeleted') {
-        _todos[idx] = _todos[idx].copyWith(isDeleted: false);
+        _todos[idx] = _todos[idx].copyWith(
+          isDeleted: false,
+          updatedAtUtc: _clock(),
+        );
       }
       _commit();
       return true;
@@ -1782,7 +1843,11 @@ class TdayStore extends ChangeNotifier {
         }
         if (incoming.updatedAtUtc.isAfter(local.updatedAtUtc) ||
             (incoming.isDeleted && !local.isDeleted)) {
-          _activities[idx] = incoming;
+          final mergedCloudIds = <String, String>{
+            ...local.photoCloudIds,
+            ...incoming.photoCloudIds,
+          };
+          _activities[idx] = incoming.copyWith(photoCloudIds: mergedCloudIds);
           _recordChange(
             entityType: 'activity',
             entityId: incoming.id,
@@ -1792,6 +1857,15 @@ class TdayStore extends ChangeNotifier {
             changedBy: incoming.sourceVersion,
           );
           acceptedCount++;
+        } else if (incoming.photoCloudIds.isNotEmpty) {
+          final mergedCloudIds = <String, String>{
+            ...local.photoCloudIds,
+            ...incoming.photoCloudIds,
+          };
+          if (mergedCloudIds.length != local.photoCloudIds.length) {
+            _activities[idx] = local.copyWith(photoCloudIds: mergedCloudIds);
+            acceptedCount++;
+          }
         }
       }
     }

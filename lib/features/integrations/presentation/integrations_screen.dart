@@ -331,7 +331,7 @@ class _IntegrationsScreenState extends ConsumerState<IntegrationsScreen> {
           provider: OAuthProviderId.google,
           requiredScopes: OAuthScopes.googleDrive,
           title: 'Google Drive 백업',
-          consentBody: '암호화된 로컬 백업(.tdayenc) 파일만 Google Drive의 "Tday Backups" 폴더로 전송됩니다.',
+          consentBody: '암호화된 로컬 백업(.tdayenc) 파일만 Google Drive의 "Tday/backups" 폴더로 전송됩니다.',
           onApply: (enabled) async {
             await ref
                 .read(cloudBackupSchedulerProvider.notifier)

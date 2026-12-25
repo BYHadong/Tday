@@ -288,6 +288,7 @@ class AppSettings {
     this.isLanConnected = false,
     this.isVaultInitialized = false,
     this.localDeviceId = '',
+    this.targetActiveMinutes = 480,
   });
 
   final bool hasCompletedOnboarding;
@@ -302,6 +303,9 @@ class AppSettings {
   /// Stable random ID of this install, used as the LAN pairing identity.
   final String localDeviceId;
 
+  /// Daily target active time in minutes used on Home progress rings.
+  final int targetActiveMinutes;
+
   AppSettings copyWith({
     bool? hasCompletedOnboarding,
     String? languageCode,
@@ -313,6 +317,7 @@ class AppSettings {
     bool? isLanConnected,
     bool? isVaultInitialized,
     String? localDeviceId,
+    int? targetActiveMinutes,
   }) {
     return AppSettings(
       hasCompletedOnboarding:
@@ -325,6 +330,7 @@ class AppSettings {
       isLanConnected: isLanConnected ?? this.isLanConnected,
       isVaultInitialized: isVaultInitialized ?? this.isVaultInitialized,
       localDeviceId: localDeviceId ?? this.localDeviceId,
+      targetActiveMinutes: targetActiveMinutes ?? this.targetActiveMinutes,
     );
   }
 
@@ -338,6 +344,7 @@ class AppSettings {
     'isLanConnected': isLanConnected,
     'isVaultInitialized': isVaultInitialized,
     'localDeviceId': localDeviceId,
+    'targetActiveMinutes': targetActiveMinutes,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
@@ -350,5 +357,9 @@ class AppSettings {
     isLanConnected: json['isLanConnected'] as bool? ?? false,
     isVaultInitialized: json['isVaultInitialized'] as bool? ?? false,
     localDeviceId: json['localDeviceId'] as String? ?? '',
+    targetActiveMinutes: (json['targetActiveMinutes'] as int? ?? 480).clamp(
+      60,
+      1440,
+    ),
   );
 }

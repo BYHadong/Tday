@@ -286,22 +286,19 @@ class _PaymentEditDialogState extends State<PaymentEditDialog> {
 
   void _deletePayment() {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    widget.store.deletePayment(widget.payment.id);
-    final latest = widget.store.changeLogs.isNotEmpty
-        ? widget.store.changeLogs.last
-        : null;
+    final paymentId = widget.payment.id;
+    widget.store.deletePayment(paymentId);
     Navigator.of(context).pop();
-    if (latest != null) {
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text('${widget.payment.merchant} 지출을 삭제했습니다.'),
-          action: SnackBarAction(
-            label: '되돌리기',
-            onPressed: () => widget.store.revertChangeLog(latest.id),
-          ),
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('${widget.payment.merchant} 지출을 삭제했습니다.'),
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () => widget.store.restorePayment(paymentId),
         ),
-      );
-    }
+      ),
+    );
   }
 
   @override

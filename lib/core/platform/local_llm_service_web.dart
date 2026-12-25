@@ -70,4 +70,23 @@ class WebLocalLlmService implements LocalLlmService {
     );
     throw const LocalLlmException('Local LLM client is not supported on Web.');
   }
+
+  @override
+  Future<String> generateStructuredText({
+    required String systemPrompt,
+    required String userPrompt,
+    Uri? endpoint,
+    bool byokConsentAccepted = false,
+    String? model,
+    bool formatJson = false,
+    double temperature = 0.3,
+    void Function(int charCount)? onTokenProgress,
+  }) async {
+    final base = endpoint ?? kDefaultOllamaEndpoint;
+    ByokConsentGuard.assertEndpointAllowed(
+      base,
+      byokConsentAccepted: byokConsentAccepted,
+    );
+    throw const LocalLlmException('Local LLM client is not supported on Web.');
+  }
 }

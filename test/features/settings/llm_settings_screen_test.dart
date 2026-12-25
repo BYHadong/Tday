@@ -71,6 +71,18 @@ class _FakeOllama implements LocalLlmService {
     bool byokConsentAccepted = false,
     String? model,
   }) async => '';
+
+  @override
+  Future<String> generateStructuredText({
+    required String systemPrompt,
+    required String userPrompt,
+    Uri? endpoint,
+    bool byokConsentAccepted = false,
+    String? model,
+    bool formatJson = false,
+    double temperature = 0.3,
+    void Function(int charCount)? onTokenProgress,
+  }) async => '';
 }
 
 Future<TdayStore> _pump(WidgetTester tester, _FakeOllama ollama) async {

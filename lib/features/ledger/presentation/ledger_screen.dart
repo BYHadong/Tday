@@ -163,14 +163,27 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
   }
 
   void _bulkDeleteSelected() {
-    final count = _selectedIds.length;
-    if (count == 0) return;
-    for (final id in _selectedIds) {
+    final deletedIds = _selectedIds.toList();
+    if (deletedIds.isEmpty) return;
+    for (final id in deletedIds) {
       _store.deletePayment(id);
     }
     setState(() => _selectedIds.clear());
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text('선택한 지출 $count건을 삭제했습니다.')));
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('선택한 지출 ${deletedIds.length}건을 삭제했습니다.'),
+        action: SnackBarAction(
+          label: '되돌리기',
+          onPressed: () {
+            for (final id in deletedIds) {
+              _store.restorePayment(id);
+            }
+          },
+        ),
+      ),
+    );
   }
 
   void _bulkChangeCategory(String categoryId) {

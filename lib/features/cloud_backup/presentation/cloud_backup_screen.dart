@@ -9,6 +9,7 @@ import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_scheduler.dart';
 import '../../../core/platform/cloud_backup/cloud_backup_target.dart';
+import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/local_backup_service.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
 import '../../../core/widgets/tday_state_view.dart';
@@ -213,7 +214,7 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
         ? 'Google Drive 백업 사용 동의'
         : 'OneDrive 백업 사용 동의';
     final body = target == CloudBackupTargetId.googleDrive
-        ? '암호화된 로컬 백업(.tdayenc) 파일만 Google Drive의 "Tday Backups" 폴더로 전송됩니다.'
+        ? '암호화된 로컬 백업(.tdayenc) 파일만 Google Drive의 "Tday/backups" 폴더로 전송됩니다.'
         : '암호화된 로컬 백업(.tdayenc) 파일만 OneDrive 앱 전용 폴더로 전송됩니다.';
     final agreed = await showDialog<bool>(
       context: context,
@@ -603,6 +604,8 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
         child: ListView(
           padding: const EdgeInsets.all(TdaySpace.s16),
           children: [
+            _buildLiveSyncCard(intSettings),
+            const SizedBox(height: TdaySpace.s16),
             _buildPassphraseCard(backupState),
             const SizedBox(height: TdaySpace.s16),
             _buildScheduleCard(backupState),
@@ -619,6 +622,62 @@ class _CloudBackupScreenState extends ConsumerState<CloudBackupScreen> {
               account: _msAccount,
               state: backupState,
               intSettings: intSettings,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLiveSyncCard(IntegrationSettings intSettings) {
+    final liveSync = ref.watch(googleDriveLiveSyncProvider);
+    final lastAt = liveSync.lastSyncedAtUtc?.toLocal();
+    final lastLabel = lastAt == null
+        ? '아직 동기화 기록 없음'
+        : '${lastAt.month}월 ${lastAt.day}일 '
+              '${lastAt.hour.toString().padLeft(2, '0')}:'
+              '${lastAt.minute.toString().padLeft(2, '0')}';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(TdaySpace.s16),
+        child: Row(
+          children: [
+            const Icon(Icons.cloud_sync_outlined),
+            const SizedBox(width: TdaySpace.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Google Drive > Tday 실시간 동기화',
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    intSettings.googleDriveBackupEnabled
+                        ? '저장 위치: Google Drive > Tday · 최근: $lastLabel'
+                        : 'Google Drive 연동 시 LAN 없이도 PC↔모바일 데이터를 양방향 동기화합니다.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: TdaySpace.s8),
+            FilledButton.tonalIcon(
+              onPressed: liveSync.isSyncing
+                  ? null
+                  : () => ref
+                        .read(googleDriveLiveSyncProvider.notifier)
+                        .syncNow(),
+              icon: liveSync.isSyncing
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync, size: 16),
+              label: const Text('클라우드 동기화'),
             ),
           ],
         ),

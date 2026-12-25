@@ -69,7 +69,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField).first, '팀 발표 후 카페 4500원');
       await tester.pump();
-      expect(find.text('4,500원'), findsWidgets);
+      expect(find.textContaining('4,500원'), findsWidgets);
 
       await tester.tap(find.text('초기화'));
       await tester.pump();
@@ -216,7 +216,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('3축 데이터 요약 (일과 · 루틴 · 지출)'), findsOneWidget);
-      expect(find.text('오늘의 기분 & 컨디션 기록'), findsOneWidget);
+      expect(find.text('오늘의 기분 & 컨디션 기록'), findsNothing);
       expect(find.text('일기 삭제'), findsOneWidget);
 
       await tester.tap(find.text('일기 삭제'));

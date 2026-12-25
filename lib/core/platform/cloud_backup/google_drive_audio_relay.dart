@@ -23,7 +23,7 @@ class DriveAudioInboxEntry {
   final String chunkId;
 }
 
-/// Transport abstraction for Opt-in Google Drive `Tday Backups/audio_inbox/` E2EE relay.
+/// Transport abstraction for Opt-in Google Drive `Tday/audio_inbox/` E2EE relay.
 abstract interface class GoogleDriveAudioRelayTarget {
   Future<List<DriveAudioInboxEntry>> listInbox();
   Future<void> uploadEncrypted(String chunkId, Uint8List encryptedBytes);
@@ -31,7 +31,7 @@ abstract interface class GoogleDriveAudioRelayTarget {
   Future<void> deleteInboxFile(String fileId);
 }
 
-/// Google Drive REST implementation using `drive.file` (`Tday Backups/audio_inbox/`).
+/// Google Drive REST implementation using `drive.file` (`Tday/audio_inbox/`).
 class HttpGoogleDriveAudioRelayTarget implements GoogleDriveAudioRelayTarget {
   HttpGoogleDriveAudioRelayTarget({
     required http.Client client,
@@ -39,7 +39,8 @@ class HttpGoogleDriveAudioRelayTarget implements GoogleDriveAudioRelayTarget {
   }) : _client = client,
        _endpoints = endpoints;
 
-  static const String _rootFolder = 'Tday Backups';
+  static const String _rootFolder = 'Tday';
+  static const String _legacyRootFolder = 'Tday Backups';
   static const String _inboxFolder = 'audio_inbox';
   static const String _folderMime = 'application/vnd.google-apps.folder';
 
@@ -47,7 +48,7 @@ class HttpGoogleDriveAudioRelayTarget implements GoogleDriveAudioRelayTarget {
   final CloudEndpoints _endpoints;
   String? _inboxFolderId;
 
-  Future<String> _ensureFolder(String name, {String? parentId}) async {
+  Future<String?> _findFolder(String name, {String? parentId}) async {
     final qParts = <String>[
       "name = '$name'",
       "mimeType = '$_folderMime'",
@@ -66,6 +67,12 @@ class HttpGoogleDriveAudioRelayTarget implements GoogleDriveAudioRelayTarget {
         return (files.first as Map)['id'] as String;
       }
     }
+    return null;
+  }
+
+  Future<String> _ensureFolder(String name, {String? parentId}) async {
+    final found = await _findFolder(name, parentId: parentId);
+    if (found != null) return found;
     final createRes = await _client.post(
       Uri.parse('${_endpoints.googleApisBase}/drive/v3/files'),
       headers: const {'Content-Type': 'application/json; charset=UTF-8'},
@@ -91,6 +98,20 @@ class HttpGoogleDriveAudioRelayTarget implements GoogleDriveAudioRelayTarget {
   @override
   Future<List<DriveAudioInboxEntry>> listInbox() async {
     final inboxId = await _ensureInboxFolderId();
+    final entries = await _listInboxEntries(inboxId);
+    if (entries.isNotEmpty) return entries;
+    // Read-only fallback to legacy Tday Backups/audio_inbox without creating it.
+    final legacyRootId = await _findFolder(_legacyRootFolder);
+    if (legacyRootId == null) return entries;
+    final legacyInboxId = await _findFolder(
+      _inboxFolder,
+      parentId: legacyRootId,
+    );
+    if (legacyInboxId == null) return entries;
+    return _listInboxEntries(legacyInboxId);
+  }
+
+  Future<List<DriveAudioInboxEntry>> _listInboxEntries(String inboxId) async {
     final uri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files')
         .replace(
           queryParameters: {

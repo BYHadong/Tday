@@ -350,7 +350,7 @@ class _IntegrationsCloudBackupPanelState
     final isGoogle = widget.target == CloudBackupTargetId.googleDrive;
     final status = backupState.statusOf(widget.target);
     final folderCaption = isGoogle
-        ? 'Google Drive 내 "Tday Backups" 폴더의 암호화 스냅샷(.tdayenc)'
+        ? 'Google Drive 내 "Tday/backups" 폴더의 암호화 스냅샷(.tdayenc)'
         : 'OneDrive 앱 전용 폴더의 암호화 스냅샷(.tdayenc)';
 
     return Column(

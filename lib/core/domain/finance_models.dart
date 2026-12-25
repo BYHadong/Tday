@@ -10,6 +10,7 @@ class PaymentLog {
     required this.merchant,
     required this.categoryId,
     this.activityBlockId,
+    this.skipActivityLink = false,
     this.isCancelled = false,
     this.isRefund = false,
     this.isIncome = false,
@@ -32,6 +33,7 @@ class PaymentLog {
   final String merchant;
   final String categoryId;
   final String? activityBlockId;
+  final bool skipActivityLink;
   final bool isCancelled;
   final bool isRefund;
   final bool isIncome;
@@ -63,6 +65,7 @@ class PaymentLog {
     String? categoryId,
     String? activityBlockId,
     bool clearActivityBlockId = false,
+    bool? skipActivityLink,
     bool? isCancelled,
     bool? isRefund,
     bool? isIncome,
@@ -87,6 +90,7 @@ class PaymentLog {
       activityBlockId: clearActivityBlockId
           ? null
           : (activityBlockId ?? this.activityBlockId),
+      skipActivityLink: skipActivityLink ?? this.skipActivityLink,
       isCancelled: isCancelled ?? this.isCancelled,
       isRefund: isRefund ?? this.isRefund,
       isIncome: isIncome ?? this.isIncome,
@@ -111,6 +115,7 @@ class PaymentLog {
     'merchant': merchant,
     'categoryId': categoryId,
     'activityBlockId': activityBlockId,
+    'skipActivityLink': skipActivityLink,
     'isCancelled': isCancelled,
     'isRefund': isRefund,
     'isIncome': isIncome,
@@ -135,6 +140,7 @@ class PaymentLog {
     merchant: json['merchant'] as String,
     categoryId: json['categoryId'] as String,
     activityBlockId: json['activityBlockId'] as String?,
+    skipActivityLink: json['skipActivityLink'] as bool? ?? false,
     isCancelled: json['isCancelled'] as bool? ?? false,
     isRefund: json['isRefund'] as bool? ?? false,
     isIncome: json['isIncome'] as bool? ?? false,

@@ -193,7 +193,7 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
     final messenger = ScaffoldMessenger.of(context);
     widget.store.deleteActivity(existing.id);
     final latest = widget.store.changeLogs.isNotEmpty
-        ? widget.store.changeLogs.last
+        ? widget.store.changeLogs.first
         : null;
     Navigator.of(context).pop();
     if (latest != null) {
@@ -446,6 +446,7 @@ class _BlockEditorModalState extends State<BlockEditorModal> {
               const SizedBox(height: TdaySpace.s12),
               TdayPhotoAttachmentField(
                 photoPaths: _photoPaths,
+                photoCloudIds: widget.existing?.photoCloudIds ?? const {},
                 onChanged: (next) => setState(() => _photoPaths = next),
               ),
             ],

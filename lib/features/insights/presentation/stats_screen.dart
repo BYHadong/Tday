@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -147,7 +150,12 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                             key: ValueKey('stats_period_${_period.name}'),
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (insights.isNotEmpty) ...[
+                              if (insights.isNotEmpty &&
+                                  (isWide ||
+                                      (!kIsWeb &&
+                                          (Platform.isWindows ||
+                                              Platform.isMacOS ||
+                                              Platform.isLinux)))) ...[
                                 _LeakInsightSection(insights: insights),
                                 const SizedBox(height: TdaySpace.s16),
                               ],

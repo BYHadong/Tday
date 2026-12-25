@@ -9,11 +9,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/data/data.dart';
 import '../core/navigation/navigation.dart';
+import '../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../core/platform/google/google_sync_controller.dart';
 import '../core/utils/utils.dart';
 import '../core/widgets/widgets.dart';
 import '../features/calendar/presentation/calendar_shell_state.dart';
 import '../features/home/presentation/home_providers.dart';
+import '../features/integrations/data/integration_settings.dart';
 import '../theme/tday_theme.dart';
 
 class _NavItem {
@@ -279,11 +281,34 @@ class _AdaptiveShell extends ConsumerWidget {
       media.systemGestureInsets.bottom - media.viewInsets.bottom,
     );
 
+    final driveEnabled = ref.watch(
+      integrationSettingsProvider.select((s) => s.googleDriveBackupEnabled),
+    );
+    final driveSyncState = ref.watch(googleDriveLiveSyncProvider);
+    final cloudSyncAction = driveEnabled
+        ? IconButton(
+            key: const ValueKey('shell_cloud_sync_button'),
+            tooltip: '클라우드 동기화',
+            onPressed: driveSyncState.isSyncing
+                ? null
+                : () =>
+                      ref.read(googleDriveLiveSyncProvider.notifier).syncNow(),
+            icon: driveSyncState.isSyncing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.cloud_sync_outlined),
+          )
+        : null;
+
     if (isTablet) {
       return Scaffold(
         appBar: AppBar(
           title: const TdayBrandHeader(),
           actions: [
+            ?cloudSyncAction,
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: TdayAiQuickCaptureButton(
@@ -325,6 +350,7 @@ class _AdaptiveShell extends ConsumerWidget {
       appBar: AppBar(
         title: const TdayBrandHeader(),
         actions: [
+          ?cloudSyncAction,
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: TdayAiQuickCaptureButton(
@@ -534,6 +560,34 @@ class _DesktopTopUtilityBar extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: TdaySpace.s12),
+          if (ref.watch(
+            integrationSettingsProvider.select(
+              (s) => s.googleDriveBackupEnabled,
+            ),
+          )) ...[
+            Builder(
+              builder: (context) {
+                final driveSync = ref.watch(googleDriveLiveSyncProvider);
+                return OutlinedButton.icon(
+                  key: const ValueKey('desktop_cloud_sync_button'),
+                  onPressed: driveSync.isSyncing
+                      ? null
+                      : () => ref
+                            .read(googleDriveLiveSyncProvider.notifier)
+                            .syncNow(),
+                  icon: driveSync.isSyncing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_sync_outlined, size: 16),
+                  label: const Text('클라우드 동기화'),
+                );
+              },
+            ),
+            const SizedBox(width: TdaySpace.s8),
+          ],
           TdayAiQuickCaptureButton(
             label: 'AI 빠른 작성',
             tooltip: quickCaptureTooltip,

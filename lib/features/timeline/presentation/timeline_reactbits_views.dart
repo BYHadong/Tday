@@ -495,6 +495,7 @@ class _Timeline2BlockItem extends StatelessWidget {
                         const SizedBox(width: TdaySpace.s8),
                         TdayAttachmentThumbnail(
                           paths: block.photoPaths,
+                          photoCloudIds: block.photoCloudIds,
                           size: 36,
                         ),
                       ],

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import '../../../theme/tday_theme.dart';
 import '../cloud_endpoints.dart';
 import '../oauth/authorized_client.dart';
 import '../oauth/oauth_session.dart';
+import 'google_drive_live_sync.dart';
 
 /// Metadata for a Google Drive image file selectable in photo attachment.
 class GoogleDrivePhotoItem {
@@ -88,7 +90,133 @@ class GoogleDrivePhotoService {
     await file.writeAsBytes(res.bodyBytes, flush: true);
     return file.path;
   }
+
+  /// Uploads a local image file to `Google Drive > Tday > media/` and returns its file ID.
+  Future<String> uploadMediaToTdayFolder(String localPath) async {
+    final file = File(localPath);
+    if (!file.existsSync()) {
+      throw Exception('업로드할 사진 파일을 찾을 수 없습니다.');
+    }
+    final bytes = await file.readAsBytes();
+    final fileName = localPath.split(RegExp(r'[/\\]')).last;
+    final rootId = await _ensureFolder(kTdayDriveRootFolderName);
+    final mediaId = await _ensureFolder('media', parentId: rootId);
+
+    const boundary = 'tday_media_upload_boundary';
+    final metadata = jsonEncode(<String, Object?>{
+      'name': fileName,
+      'parents': [mediaId],
+    });
+    final builder = BytesBuilder(copy: false)
+      ..add(utf8.encode('--$boundary\r\n'))
+      ..add(
+        utf8.encode('Content-Type: application/json; charset=UTF-8\r\n\r\n'),
+      )
+      ..add(utf8.encode('$metadata\r\n'))
+      ..add(utf8.encode('--$boundary\r\n'))
+      ..add(utf8.encode('Content-Type: application/octet-stream\r\n\r\n'))
+      ..add(bytes)
+      ..add(utf8.encode('\r\n--$boundary--\r\n'));
+
+    final uri = Uri.parse('${_endpoints.googleApisBase}/upload/drive/v3/files')
+        .replace(
+          queryParameters: const <String, String>{
+            'uploadType': 'multipart',
+            'fields': 'id',
+          },
+        );
+    final res = await _client
+        .post(
+          uri,
+          headers: {'Content-Type': 'multipart/related; boundary=$boundary'},
+          body: builder.takeBytes(),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('사진 업로드에 실패했습니다. (HTTP ${res.statusCode})');
+    }
+    final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+    if (decoded is Map<String, Object?> && decoded['id'] is String) {
+      return decoded['id']! as String;
+    }
+    throw Exception('업로드된 Google Drive 파일 ID를 확인할 수 없습니다.');
+  }
+
+  /// Downloads a Drive file by [fileId] into the local `photo_cache/` directory.
+  Future<String> downloadDriveFileById(String fileId, String filename) {
+    return downloadToLocalCache(
+      GoogleDrivePhotoItem(id: fileId, name: filename),
+    );
+  }
+
+  Future<String> _ensureFolder(String name, {String? parentId}) async {
+    const mime = 'application/vnd.google-apps.folder';
+    final qParts = <String>[
+      "name='$name'",
+      "mimeType='$mime'",
+      'trashed=false',
+      if (parentId != null) "'$parentId' in parents",
+    ];
+    final searchUri = Uri.parse('${_endpoints.googleApisBase}/drive/v3/files')
+        .replace(
+          queryParameters: <String, String>{
+            'q': qParts.join(' and '),
+            'fields': 'files(id)',
+            'pageSize': '1',
+          },
+        );
+    final searchRes = await _client
+        .get(searchUri)
+        .timeout(const Duration(seconds: 20));
+    if (searchRes.statusCode >= 200 && searchRes.statusCode < 300) {
+      final body = jsonDecode(utf8.decode(searchRes.bodyBytes));
+      if (body is Map && body['files'] is List) {
+        final files = body['files'] as List;
+        if (files.isNotEmpty && files.first is Map) {
+          final id = (files.first as Map)['id'];
+          if (id is String && id.isNotEmpty) return id;
+        }
+      }
+    }
+    final createRes = await _client
+        .post(
+          Uri.parse('${_endpoints.googleApisBase}/drive/v3/files'),
+          headers: const {'Content-Type': 'application/json; charset=UTF-8'},
+          body: jsonEncode(<String, Object?>{
+            'name': name,
+            'mimeType': mime,
+            if (parentId != null) 'parents': [parentId],
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (createRes.statusCode < 200 || createRes.statusCode >= 300) {
+      throw Exception('Google Drive 폴더를 생성하지 못했습니다.');
+    }
+    final created = jsonDecode(utf8.decode(createRes.bodyBytes));
+    if (created is Map && created['id'] is String) {
+      return created['id']! as String;
+    }
+    throw Exception('Google Drive 폴더 ID를 확인할 수 없습니다.');
+  }
 }
+
+/// Optional provider for [GoogleDrivePhotoService] when real endpoints are active.
+final googleDrivePhotoServiceProvider = Provider<GoogleDrivePhotoService?>((
+  ref,
+) {
+  final endpoints = ref.watch(cloudEndpointsProvider);
+  if (endpoints.isFake) return null;
+  final session = ref.watch(googleOAuthSessionProvider);
+  final client = AuthorizedClient(
+    getToken: ({bool forceRefresh = false}) => session.accessToken(
+      scopes: OAuthScopes.googleDrive,
+      forceRefresh: forceRefresh,
+      interactive: false,
+    ),
+  );
+  ref.onDispose(client.close);
+  return GoogleDrivePhotoService(client: client, endpoints: endpoints);
+});
 
 /// Opens a sheet to pick an image from Google Drive and returns the local cached path.
 Future<String?> showGoogleDrivePhotoPickerSheet(BuildContext context) async {

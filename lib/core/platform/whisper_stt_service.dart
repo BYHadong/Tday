@@ -57,6 +57,20 @@ class WhisperSttService {
     '자막 제공',
   ];
 
+  /// Fast reachability check for the local Whisper HTTP server (`:42818`).
+  Future<bool> checkSttServerOnline({
+    Duration probeTimeout = const Duration(seconds: 2),
+  }) async {
+    try {
+      final res = await _client
+          .get(Uri.parse('$baseUrl/health'))
+          .timeout(probeTimeout);
+      return res.statusCode >= 200 && res.statusCode < 500;
+    } on Object {
+      return false;
+    }
+  }
+
   /// Transcribes [audioBytes] (`Ogg/Opus` or `WAV`) via local `whisper-server`.
   Future<WhisperTranscriptionResult> transcribe({
     required Uint8List audioBytes,

@@ -126,10 +126,10 @@ void main() {
       expect(find.text('백업 암호가 필요합니다'), findsOneWidget);
       expect(find.text('지금 백업'), findsOneWidget);
 
-      // Switch to Overview tab -> shows Tday Backups folder explanation.
+      // Switch to Overview tab -> shows unified Tday folder explanation.
       await tester.tap(find.text('개요'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Tday Backups'), findsWidgets);
+      expect(find.textContaining('"Tday" 폴더'), findsWidgets);
     },
   );
 
