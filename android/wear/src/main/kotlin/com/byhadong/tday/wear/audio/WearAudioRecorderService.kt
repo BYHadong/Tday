@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -74,6 +75,8 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
     private var isOffBody: Boolean = false
     private var isCharging: Boolean = false
     private var isScreenInteractive: Boolean = true
+    private var pendingSkippedSilentCount: Int = 0
+    private val hibernateState = MutableStateFlow(false)
     private var lastAutoSyncAttemptMs: Long = 0L
     private var workerJob: Job? = null
     private var sensorManager: SensorManager? = null
@@ -89,7 +92,10 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
             isCharging = plugged
             updateSnapshot { copy(batteryPercent = pct) }
             if (_snapshot.value.isRecording && DeletionPolicyEngine.shouldStopForBattery(pct)) {
-                stopAndFinalize("배터리 ${pct}% 이하로 안전 종료됨")
+                stopAndFinalize(
+                    "배터리 ${pct}% 이하로 안전 종료됨",
+                    vadStopState = WatchDataLayerSync.Companion.WatchVadState.STOPPED_BATTERY,
+                )
                 return
             }
             if (plugged && !wasCharging && repository.getUnsentCount() > 0) {
@@ -107,9 +113,13 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
                 Intent.ACTION_SCREEN_OFF -> isScreenInteractive = false
                 Intent.ACTION_SCREEN_ON -> {
                     isScreenInteractive = true
-                    if (_snapshot.value.isRecording) {
+                    if (_snapshot.value.isRecording || pendingSkippedSilentCount > 0) {
+                        val totalSkipped = pendingSkippedSilentCount
                         updateSnapshot {
-                            copy(elapsedMs = System.currentTimeMillis() - sessionStartedAtMs)
+                            copy(
+                                elapsedMs = if (isRecording) System.currentTimeMillis() - sessionStartedAtMs else elapsedMs,
+                                skippedSilentCount = maxOf(skippedSilentCount, totalSkipped),
+                            )
                         }
                     }
                 }
@@ -120,6 +130,7 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
     override fun onCreate() {
         super.onCreate()
         repository = ChunkRepository.getInstance(applicationContext)
+        repository.runRetentionCleanup()
         dataLayerSync = WatchDataLayerSync(applicationContext, repository)
         WatchDataLayerSync.ensureConnectivityAutoFlush(applicationContext)
         isScreenInteractive = (getSystemService(POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
@@ -211,12 +222,29 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
         }
     }
 
+    private fun shouldHibernateNow(): Boolean =
+        isMuted || (currentMode == VoiceCaptureMode.VAD && (isOffBody || isCharging))
+
+    private fun updateHibernateSignal() {
+        hibernateState.value = shouldHibernateNow()
+    }
+
+    private fun emitVadState(state: String, batteryPct: Int = readBatteryPercent()) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            dataLayerSync.broadcastVadState(state = state, batteryPct = batteryPct)
+        }
+    }
+
     private fun evaluateHibernateState() {
-        if (!_snapshot.value.isRecording || currentMode != VoiceCaptureMode.VAD) return
+        if (!_snapshot.value.isRecording || currentMode != VoiceCaptureMode.VAD) {
+            updateHibernateSignal()
+            return
+        }
         val shouldHibernate = isOffBody || isCharging
         if (shouldHibernate && !_snapshot.value.isOffBodyPaused) {
             finalizeCurrentChunk(autoSync = false)
             releaseSentinelSafely()
+            updateHibernateSignal()
             updateSnapshot {
                 copy(
                     isOffBodyPaused = true,
@@ -226,13 +254,20 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
                     lastStatusMessage = if (isCharging) "충전 중 자동 절전 (0mW)" else "손목 탈착 자동 절전 (0mW)",
                 )
             }
+            if (isOffBody) {
+                emitVadState(WatchDataLayerSync.Companion.WatchVadState.STOPPED_OFF_BODY)
+            }
         } else if (!shouldHibernate && _snapshot.value.isOffBodyPaused) {
+            updateHibernateSignal()
             updateSnapshot {
                 copy(
                     isOffBodyPaused = false,
                     lastStatusMessage = "${currentVadProfile.labelKo} 감시 재개",
                 )
             }
+            emitVadState(WatchDataLayerSync.Companion.WatchVadState.ACTIVE)
+        } else {
+            updateHibernateSignal()
         }
     }
 
@@ -256,11 +291,13 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
 
         currentMode = mode
         isMuted = false
+        pendingSkippedSilentCount = _snapshot.value.skippedSilentCount
         currentSessionId = UUID.randomUUID().toString()
         currentChunkSeq = 0
         sessionStartedAtMs = System.currentTimeMillis()
         lastAutoSyncAttemptMs = sessionStartedAtMs
         vadDetector.resetForNextChunk()
+        updateHibernateSignal()
 
         startForeground(
             NOTIFICATION_ID,
@@ -289,6 +326,9 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
             )
         }
         notifySurfaces()
+        if (mode == VoiceCaptureMode.VAD) {
+            emitVadState(WatchDataLayerSync.Companion.WatchVadState.ACTIVE, batteryPct)
+        }
     }
 
     private fun startNextChunk(markSpeechAtStart: Boolean) {
@@ -384,8 +424,11 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
         workerJob = lifecycleScope.launch(Dispatchers.Default) {
             var silenceRunStartMs = System.currentTimeMillis()
             while (isActive && _snapshot.value.isRecording) {
-                if (isMuted || (currentMode == VoiceCaptureMode.VAD && (isOffBody || isCharging))) {
-                    delay(1_000L)
+                if (shouldHibernateNow()) {
+                    releaseSentinelSafely()
+                    hibernateState.value = true
+                    // Event-driven suspension (0 Hz polling) until mute/off-body/charging clears.
+                    hibernateState.first { !it }
                     continue
                 }
 
@@ -400,7 +443,8 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
                         continue
                     }
 
-                    val skipped = _snapshot.value.skippedSilentCount + 1
+                    pendingSkippedSilentCount += 1
+                    val skipped = pendingSkippedSilentCount
                     val silentDuration = now - silenceRunStartMs
                     val sleepMs = if (silentDuration >= DEEP_ECO_AFTER_MS) {
                         currentVadProfile.deepEcoSleepMs
@@ -417,9 +461,6 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
                                 skippedSilentCount = skipped,
                             )
                         }
-                    } else {
-                        // Screen OFF: 0 UI recompositions
-                        _snapshot.value = _snapshot.value.copy(skippedSilentCount = skipped)
                     }
                     delay(sleepMs)
                     continue
@@ -529,17 +570,19 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
                 if (n <= 0) break
                 readTotal += n
             }
-            record.stop()
             vadDetector.analyzePcm16Mono(pcm, readTotal, nowMs)
         } catch (_: Exception) {
-            releaseSentinelSafely()
             false
+        } finally {
+            // Release AudioRecord between sleep intervals so the Wear OS audio HAL/DSP can suspend.
+            releaseSentinelSafely()
         }
     }
 
     private fun toggleMute() {
         if (!_snapshot.value.isRecording) return
         isMuted = !isMuted
+        updateHibernateSignal()
         if (isMuted) {
             finalizeCurrentChunk(autoSync = false)
             releaseSentinelSafely()
@@ -592,17 +635,45 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
 
     private fun triggerSyncNow() {
         lifecycleScope.launch(Dispatchers.IO) {
-            updateSnapshot { copy(isSyncing = true, lastStatusMessage = "폰으로 세션 전송 중...") }
+            val initialTotal = repository.getUnsentCount()
+            updateSnapshot {
+                copy(
+                    isSyncing = true,
+                    syncSentCount = 0,
+                    syncTotalCount = initialTotal,
+                    syncRemainingCount = initialTotal,
+                    currentSyncChunkId = null,
+                    lastStatusMessage = "폰으로 세션 전송 중...",
+                )
+            }
             if (_snapshot.value.isRecording && !isMuted && mediaRecorder != null) {
                 finalizeCurrentChunk(autoSync = false)
                 if (currentMode != VoiceCaptureMode.VAD) {
                     startNextChunk(markSpeechAtStart = false)
                 }
             }
-            val report = dataLayerSync.syncPendingChunksWithReport()
+            val report = dataLayerSync.syncPendingChunksWithReport { progress ->
+                updateSnapshot {
+                    copy(
+                        isSyncing = progress.isSyncing,
+                        syncSentCount = progress.sentCount,
+                        syncTotalCount = progress.totalCount,
+                        syncRemainingCount = progress.remainingCount,
+                        currentSyncChunkId = progress.currentChunkId,
+                    )
+                }
+            }
             lastAutoSyncAttemptMs = System.currentTimeMillis()
             refreshCounts(report.messageKo)
-            updateSnapshot { copy(isSyncing = false) }
+            updateSnapshot {
+                copy(
+                    isSyncing = false,
+                    syncSentCount = 0,
+                    syncTotalCount = 0,
+                    syncRemainingCount = 0,
+                    currentSyncChunkId = null,
+                )
+            }
             if (!_snapshot.value.isRecording) {
                 stopSelf()
             }
@@ -610,9 +681,12 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
     }
 
     private fun stopAndSendNow() {
+        val wasVad = currentMode == VoiceCaptureMode.VAD
         workerJob?.cancel()
+        hibernateState.value = false
         releaseSentinelSafely()
         finalizeCurrentChunk(autoSync = false)
+        val initialTotal = repository.getUnsentCount()
         updateSnapshot {
             copy(
                 isRecording = false,
@@ -621,22 +695,53 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
                 isSpeechActive = false,
                 isSentinelStandby = false,
                 isOffBodyPaused = false,
+                skippedSilentCount = maxOf(skippedSilentCount, pendingSkippedSilentCount),
                 isSyncing = true,
+                syncSentCount = 0,
+                syncTotalCount = initialTotal,
+                syncRemainingCount = initialTotal,
+                currentSyncChunkId = null,
                 lastStatusMessage = "저장 완료 · 폰으로 전송 중...",
             )
         }
         notifySurfaces()
+        if (wasVad) {
+            emitVadState(WatchDataLayerSync.Companion.WatchVadState.STOPPED_USER)
+        }
         lifecycleScope.launch(Dispatchers.IO) {
-            val report = dataLayerSync.syncPendingChunksWithReport()
+            val report = dataLayerSync.syncPendingChunksWithReport { progress ->
+                updateSnapshot {
+                    copy(
+                        isSyncing = progress.isSyncing,
+                        syncSentCount = progress.sentCount,
+                        syncTotalCount = progress.totalCount,
+                        syncRemainingCount = progress.remainingCount,
+                        currentSyncChunkId = progress.currentChunkId,
+                    )
+                }
+            }
             refreshCounts(report.messageKo)
-            updateSnapshot { copy(isSyncing = false) }
+            updateSnapshot {
+                copy(
+                    isSyncing = false,
+                    syncSentCount = 0,
+                    syncTotalCount = 0,
+                    syncRemainingCount = 0,
+                    currentSyncChunkId = null,
+                )
+            }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
-    private fun stopAndFinalize(statusMessage: String) {
+    private fun stopAndFinalize(
+        statusMessage: String,
+        vadStopState: String = WatchDataLayerSync.Companion.WatchVadState.STOPPED_USER,
+    ) {
+        val wasVad = currentMode == VoiceCaptureMode.VAD
         workerJob?.cancel()
+        hibernateState.value = false
         releaseSentinelSafely()
         finalizeCurrentChunk(autoSync = false)
         updateSnapshot {
@@ -647,10 +752,14 @@ class WearAudioRecorderService : LifecycleService(), SensorEventListener {
                 isSpeechActive = false,
                 isSentinelStandby = false,
                 isOffBodyPaused = false,
+                skippedSilentCount = maxOf(skippedSilentCount, pendingSkippedSilentCount),
             )
         }
         refreshCounts(statusMessage)
         notifySurfaces()
+        if (wasVad) {
+            emitVadState(vadStopState)
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             dataLayerSync.syncPendingChunks()
         }

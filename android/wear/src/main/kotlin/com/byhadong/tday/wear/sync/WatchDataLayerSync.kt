@@ -9,6 +9,7 @@ import android.net.Uri
 import android.util.Log
 import com.byhadong.tday.wear.crypto.WatchCryptoManager
 import com.byhadong.tday.wear.data.ChunkRepository
+import com.byhadong.tday.wear.model.SyncProgress
 import com.byhadong.tday.wear.model.VoiceChunkRecord
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.CapabilityClient
@@ -61,11 +62,25 @@ class WatchDataLayerSync(
 
     suspend fun syncPendingChunks(): Int = syncPendingChunksWithReport().let { it.ackedCount + it.spooledCount }
 
-    suspend fun syncPendingChunksWithReport(): SyncReport = syncMutex.withLock {
+    suspend fun syncPendingChunksWithReport(
+        onProgress: ((SyncProgress) -> Unit)? = null,
+    ): SyncReport = syncMutex.withLock {
         val pending = repository.getPendingForUpload()
         if (pending.isEmpty()) {
+            onProgress?.invoke(SyncProgress(isSyncing = false, sentCount = 0, totalCount = 0, currentChunkId = null))
+            repository.runRetentionCleanup()
             return SyncReport(0, 0, 0, "보낼 녹음 세션이 없습니다")
         }
+
+        val total = pending.size
+        onProgress?.invoke(
+            SyncProgress(
+                isSyncing = true,
+                sentCount = 0,
+                totalCount = total,
+                currentChunkId = pending.firstOrNull()?.chunkId,
+            ),
+        )
 
         val connectedNodes = try {
             nodeClient.connectedNodes.await()
@@ -80,8 +95,9 @@ class WatchDataLayerSync(
 
         if (connectedNodes.isEmpty()) {
             _phoneReachableFlow.value = false
-            Log.i(TAG, "Phone node unreachable; retaining ${pending.size} encrypted chunks in WATCH_QUEUED")
-            return SyncReport(pending.size, 0, 0, "폰 블루투스/Wi-Fi 미연결 (큐 보관)")
+            Log.i(TAG, "Phone node unreachable; retaining $total encrypted chunks in WATCH_QUEUED")
+            onProgress?.invoke(SyncProgress(isSyncing = false, sentCount = 0, totalCount = total, currentChunkId = null))
+            return SyncReport(total, 0, 0, "폰 블루투스/Wi-Fi 미연결 (큐 보관)")
         }
         _phoneReachableFlow.value = true
 
@@ -91,13 +107,42 @@ class WatchDataLayerSync(
 
         for (chunk in pending) {
             val file = File(chunk.filePath)
-            if (!file.exists()) continue
+            if (!file.exists()) {
+                continue
+            }
+            onProgress?.invoke(
+                SyncProgress(
+                    isSyncing = true,
+                    sentCount = acked + spooled,
+                    totalCount = total,
+                    currentChunkId = chunk.chunkId,
+                ),
+            )
             when (streamOrSpoolChunk(nodeId, chunk, file)) {
                 TransferOutcome.ACKED -> acked++
                 TransferOutcome.SPOOLED -> spooled++
                 TransferOutcome.FAILED -> Unit
             }
+            onProgress?.invoke(
+                SyncProgress(
+                    isSyncing = true,
+                    sentCount = acked + spooled,
+                    totalCount = total,
+                    currentChunkId = chunk.chunkId,
+                ),
+            )
         }
+
+        onProgress?.invoke(
+            SyncProgress(
+                isSyncing = false,
+                sentCount = acked + spooled,
+                totalCount = total,
+                currentChunkId = null,
+            ),
+        )
+
+        repository.runRetentionCleanup()
 
         val msg = when {
             acked > 0 && spooled == 0 -> "폰 전송 완료 (${acked}건 확인됨)"
@@ -106,8 +151,42 @@ class WatchDataLayerSync(
             spooled > 0 -> "폰 백그라운드 전송 등록 (${spooled}건)"
             else -> "폰 전송 실패 — 폰 Tday 앱을 열어주세요"
         }
-        Log.i(TAG, "Sync report: attempted=${pending.size} acked=$acked spooled=$spooled")
-        SyncReport(pending.size, acked, spooled, msg)
+        Log.i(TAG, "Sync report: attempted=$total acked=$acked spooled=$spooled")
+        SyncReport(total, acked, spooled, msg)
+    }
+
+    suspend fun broadcastVadState(
+        state: String,
+        batteryPct: Int,
+        timestampUtc: Long = System.currentTimeMillis(),
+    ): Int {
+        val payload = buildVadStatePayload(state, batteryPct, timestampUtc)
+        val targets = linkedSetOf<String>()
+        try {
+            capabilityClient
+                .getCapability(PHONE_CAPABILITY, CapabilityClient.FILTER_REACHABLE)
+                .await()
+                .nodes
+                .forEach { targets.add(it.id) }
+        } catch (_: Exception) {
+        }
+        if (targets.isEmpty()) {
+            try {
+                nodeClient.connectedNodes.await().forEach { targets.add(it.id) }
+            } catch (_: Exception) {
+            }
+        }
+        var sent = 0
+        for (nodeId in targets) {
+            try {
+                messageClient.sendMessage(nodeId, PATH_VAD_STATE, payload).await()
+                sent++
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to send $PATH_VAD_STATE to $nodeId: ${e.javaClass.simpleName}")
+            }
+        }
+        Log.i(TAG, "Broadcast $PATH_VAD_STATE state=$state battery=$batteryPct targets=${targets.size} sent=$sent")
+        return sent
     }
 
     suspend fun sendRevokeRecent(
@@ -263,6 +342,25 @@ class WatchDataLayerSync(
         const val PATH_ACK = "/voice/ack"
         const val PATH_TRANSCRIBED = "/voice/transcribed"
         const val PATH_REVOKE_RECENT = "/voice/revoke_recent"
+        const val PATH_VAD_STATE = "/voice/vad_state"
+
+        object WatchVadState {
+            const val ACTIVE = "ACTIVE"
+            const val STOPPED_USER = "STOPPED_USER"
+            const val STOPPED_BATTERY = "STOPPED_BATTERY"
+            const val STOPPED_OFF_BODY = "STOPPED_OFF_BODY"
+        }
+
+        fun buildVadStatePayload(
+            state: String,
+            batteryPct: Int,
+            timestampUtc: Long = System.currentTimeMillis(),
+        ): ByteArray {
+            val safeState = state.replace("\\", "\\\\").replace("\"", "\\\"")
+            val safeBattery = batteryPct.coerceIn(0, 100)
+            return """{"state":"$safeState","batteryPct":$safeBattery,"timestampUtc":$timestampUtc}"""
+                .toByteArray(Charsets.UTF_8)
+        }
 
         private val syncMutex = Mutex()
         private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

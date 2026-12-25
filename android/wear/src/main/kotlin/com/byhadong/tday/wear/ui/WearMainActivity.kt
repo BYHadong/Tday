@@ -38,6 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.material.Chip
 import androidx.wear.compose.material.ChipDefaults
+import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
@@ -147,8 +148,17 @@ private fun TdayWearApp(
 
     Scaffold(
         timeText = { TimeText() },
-        positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
+        positionIndicator = {
+            if (!snapshot.isSyncing) {
+                PositionIndicator(scalingLazyListState = listState)
+            }
+        },
     ) {
+        if (snapshot.isSyncing) {
+            SyncTransferProgressScreen(snapshot)
+            return@Scaffold
+        }
+
         ScalingLazyColumn(
             state = listState,
             modifier = Modifier
@@ -195,20 +205,12 @@ private fun TdayWearApp(
                     }
                     if (selectedMode == VoiceCaptureMode.VAD) {
                         item {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.fillMaxWidth(0.92f),
-                            ) {
-                                VadPowerProfile.entries.forEach { profile ->
-                                    ModePill(
-                                        label = "${profile.labelKo} VAD",
-                                        selected = snapshot.vadProfile == profile,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        WearAudioRecorderService.setVadProfile(context, profile)
-                                    }
-                                }
-                            }
+                            VadProfileChipRow(
+                                selectedProfile = snapshot.vadProfile,
+                                onSelect = { profile ->
+                                    WearAudioRecorderService.setVadProfile(context, profile)
+                                },
+                            )
                         }
                     }
                     item {
@@ -266,20 +268,12 @@ private fun TdayWearApp(
                 } else {
                     if (selectedMode == VoiceCaptureMode.VAD) {
                         item {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.fillMaxWidth(0.92f),
-                            ) {
-                                VadPowerProfile.entries.forEach { profile ->
-                                    ModePill(
-                                        label = "${profile.labelKo} VAD",
-                                        selected = snapshot.vadProfile == profile,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        WearAudioRecorderService.setVadProfile(context, profile)
-                                    }
-                                }
-                            }
+                            VadProfileChipRow(
+                                selectedProfile = snapshot.vadProfile,
+                                onSelect = { profile ->
+                                    WearAudioRecorderService.setVadProfile(context, profile)
+                                },
+                            )
                         }
                     }
                     item {
@@ -294,24 +288,6 @@ private fun TdayWearApp(
                             colors = ChipDefaults.primaryChipColors(backgroundColor = Color(0xFF0D9488)),
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
-                    }
-                    if (selectedMode == VoiceCaptureMode.VAD) {
-                        item {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.fillMaxWidth(0.92f),
-                            ) {
-                                VadPowerProfile.entries.forEach { profile ->
-                                    ModePill(
-                                        label = "${profile.labelKo} VAD",
-                                        selected = snapshot.vadProfile == profile,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        WearAudioRecorderService.setVadProfile(context, profile)
-                                    }
-                                }
-                            }
-                        }
                     }
                     item {
                         Chip(
@@ -330,24 +306,6 @@ private fun TdayWearApp(
                             colors = ChipDefaults.secondaryChipColors(backgroundColor = Color(0xFF991B1B)),
                             modifier = Modifier.fillMaxWidth(0.9f),
                         )
-                    }
-                    if (selectedMode == VoiceCaptureMode.VAD) {
-                        item {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.fillMaxWidth(0.92f),
-                            ) {
-                                VadPowerProfile.entries.forEach { profile ->
-                                    ModePill(
-                                        label = "${profile.labelKo} VAD",
-                                        selected = snapshot.vadProfile == profile,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        WearAudioRecorderService.setVadProfile(context, profile)
-                                    }
-                                }
-                            }
-                        }
                     }
                     item {
                         Chip(
@@ -575,6 +533,97 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
         },
         modifier = Modifier.height(28.dp),
     )
+}
+
+@Composable
+private fun SyncTransferProgressScreen(snapshot: RecorderSnapshot) {
+    val total = snapshot.syncTotalCount.coerceAtLeast(0)
+    val sent = snapshot.syncSentCount.coerceIn(0, total)
+    val remaining = snapshot.syncRemainingCount.coerceAtLeast(0)
+    val progress = snapshot.syncProgressFraction
+    val percent = (progress * 100f).toInt()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B1120)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (total > 0) {
+            CircularProgressIndicator(
+                progress = progress,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
+                indicatorColor = Color(0xFF38BDF8),
+                trackColor = Color(0xFF1E293B),
+                strokeWidth = 6.dp,
+            )
+        } else {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
+                indicatorColor = Color(0xFF38BDF8),
+                trackColor = Color(0xFF1E293B),
+                strokeWidth = 6.dp,
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 24.dp),
+        ) {
+            Text(
+                text = "폰으로 전송 중",
+                fontSize = 11.sp,
+                color = Color(0xFF94A3B8),
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = if (total > 0) "${percent}%" else "준비 중",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF38BDF8),
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "보낸 파일 $sent / 전체 $total",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "남은 ${remaining}개",
+                fontSize = 11.sp,
+                color = Color(0xFF34D399),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VadProfileChipRow(
+    selectedProfile: VadPowerProfile,
+    onSelect: (VadPowerProfile) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(0.92f),
+    ) {
+        VadPowerProfile.entries.forEach { profile ->
+            ModePill(
+                label = "${profile.labelKo} VAD",
+                selected = selectedProfile == profile,
+                modifier = Modifier.weight(1f),
+            ) {
+                onSelect(profile)
+            }
+        }
+    }
 }
 
 @Composable

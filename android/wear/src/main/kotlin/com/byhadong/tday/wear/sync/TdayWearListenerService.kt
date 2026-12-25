@@ -26,13 +26,23 @@ class TdayWearListenerService : WearableListenerService() {
             WatchDataLayerSync.PATH_ACK -> {
                 val chunkId = json.optString("chunkId")
                 val leaseDurationMs = json.optLong("leaseDurationMs", 600_000L)
+                val integrityVerified = json.optBoolean("integrityVerified", false)
                 if (chunkId.isNotEmpty()) {
-                    repository.grantAckLease(chunkId, leaseDurationMs = leaseDurationMs)
-                    WatchDataLayerSync.onAckReceived(applicationContext, chunkId)
-                    WearAudioRecorderService.notifyExternalRepoUpdate(
-                        applicationContext,
-                        "폰 전송 확인됨",
-                    )
+                    if (integrityVerified) {
+                        repository.markVerifiedAckAndDelete(chunkId)
+                        WatchDataLayerSync.onAckReceived(applicationContext, chunkId)
+                        WearAudioRecorderService.notifyExternalRepoUpdate(
+                            applicationContext,
+                            "폰 전송·검증 완료 (워치 파일 삭제됨)",
+                        )
+                    } else {
+                        repository.grantAckLease(chunkId, leaseDurationMs = leaseDurationMs)
+                        WatchDataLayerSync.onAckReceived(applicationContext, chunkId)
+                        WearAudioRecorderService.notifyExternalRepoUpdate(
+                            applicationContext,
+                            "폰 전송 확인됨",
+                        )
+                    }
                 }
             }
             WatchDataLayerSync.PATH_TRANSCRIBED -> {
@@ -41,6 +51,7 @@ class TdayWearListenerService : WearableListenerService() {
                 val integrityVerified = json.optBoolean("integrityVerified", false)
                 if (chunkId.isNotEmpty()) {
                     repository.markTranscribed(chunkId, transcribedAt, integrityVerified)
+                    repository.runRetentionCleanup()
                     WearAudioRecorderService.notifyExternalRepoUpdate(
                         applicationContext,
                         "PC 전사 완료 확인됨",

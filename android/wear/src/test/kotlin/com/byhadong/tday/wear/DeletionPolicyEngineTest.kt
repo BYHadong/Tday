@@ -118,4 +118,28 @@ class DeletionPolicyEngineTest {
         assertTrue(DeletionPolicyEngine.shouldStopForBattery(10))
         assertFalse(DeletionPolicyEngine.shouldStopForBattery(26))
     }
+
+    @Test
+    fun verifiedAckDeletesImmediatelyAndTombstonesIdempotently() {
+        val engine = DeletionPolicyEngine()
+        val chunk = sampleChunk(
+            chunkId = "c_verified_ack",
+            syncState = VoiceSyncState.WATCH_QUEUED,
+        )
+        val now = 1_700_000_060_000L
+
+        val decision = engine.applyVerifiedAckDeletion(chunk, nowUtcMs = now)
+        assertEquals(DeletionOutcome.RETENTION_EXPIRED_PURGE, decision.outcome)
+        assertTrue(decision.shouldZeroWipeFile)
+        assertTrue(decision.updatedChunk.tombstoned)
+        assertTrue(decision.updatedChunk.integrityVerified)
+        assertEquals(VoiceSyncState.AUDIO_PURGED, decision.updatedChunk.syncState)
+        assertEquals(null, decision.updatedChunk.ackLeaseExpiresAtUtcMs)
+        assertEquals(now, decision.updatedChunk.transcribedAtUtcMs)
+
+        // Repeated ACK is an idempotent no-op.
+        val dup = engine.applyVerifiedAckDeletion(decision.updatedChunk, nowUtcMs = now + 1000L)
+        assertEquals(DeletionOutcome.IDEMPOTENT_NOOP, dup.outcome)
+        assertFalse(dup.shouldZeroWipeFile)
+    }
 }

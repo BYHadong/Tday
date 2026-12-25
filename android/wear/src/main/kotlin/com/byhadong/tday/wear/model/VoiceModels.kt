@@ -99,6 +99,19 @@ data class VoiceChunkRecord(
     val filePath: String = "",
 )
 
+data class SyncProgress(
+    val isSyncing: Boolean = false,
+    val sentCount: Int = 0,
+    val totalCount: Int = 0,
+    val currentChunkId: String? = null,
+) {
+    val remainingCount: Int
+        get() = (totalCount - sentCount).coerceAtLeast(0)
+
+    val fraction: Float
+        get() = if (totalCount <= 0) 0f else (sentCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
+}
+
 data class RecorderSnapshot(
     val isRecording: Boolean = false,
     val isMuted: Boolean = false,
@@ -120,8 +133,15 @@ data class RecorderSnapshot(
     val batteryPercent: Int = 100,
     val phoneReachable: Boolean = false,
     val isSyncing: Boolean = false,
+    val syncSentCount: Int = 0,
+    val syncTotalCount: Int = 0,
+    val syncRemainingCount: Int = 0,
+    val currentSyncChunkId: String? = null,
     val lastStatusMessage: String? = null,
 ) {
+    val syncProgressFraction: Float
+        get() = if (syncTotalCount <= 0) 0f else (syncSentCount.toFloat() / syncTotalCount.toFloat()).coerceIn(0f, 1f)
+
     val complicationStatus: ComplicationStatus
         get() = when {
             !isRecording -> ComplicationStatus.IDLE

@@ -91,7 +91,7 @@ class TdayRecordTileService : TileService() {
         return Futures.immediateFuture(
             TileBuilders.Tile.Builder()
                 .setResourcesVersion(RESOURCES_VERSION)
-                .setFreshnessIntervalMillis(60_000L)
+                .setFreshnessIntervalMillis(FRESHNESS_INTERVAL_MS)
                 .setTileTimeline(timeline)
                 .build(),
         )
@@ -108,6 +108,7 @@ class TdayRecordTileService : TileService() {
 
     companion object {
         private const val RESOURCES_VERSION = "1"
+        private const val FRESHNESS_INTERVAL_MS = 900_000L // 15 min; explicit updates fire on state transitions
 
         fun requestUpdate(context: Context) {
             getUpdater(context).requestUpdate(TdayRecordTileService::class.java)

@@ -60,6 +60,8 @@ class ChunkRepository private constructor(
     fun getPendingForUpload(nowUtcMs: Long = System.currentTimeMillis()): List<VoiceChunkRecord> = synchronized(lock) {
         _chunksFlow.value.filter {
             !it.tombstoned &&
+                it.syncState != VoiceSyncState.AUDIO_PURGED &&
+                it.syncState != VoiceSyncState.REVOKED &&
                 (it.syncState == VoiceSyncState.WATCH_QUEUED ||
                     (it.syncState == VoiceSyncState.ON_PHONE &&
                         (it.ackLeaseExpiresAtUtcMs == null || nowUtcMs >= it.ackLeaseExpiresAtUtcMs)))
@@ -133,6 +135,28 @@ class ChunkRepository private constructor(
             upsertInternal(updated)
             updated
         }
+
+    fun markVerifiedAckAndDelete(
+        chunkId: String,
+        nowUtcMs: Long = System.currentTimeMillis(),
+    ): VoiceChunkRecord? = synchronized(lock) {
+        val current = _chunksFlow.value.firstOrNull { it.chunkId == chunkId } ?: return null
+        val decision = policyEngine.applyVerifiedAckDeletion(current, nowUtcMs)
+        if (decision.shouldZeroWipeFile) {
+            if (current.filePath.isNotEmpty()) {
+                val pathFile = File(current.filePath)
+                if (pathFile.exists()) {
+                    WatchCryptoManager.zeroWipeFile(pathFile)
+                }
+            }
+            val defaultFile = getChunkFile(chunkId)
+            if (defaultFile.exists()) {
+                WatchCryptoManager.zeroWipeFile(defaultFile)
+            }
+        }
+        upsertInternal(decision.updatedChunk)
+        decision.updatedChunk
+    }
 
     fun markTranscribed(
         chunkId: String,

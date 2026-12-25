@@ -51,8 +51,8 @@ class DeletionPolicyEngine {
             chunk.integrityVerified
 
     /**
-     * Phone transfer grants a temporary ackLease rather than immediate local destruction.
-     * Local purge remains gated by Priority 1.
+     * Phone transfer grants a temporary ackLease rather than immediate local destruction
+     * when the ACK does not yet confirm SHA-256 verification.
      */
     fun applyAckLease(
         chunk: VoiceChunkRecord,
@@ -63,6 +63,36 @@ class DeletionPolicyEngine {
         return chunk.copy(
             syncState = VoiceSyncState.ON_PHONE,
             ackLeaseExpiresAtUtcMs = nowUtcMs + leaseDurationMs,
+        )
+    }
+
+    /**
+     * Immediate post-ACK deletion once the phone confirms SHA-256 integrity verification
+     * (integrityVerified == true) on /voice/ack. Tombstones the record so it can never
+     * re-enter getPendingForUpload() and eliminates the 10-minute lease re-upload loop.
+     */
+    fun applyVerifiedAckDeletion(
+        chunk: VoiceChunkRecord,
+        nowUtcMs: Long,
+    ): PolicyDecision {
+        if (chunk.tombstoned || chunk.syncState == VoiceSyncState.AUDIO_PURGED) {
+            return PolicyDecision(
+                outcome = DeletionOutcome.IDEMPOTENT_NOOP,
+                shouldZeroWipeFile = false,
+                updatedChunk = chunk,
+            )
+        }
+        val purged = chunk.copy(
+            syncState = VoiceSyncState.AUDIO_PURGED,
+            transcribedAtUtcMs = chunk.transcribedAtUtcMs ?: nowUtcMs,
+            integrityVerified = true,
+            ackLeaseExpiresAtUtcMs = null,
+            tombstoned = true,
+        )
+        return PolicyDecision(
+            outcome = DeletionOutcome.RETENTION_EXPIRED_PURGE,
+            shouldZeroWipeFile = true,
+            updatedChunk = purged,
         )
     }
 
