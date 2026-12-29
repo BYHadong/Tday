@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/platform/llm_router.dart';
+import '../../../core/platform/pc_browser_history_reader.dart';
+import '../../../core/platform/pc_collector_bridge.dart';
+import '../../../core/services/telemetry_session_coalescer.dart';
 import '../../../core/utils/time_split.dart';
 import '../../home/data/diary_generator.dart';
 
@@ -25,31 +28,64 @@ class TimelineAiGenerationResult {
   final bool usedFallback;
 }
 
+/// Counts of multi-signal source records available for a specific date.
+class TimelineSourceCounts {
+  const TimelineSourceCounts({
+    required this.mobileSessions,
+    required this.pcSessions,
+    required this.voiceTranscripts,
+    required this.payments,
+  });
+
+  final int mobileSessions;
+  final int pcSessions;
+  final int voiceTranscripts;
+  final int payments;
+
+  String toKoreanSummary() =>
+      '모바일 기록 $mobileSessions건 · PC 활동 $pcSessions건 · 워치 음성 $voiceTranscripts건 · 결제 $payments건 반영';
+}
+
 /// Automatically drafts chronological [ActivityBlock] timeline entries from
-/// voice transcripts, location visits, payment notifications, quick notes, and
-/// completed todos using [LlmRouter] (with deterministic heuristic fallback).
+/// 6 fused signal streams: voice transcripts, Android app/screen/media usage,
+/// Windows PC foreground/audio/AFK/power logs (+ opt-in browser titles),
+/// GPS location visits, payment notifications, and sleep/notes/completed todos.
 ///
-/// Existing [SourceVersion.userEdited] blocks are always preserved untouched.
+/// Existing non-AI blocks (`manual`, `userEdited`, `imported`) are always
+/// preserved untouched.
 class TimelineAiGenerator {
   TimelineAiGenerator({
     required LlmRouter router,
     DiaryGenerator? diaryGenerator,
+    PcCollectorBridge? pcCollectorBridge,
+    PcBrowserHistoryReader? browserHistoryReader,
     DateTime Function()? clock,
   }) : _router = router, // ignore: prefer_initializing_formals
        _diaryGenerator = diaryGenerator, // ignore: prefer_initializing_formals
+       _pcBridge = pcCollectorBridge, // ignore: prefer_initializing_formals
+       _browserReader =
+           browserHistoryReader, // ignore: prefer_initializing_formals
        _clock = clock ?? (() => DateTime.now().toUtc());
 
   final LlmRouter _router;
   final DiaryGenerator? _diaryGenerator;
+  final PcCollectorBridge? _pcBridge;
+  final PcBrowserHistoryReader? _browserReader;
   final DateTime Function() _clock;
 
   static const String systemPrompt =
-      '당신은 사용자의 하루 기록을 시간순 타임라인 일과 블록 JSON으로 정리하는 도우미입니다.\n'
+      '당신은 사용자의 하루 다중 신호(음성 전사, 모바일 앱·화면·미디어 기록, PC 활성 프로그램·전원·자리비움 기록, 위치 방문, 결제 알림, 수면·메모·완료된 할 일)를 시간순 매크로 타임라인 일과 블록 JSON으로 정리하는 도우미입니다.\n'
       '반드시 아래 스키마의 JSON 객체만 출력하세요 (마크다운/코드펜스/설명 금지):\n'
       '{"blocks":[{"title":"...","start":"HH:mm","end":"HH:mm","categoryId":"cat_work","note":"...","paymentIds":["..."]}]}\n'
       '허용 categoryId: cat_work, cat_study, cat_exercise, cat_sleep, cat_transport, cat_food, cat_cafe, cat_culture, cat_health, cat_other.\n'
-      '제공된 기록(음성 전사, 방문 장소, 결제 알림, 메모, 할 일) 외의 사실은 지어내지 마세요.\n'
-      '민감한 개인식별정보(카드번호, 계좌번호, 전화번호 등)는 출력에 포함하지 마세요.\n'
+      '매크로 블록 클러스터링 규칙:\n'
+      '1) 연속된 앱/창 전환을 1~2분 단위로 쪼개지 말고, 관련된 흐름을 묶어 30분~3시간 단위의 의미 있는 활동 블록으로 통합하세요.\n'
+      '2) 예: Code.exe + 터미널 + 문서 브라우저 → "개발 작업"(cat_work).\n'
+      '3) 예: PC 자리 비움/절전 + 모바일 식당 결제 또는 GPS 방문 → "점심 식사"(cat_food, 해당 paymentIds 연결).\n'
+      '4) 예: League of Legends.exe / 유튜브 오락 재생 → 간결한 여가 제목(cat_culture).\n'
+      '5) 취침 전 모바일 유튜브/음악과 심야 화면 꺼짐 구간을 구분하여 여가와 수면을 혼동하지 마세요.\n'
+      '6) [사용자 확정 일과]와 겹치는 시간은 반드시 건너뛰세요.\n'
+      '7) 제공된 기록 외의 사실은 지어내지 말고, 민감한 개인식별정보(카드번호, 계좌번호, 전화번호, 토큰)는 출력하지 마세요.\n'
       '한국어로 간결하고 명확한 제목을 붙이세요.';
 
   static const Set<String> _validCategoryIds = {
@@ -64,6 +100,91 @@ class TimelineAiGenerator {
     'cat_health',
     'cat_other',
   };
+
+  /// Refreshes local Windows power logs, queued foreground/AFK sessions, and
+  /// opt-in Chromium title backfill into [store] for [localDate].
+  Future<void> refreshLocalTelemetryForDate({
+    required TdayStore store,
+    required DateTime localDate,
+  }) async {
+    final pcBridge = _pcBridge;
+    if (pcBridge == null || !store.appSettings.pcActivityTelemetryEnabled) {
+      return;
+    }
+    final dayStart = DateTime(localDate.year, localDate.month, localDate.day);
+    final windowStart = dayStart.subtract(const Duration(hours: 6)).toUtc();
+    final windowEnd = dayStart.add(const Duration(days: 1)).toUtc();
+    final collected = <DeviceActivitySession>[];
+
+    final powerEvents = await pcBridge.queryPowerEvents(
+      startUtcMs: windowStart.millisecondsSinceEpoch,
+      endUtcMs: windowEnd.millisecondsSinceEpoch,
+    );
+    collected.addAll(powerEvents);
+
+    final liveSessions = await pcBridge.drainPcActivitySessions();
+    collected.addAll(liveSessions);
+
+    if (_browserReader != null &&
+        store.appSettings.pcBrowserHistoryBackfillEnabled) {
+      final browserSessions = await _browserReader.readSessions(
+        enabled: true,
+        startUtcMs: dayStart.toUtc().millisecondsSinceEpoch,
+        endUtcMs: windowEnd.millisecondsSinceEpoch,
+      );
+      collected.addAll(browserSessions);
+    }
+
+    if (collected.isEmpty) return;
+    final coalesced = TelemetrySessionCoalescer.coalesce(collected);
+    store.upsertDeviceActivitySessions(coalesced);
+    store.pruneOldDeviceActivitySessions(retainDays: 30);
+  }
+
+  /// Computes transparent per-signal counts for the confirmation dialog.
+  static TimelineSourceCounts countSourcesForDate({
+    required TdayStore store,
+    required DateTime localDate,
+  }) {
+    final dayStart = DateTime(localDate.year, localDate.month, localDate.day);
+    final dayEnd = dayStart.add(const Duration(days: 1));
+    final dateKey = formatDateKey(dayStart);
+
+    bool inDay(DateTime utc) {
+      final local = utc.toLocal();
+      return !local.isBefore(dayStart) && local.isBefore(dayEnd);
+    }
+
+    final digest = TelemetrySessionCoalescer.buildCompactDigestForDate(
+      store.deviceActivitySessionsForDate(dayStart),
+      dayStart,
+    );
+    final mobileCount = digest
+        .where((s) => s.devicePlatform == DevicePlatform.android)
+        .length;
+    final pcCount = digest
+        .where((s) => s.devicePlatform == DevicePlatform.windows)
+        .length;
+    final voiceCount = store.voiceTranscripts
+        .where((s) => !s.isDeleted && s.dateKey == dateKey)
+        .length;
+    final paymentCount = store.payments
+        .where(
+          (p) =>
+              !p.isDeleted &&
+              !p.isCancelled &&
+              !p.isIncome &&
+              inDay(p.timestampUtc),
+        )
+        .length;
+
+    return TimelineSourceCounts(
+      mobileSessions: mobileCount,
+      pcSessions: pcCount,
+      voiceTranscripts: voiceCount,
+      payments: paymentCount,
+    );
+  }
 
   /// Generates AI draft [ActivityBlock] entries for [localDate].
   Future<TimelineAiGenerationResult> generateForDate({
@@ -82,8 +203,24 @@ class TimelineAiGenerator {
     }
 
     onProgress?.call(
-      const AiProcessProgress(percent: 10, stageLabel: '음성·위치·결제 기록 수집 중...'),
+      const AiProcessProgress(
+        percent: 10,
+        stageLabel: '음성·기기 활동·위치·결제 기록 수집 중...',
+      ),
     );
+
+    await refreshLocalTelemetryForDate(store: store, localDate: dayStart);
+
+    final telemetryDigest = TelemetrySessionCoalescer.buildCompactDigestForDate(
+      store.deviceActivitySessionsForDate(dayStart),
+      dayStart,
+    );
+    final mobileSessions = telemetryDigest
+        .where((s) => s.devicePlatform == DevicePlatform.android)
+        .toList();
+    final pcSessions = telemetryDigest
+        .where((s) => s.devicePlatform == DevicePlatform.windows)
+        .toList();
 
     final voiceSegs =
         store.voiceTranscripts
@@ -145,6 +282,8 @@ class TimelineAiGenerator {
     final sourceSummary = _buildSourceSummary(
       dateKey: dateKey,
       voiceSegs: voiceSegs,
+      mobileSessions: mobileSessions,
+      pcSessions: pcSessions,
       visits: visits,
       payments: payments,
       notes: notes,
@@ -154,6 +293,8 @@ class TimelineAiGenerator {
     );
 
     if (voiceSegs.isEmpty &&
+        mobileSessions.isEmpty &&
+        pcSessions.isEmpty &&
         visits.isEmpty &&
         payments.isEmpty &&
         notes.isEmpty &&
@@ -177,6 +318,8 @@ class TimelineAiGenerator {
     final rawHeuristicDrafts = _buildHeuristicDrafts(
       dayStart: dayStart,
       voiceSegs: voiceSegs,
+      mobileSessions: mobileSessions,
+      pcSessions: pcSessions,
       visits: visits,
       payments: payments,
       notes: notes,
@@ -193,7 +336,7 @@ class TimelineAiGenerator {
     final result = await _router.generateText(
       systemPrompt: systemPrompt,
       userPrompt:
-          '날짜: $dateKey\n\n아래 기록을 시간순 타임라인 JSON 배열로 정리해 주세요.\n$sourceSummary',
+          '날짜: $dateKey\n\n아래 6개 신호 기록을 30분~3시간 단위 매크로 타임라인 JSON으로 통합해 주세요.\n$sourceSummary',
       heuristicFallback: () => jsonEncode({
         'blocks': [
           for (final d in heuristicDrafts)
@@ -208,7 +351,7 @@ class TimelineAiGenerator {
         ],
       }),
       temperature: 0.15,
-      maxTokens: 1200,
+      maxTokens: 1400,
       formatJson: true,
       onProgress: onProgress,
     );
@@ -337,6 +480,8 @@ class TimelineAiGenerator {
   String _buildSourceSummary({
     required String dateKey,
     required List<VoiceTranscriptSegment> voiceSegs,
+    required List<DeviceActivitySession> mobileSessions,
+    required List<DeviceActivitySession> pcSessions,
     required List<LocationVisit> visits,
     required List<PaymentLog> payments,
     required List<QuickNote> notes,
@@ -362,15 +507,27 @@ class TimelineAiGenerator {
       }
     }
     if (voiceSegs.isNotEmpty) {
-      buf.writeln('[음성 전사]');
+      buf.writeln('[1. 워치·휴대폰 음성 전사]');
       for (final s in voiceSegs) {
         buf.writeln(
           '- ${_hhmm(s.startedAtUtc.toLocal())}~${_hhmm(s.endedAtUtc.toLocal())}: ${s.text}',
         );
       }
     }
+    if (mobileSessions.isNotEmpty) {
+      buf.writeln('[2. 모바일 앱 사용·화면·미디어 기록]');
+      for (final s in mobileSessions) {
+        buf.writeln(_formatTelemetryLine(s));
+      }
+    }
+    if (pcSessions.isNotEmpty) {
+      buf.writeln('[3. PC 활성 프로그램·전원·자리비움 기록]');
+      for (final s in pcSessions) {
+        buf.writeln(_formatTelemetryLine(s));
+      }
+    }
     if (visits.isNotEmpty) {
-      buf.writeln('[위치 방문]');
+      buf.writeln('[4. 위치 방문]');
       for (final v in visits) {
         final depart = v.departedAtUtc != null
             ? '~${_hhmm(v.departedAtUtc!.toLocal())}'
@@ -381,37 +538,65 @@ class TimelineAiGenerator {
       }
     }
     if (payments.isNotEmpty) {
-      buf.writeln('[결제 알림]');
+      buf.writeln('[5. 결제 알림]');
       for (final p in payments) {
         buf.writeln(
           '- id=${p.id} ${_hhmm(p.timestampUtc.toLocal())} ${p.merchant} ${p.effectiveAmount}원',
         );
       }
     }
-    if (notes.isNotEmpty) {
-      buf.writeln('[빠른 메모]');
+    if (notes.isNotEmpty || todos.isNotEmpty) {
+      buf.writeln('[6. 빠른 메모·완료된 할 일]');
       for (final n in notes) {
-        buf.writeln('- ${_hhmm(n.createdAtUtc.toLocal())} ${n.content}');
+        buf.writeln('- 메모 ${_hhmm(n.createdAtUtc.toLocal())} ${n.content}');
       }
-    }
-    if (todos.isNotEmpty) {
-      buf.writeln('[완료된 할 일]');
       for (final t in todos) {
-        buf.writeln('- ${_hhmm(t.dueAtUtc!.toLocal())} ${t.title}');
+        buf.writeln('- 할일 ${_hhmm(t.dueAtUtc!.toLocal())} ${t.title}');
       }
     }
     return buf.toString().trim();
   }
 
+  static String _formatTelemetryLine(DeviceActivitySession s) {
+    final start = _hhmm(s.startedAtUtc.toLocal());
+    if (s.kind == ActivitySessionKind.powerState) {
+      return '- $start [전원] ${s.detailTitle ?? s.appLabel}';
+    }
+    final end = _hhmm(s.endedAtUtc.toLocal());
+    final mins = (s.durationSeconds / 60).round();
+    final kindLabel = switch (s.kind) {
+      ActivitySessionKind.mediaPlayback => '미디어',
+      ActivitySessionKind.afkIdle => '자리비움',
+      ActivitySessionKind.browserHistory => '브라우저',
+      _ => s.appLabel,
+    };
+    final detail = (s.detailTitle != null && s.detailTitle!.isNotEmpty)
+        ? ' (${s.detailTitle})'
+        : '';
+    if (s.kind == ActivitySessionKind.afkIdle) {
+      return '- $start~$end ($mins분) [자리비움]$detail';
+    }
+    return '- $start~$end ($mins분) [$kindLabel] ${s.appLabel}$detail';
+  }
+
   List<_DraftBlock> _buildHeuristicDrafts({
     required DateTime dayStart,
     required List<VoiceTranscriptSegment> voiceSegs,
+    required List<DeviceActivitySession> mobileSessions,
+    required List<DeviceActivitySession> pcSessions,
     required List<LocationVisit> visits,
     required List<PaymentLog> payments,
     required List<QuickNote> notes,
     required List<TodoSchedule> todos,
   }) {
     final drafts = <_DraftBlock>[];
+
+    // Cluster meaningful PC + mobile telemetry sessions into 30m–3h macro blocks.
+    final clusteredTelemetry = _clusterTelemetrySessions([
+      ...pcSessions,
+      ...mobileSessions,
+    ]);
+    drafts.addAll(clusteredTelemetry);
 
     for (final v in visits) {
       final s = v.arrivedAtUtc.toLocal();
@@ -500,6 +685,96 @@ class TimelineAiGenerator {
 
     drafts.sort((a, b) => a.startLocal.compareTo(b.startLocal));
     return drafts;
+  }
+
+  List<_DraftBlock> _clusterTelemetrySessions(
+    List<DeviceActivitySession> sessions,
+  ) {
+    final active =
+        sessions
+            .where(
+              (s) =>
+                  s.kind != ActivitySessionKind.powerState &&
+                  s.kind != ActivitySessionKind.afkIdle &&
+                  s.durationSeconds >= 60,
+            )
+            .toList()
+          ..sort((a, b) => a.startedAtUtc.compareTo(b.startedAtUtc));
+    if (active.isEmpty) return const [];
+
+    final clusters = <_TelemetryCluster>[];
+    for (final s in active) {
+      final category = _categoryForTelemetry(s);
+      if (clusters.isNotEmpty) {
+        final prev = clusters.last;
+        final gap = s.startedAtUtc.difference(prev.endUtc);
+        final spanIfMerged = s.endedAtUtc.difference(prev.startUtc);
+        if (prev.categoryId == category &&
+            gap <= const Duration(minutes: 15) &&
+            spanIfMerged <= const Duration(hours: 3)) {
+          prev.add(s);
+          continue;
+        }
+      }
+      clusters.add(_TelemetryCluster(categoryId: category, first: s));
+    }
+
+    final out = <_DraftBlock>[];
+    for (final c in clusters) {
+      if (c.totalSeconds < 5 * 60) continue;
+      final startLocal = c.startUtc.toLocal();
+      var endLocal = c.endUtc.toLocal();
+      if (endLocal.difference(startLocal) < const Duration(minutes: 15)) {
+        endLocal = startLocal.add(const Duration(minutes: 15));
+      }
+      out.add(
+        _DraftBlock(
+          title: c.buildTitle(),
+          startLocal: startLocal,
+          endLocal: endLocal,
+          categoryId: c.categoryId,
+          note: c.buildNote(),
+          paymentIds: const [],
+        ),
+      );
+    }
+    return out;
+  }
+
+  static String _categoryForTelemetry(DeviceActivitySession s) {
+    final hay = '${s.appId} ${s.appLabel} ${s.detailTitle ?? ''}'.toLowerCase();
+    if (hay.contains('code.exe') ||
+        hay.contains('cursor.exe') ||
+        hay.contains('devenv') ||
+        hay.contains('idea64') ||
+        hay.contains('terminal') ||
+        hay.contains('powershell') ||
+        hay.contains('cmd.exe') ||
+        hay.contains('slack') ||
+        hay.contains('notion') ||
+        hay.contains('flutter') ||
+        hay.contains('개발')) {
+      return 'cat_work';
+    }
+    if (hay.contains('league of legends') ||
+        hay.contains('valorant') ||
+        hay.contains('steam') ||
+        hay.contains('youtube') ||
+        hay.contains('netflix') ||
+        hay.contains('spotify') ||
+        hay.contains('melon') ||
+        hay.contains('discord') ||
+        s.kind == ActivitySessionKind.mediaPlayback) {
+      return 'cat_culture';
+    }
+    if (hay.contains('obsidian') ||
+        hay.contains('docs') ||
+        hay.contains('강의') ||
+        hay.contains('공부') ||
+        hay.contains('논문')) {
+      return 'cat_study';
+    }
+    return _guessCategory(hay);
   }
 
   List<_DraftBlock> _parseDraftBlocks({
@@ -621,6 +896,54 @@ class TimelineAiGenerator {
       '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 }
 
+class _TelemetryCluster {
+  _TelemetryCluster({
+    required this.categoryId,
+    required DeviceActivitySession first,
+  }) : startUtc = first.startedAtUtc,
+       endUtc = first.endedAtUtc {
+    add(first);
+  }
+
+  final String categoryId;
+  DateTime startUtc;
+  DateTime endUtc;
+  int totalSeconds = 0;
+  final Map<String, int> _appDurations = {};
+
+  void add(DeviceActivitySession s) {
+    if (s.startedAtUtc.isBefore(startUtc)) startUtc = s.startedAtUtc;
+    if (s.endedAtUtc.isAfter(endUtc)) endUtc = s.endedAtUtc;
+    totalSeconds += s.durationSeconds;
+    _appDurations[s.appLabel] =
+        (_appDurations[s.appLabel] ?? 0) + s.durationSeconds;
+  }
+
+  String buildTitle() {
+    if (categoryId == 'cat_work') return 'PC 개발·작업';
+    if (categoryId == 'cat_study') return '학습·자료 정리';
+    if (categoryId == 'cat_culture') {
+      final top = _topApp();
+      return top.isEmpty ? '여가·미디어' : '$top · 여가';
+    }
+    return _topApp().isEmpty ? '기기 활동' : _topApp();
+  }
+
+  String buildNote() {
+    final apps = _appDurations.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final names = apps.take(3).map((e) => e.key).join(', ');
+    return '기기 활동 기반 자동 묶음: $names';
+  }
+
+  String _topApp() {
+    if (_appDurations.isEmpty) return '';
+    final apps = _appDurations.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return apps.first.key;
+  }
+}
+
 class _DraftBlock {
   const _DraftBlock({
     required this.title,
@@ -643,5 +966,7 @@ final timelineAiGeneratorProvider = Provider<TimelineAiGenerator>(
   (ref) => TimelineAiGenerator(
     router: ref.watch(llmRouterProvider),
     diaryGenerator: ref.watch(diaryGeneratorProvider),
+    pcCollectorBridge: ref.watch(pcCollectorBridgeProvider),
+    browserHistoryReader: ref.watch(pcBrowserHistoryReaderProvider),
   ),
 );

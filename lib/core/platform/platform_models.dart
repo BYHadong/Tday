@@ -10,6 +10,7 @@ class MobilePermissionStatus {
     this.backgroundLocationGranted = false,
     this.locationTrackingEnabled = true,
     this.batteryOptimizationIgnored = false,
+    this.usageAccessGranted = false,
   });
 
   final bool notificationListenerEnabled;
@@ -18,6 +19,7 @@ class MobilePermissionStatus {
   final bool backgroundLocationGranted;
   final bool locationTrackingEnabled;
   final bool batteryOptimizationIgnored;
+  final bool usageAccessGranted;
 
   factory MobilePermissionStatus.fromMap(Map<String, Object?> map) {
     return MobilePermissionStatus(
@@ -32,6 +34,7 @@ class MobilePermissionStatus {
       locationTrackingEnabled: map['locationTrackingEnabled'] as bool? ?? true,
       batteryOptimizationIgnored:
           map['batteryOptimizationIgnored'] as bool? ?? false,
+      usageAccessGranted: map['usageAccessGranted'] as bool? ?? false,
     );
   }
 }

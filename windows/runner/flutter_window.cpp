@@ -71,8 +71,9 @@ std::wstring ExtensionOf(const std::wstring& name) {
 
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             bool start_minimized)
+    : project_(project), start_minimized_(start_minimized) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -282,10 +283,30 @@ bool FlutterWindow::OnCreate() {
 
         result->NotImplemented();
       });
+  pc_collector_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.byhadong.tday/pc_collector",
+          &flutter::StandardMethodCodec::GetInstance());
+  pc_collector_ = std::make_unique<PcActivityCollector>();
+  pc_collector_->Attach(GetHandle(), pc_collector_channel_.get());
+  pc_collector_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (!pc_collector_) {
+          result->NotImplemented();
+          return;
+        }
+        pc_collector_->HandleMethodCall(call, std::move(result));
+      });
+
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!start_minimized_) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -297,6 +318,12 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (pc_collector_) {
+    pc_collector_->Detach();
+    pc_collector_ = nullptr;
+  }
+  pc_collector_channel_ = nullptr;
+  storage_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -308,6 +335,17 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_CLOSE && pc_collector_ &&
+      pc_collector_->ShouldMinimizeToTrayOnClose()) {
+    ShowWindow(hwnd, SW_HIDE);
+    return 0;
+  }
+
+  if (pc_collector_ &&
+      pc_collector_->HandleWindowMessage(hwnd, message, wparam, lparam)) {
+    return 0;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

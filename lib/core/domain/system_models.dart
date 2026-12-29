@@ -298,6 +298,12 @@ class AppSettings {
     this.targetActiveMinutes = 480,
     this.sleepDetectionEnabled = false,
     this.sleepHeuristicFallbackEnabled = true,
+    this.mobileUsageTelemetryEnabled = true,
+    this.pcActivityTelemetryEnabled = true,
+    this.pcMinimizeToTrayOnClose = true,
+    this.pcLaunchAtStartup = false,
+    this.pcBrowserHistoryBackfillEnabled = false,
+    this.pcExcludedExecutables = const [],
   });
 
   final bool hasCompletedOnboarding;
@@ -321,6 +327,24 @@ class AppSettings {
   /// Allows Tier 3 overnight screen-off heuristic fallback when Tiers 1/2 are absent.
   final bool sleepHeuristicFallbackEnabled;
 
+  /// Enables retroactive Android app usage, screen/power, and media title collection.
+  final bool mobileUsageTelemetryEnabled;
+
+  /// Enables Windows hybrid foreground focus, AFK, audio, and power log collection.
+  final bool pcActivityTelemetryEnabled;
+
+  /// Hides the Windows desktop window to the system tray when clicking close (X).
+  final bool pcMinimizeToTrayOnClose;
+
+  /// Launches Tday minimized to the system tray on Windows sign-in (`HKCU\...\Run`).
+  final bool pcLaunchAtStartup;
+
+  /// Strictly opt-in read-only Chromium browser title backfill (default OFF).
+  final bool pcBrowserHistoryBackfillEnabled;
+
+  /// User-configured executable basenames excluded from PC foreground tracking.
+  final List<String> pcExcludedExecutables;
+
   AppSettings copyWith({
     bool? hasCompletedOnboarding,
     String? languageCode,
@@ -335,6 +359,12 @@ class AppSettings {
     int? targetActiveMinutes,
     bool? sleepDetectionEnabled,
     bool? sleepHeuristicFallbackEnabled,
+    bool? mobileUsageTelemetryEnabled,
+    bool? pcActivityTelemetryEnabled,
+    bool? pcMinimizeToTrayOnClose,
+    bool? pcLaunchAtStartup,
+    bool? pcBrowserHistoryBackfillEnabled,
+    List<String>? pcExcludedExecutables,
   }) {
     return AppSettings(
       hasCompletedOnboarding:
@@ -352,6 +382,18 @@ class AppSettings {
           sleepDetectionEnabled ?? this.sleepDetectionEnabled,
       sleepHeuristicFallbackEnabled:
           sleepHeuristicFallbackEnabled ?? this.sleepHeuristicFallbackEnabled,
+      mobileUsageTelemetryEnabled:
+          mobileUsageTelemetryEnabled ?? this.mobileUsageTelemetryEnabled,
+      pcActivityTelemetryEnabled:
+          pcActivityTelemetryEnabled ?? this.pcActivityTelemetryEnabled,
+      pcMinimizeToTrayOnClose:
+          pcMinimizeToTrayOnClose ?? this.pcMinimizeToTrayOnClose,
+      pcLaunchAtStartup: pcLaunchAtStartup ?? this.pcLaunchAtStartup,
+      pcBrowserHistoryBackfillEnabled:
+          pcBrowserHistoryBackfillEnabled ??
+          this.pcBrowserHistoryBackfillEnabled,
+      pcExcludedExecutables:
+          pcExcludedExecutables ?? this.pcExcludedExecutables,
     );
   }
 
@@ -368,6 +410,12 @@ class AppSettings {
     'targetActiveMinutes': targetActiveMinutes,
     'sleepDetectionEnabled': sleepDetectionEnabled,
     'sleepHeuristicFallbackEnabled': sleepHeuristicFallbackEnabled,
+    'mobileUsageTelemetryEnabled': mobileUsageTelemetryEnabled,
+    'pcActivityTelemetryEnabled': pcActivityTelemetryEnabled,
+    'pcMinimizeToTrayOnClose': pcMinimizeToTrayOnClose,
+    'pcLaunchAtStartup': pcLaunchAtStartup,
+    'pcBrowserHistoryBackfillEnabled': pcBrowserHistoryBackfillEnabled,
+    'pcExcludedExecutables': pcExcludedExecutables,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
@@ -387,5 +435,18 @@ class AppSettings {
     sleepDetectionEnabled: json['sleepDetectionEnabled'] as bool? ?? false,
     sleepHeuristicFallbackEnabled:
         json['sleepHeuristicFallbackEnabled'] as bool? ?? true,
+    mobileUsageTelemetryEnabled:
+        json['mobileUsageTelemetryEnabled'] as bool? ?? true,
+    pcActivityTelemetryEnabled:
+        json['pcActivityTelemetryEnabled'] as bool? ?? true,
+    pcMinimizeToTrayOnClose: json['pcMinimizeToTrayOnClose'] as bool? ?? true,
+    pcLaunchAtStartup: json['pcLaunchAtStartup'] as bool? ?? false,
+    pcBrowserHistoryBackfillEnabled:
+        json['pcBrowserHistoryBackfillEnabled'] as bool? ?? false,
+    pcExcludedExecutables:
+        (json['pcExcludedExecutables'] as List<Object?>?)
+            ?.whereType<String>()
+            .toList(growable: false) ??
+        const [],
   );
 }

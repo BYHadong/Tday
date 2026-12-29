@@ -9,6 +9,8 @@ export 'local_vault_storage.dart';
 export 'oauth/authorized_client.dart';
 export 'oauth/oauth_session.dart';
 export 'payment_notification_parser.dart';
+export 'pc_browser_history_reader.dart';
+export 'pc_collector_bridge.dart';
 export 'platform_file_service.dart';
 export 'platform_models.dart';
 export 'secret_store.dart';

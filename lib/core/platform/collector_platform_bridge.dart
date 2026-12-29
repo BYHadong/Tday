@@ -101,6 +101,21 @@ abstract interface class CollectorPlatformBridge {
     required int startUtcMs,
     required int endUtcMs,
   });
+
+  /// Returns `true` if Android Usage Access (`PACKAGE_USAGE_STATS`) is granted.
+  Future<bool> hasUsageAccessPermission();
+
+  /// Opens Android Usage Access settings screen.
+  Future<bool> openUsageAccessSettings();
+
+  /// Queries retroactive Android app usage and screen/power sessions.
+  Future<List<Map<String, Object?>>> queryUsageSessions({
+    required int startUtcMs,
+    required int endUtcMs,
+  });
+
+  /// Drains queued Android media playback sessions captured via NotificationListener.
+  Future<List<Map<String, Object?>>> drainMediaSessions();
 }
 
 /// MethodChannel-backed [CollectorPlatformBridge] for Android.
@@ -483,6 +498,50 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
     }
   }
 
+  @override
+  Future<bool> hasUsageAccessPermission() =>
+      _invokeBool('hasUsageAccessPermission');
+
+  @override
+  Future<bool> openUsageAccessSettings() async {
+    externalActivity.expectReturn();
+    return _invokeBool('openUsageAccessSettings');
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> queryUsageSessions({
+    required int startUtcMs,
+    required int endUtcMs,
+  }) async {
+    try {
+      final raw = await _channel.invokeListMethod<Map<Object?, Object?>>(
+        'queryUsageSessions',
+        {'startUtcMs': startUtcMs, 'endUtcMs': endUtcMs},
+      );
+      if (raw == null) return const [];
+      return raw.map(_stringKeyMap).toList(growable: false);
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> drainMediaSessions() async {
+    try {
+      final raw = await _channel.invokeListMethod<Map<Object?, Object?>>(
+        'drainMediaSessions',
+      );
+      if (raw == null) return const [];
+      return raw.map(_stringKeyMap).toList(growable: false);
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
   Future<bool> _invokeBool(String method) async {
     try {
       final result = await _channel.invokeMethod<bool>(method);
@@ -597,6 +656,7 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
       backgroundLocationGranted: _backgroundLocationGranted,
       locationTrackingEnabled: _locationTrackingEnabled,
       batteryOptimizationIgnored: _batteryOptimizationIgnored,
+      usageAccessGranted: _usageAccessGranted,
     );
   }
 
@@ -826,5 +886,47 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
     return _sleepCandidates
         .where((c) => c.overlaps(s, e))
         .toList(growable: false);
+  }
+
+  bool _usageAccessGranted = false;
+  final List<Map<String, Object?>> _usageSessions = [];
+  final List<Map<String, Object?>> _mediaSessions = [];
+
+  void setUsageAccessGranted(bool granted) => _usageAccessGranted = granted;
+
+  void seedUsageSessions(Iterable<Map<String, Object?>> sessions) {
+    _usageSessions.addAll(sessions.map(Map<String, Object?>.from));
+  }
+
+  void seedMediaSessions(Iterable<Map<String, Object?>> sessions) {
+    _mediaSessions.addAll(sessions.map(Map<String, Object?>.from));
+  }
+
+  @override
+  Future<bool> hasUsageAccessPermission() async => _usageAccessGranted;
+
+  @override
+  Future<bool> openUsageAccessSettings() async => true;
+
+  @override
+  Future<List<Map<String, Object?>>> queryUsageSessions({
+    required int startUtcMs,
+    required int endUtcMs,
+  }) async {
+    if (!_usageAccessGranted) return const [];
+    return _usageSessions
+        .where((s) {
+          final start = (s['startedAtUtcMs'] as num?)?.toInt() ?? 0;
+          final end = (s['endedAtUtcMs'] as num?)?.toInt() ?? start;
+          return end >= startUtcMs && start <= endUtcMs;
+        })
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> drainMediaSessions() async {
+    final out = List<Map<String, Object?>>.unmodifiable(_mediaSessions);
+    _mediaSessions.clear();
+    return out;
   }
 }

@@ -49,6 +49,18 @@ class _FakeLocalLlmService implements LocalLlmService {
   }) async => '로컬 기록 요약 결과입니다.';
 
   @override
+  Future<String> generateStructuredText({
+    required String systemPrompt,
+    required String userPrompt,
+    Uri? endpoint,
+    bool byokConsentAccepted = false,
+    String? model,
+    bool formatJson = false,
+    double temperature = 0.3,
+    void Function(int charCount)? onTokenProgress,
+  }) async => '{"blocks":[]}';
+
+  @override
   Future<String> generateThreeAxisSummary({
     required List<String> contextItems,
     Uri? endpoint,

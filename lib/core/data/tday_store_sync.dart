@@ -544,6 +544,40 @@ abstract final class TdayStoreSyncHelper {
     return accepted;
   }
 
+  /// Merges incoming [DeviceActivitySession] records by `(id, updatedAtUtc)`.
+  static int mergeDeviceActivitySessions({
+    required List<DeviceActivitySession> local,
+    required Object? raw,
+  }) {
+    if (raw is! List) return 0;
+    var accepted = 0;
+    for (final item in raw.whereType<Map<String, Object?>>()) {
+      final incoming = DeviceActivitySession.fromJson(item);
+      if (incoming.id.isEmpty || incoming.appId.isEmpty) continue;
+      final idx = local.indexWhere(
+        (s) =>
+            s.id == incoming.id ||
+            (s.devicePlatform == incoming.devicePlatform &&
+                s.kind == incoming.kind &&
+                s.appId.toLowerCase() == incoming.appId.toLowerCase() &&
+                s.startedAtUtc == incoming.startedAtUtc),
+      );
+      if (idx < 0) {
+        local.add(incoming);
+        accepted++;
+        continue;
+      }
+      final existing = local[idx];
+      if ((incoming.isDeleted && !existing.isDeleted) ||
+          _isIncomingNewer(incoming.updatedAtUtc, existing.updatedAtUtc) ||
+          incoming.endedAtUtc.isAfter(existing.endedAtUtc)) {
+        local[idx] = incoming.copyWith(id: existing.id);
+        accepted++;
+      }
+    }
+    return accepted;
+  }
+
   static bool _isIncomingNewer(DateTime? incoming, DateTime? existing) {
     if (incoming == null) return false;
     if (existing == null) return true;

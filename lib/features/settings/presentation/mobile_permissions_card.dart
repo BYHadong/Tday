@@ -99,6 +99,11 @@ class _MobilePermissionsSectionCardState
     await _refresh();
   }
 
+  Future<void> _openUsageAccessSettings() async {
+    await _bridge.openUsageAccessSettings();
+    await _refresh();
+  }
+
   Future<void> _requestLocation() async {
     final fg = await _bridge.requestLocationPermission(backgroundOnly: false);
     if (fg) {
@@ -291,6 +296,62 @@ class _MobilePermissionsSectionCardState
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: _openRulesModal,
+            ),
+            const Divider(height: 1),
+            Consumer(
+              builder: (context, ref, _) {
+                final store = ref.watch(tdayStoreProvider);
+                final usageEnabled =
+                    store.appSettings.mobileUsageTelemetryEnabled;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SwitchListTile(
+                      key: const ValueKey('mobile_usage_telemetry_toggle'),
+                      contentPadding: EdgeInsets.zero,
+                      secondary: Icon(
+                        Icons.query_stats_outlined,
+                        color: usageEnabled ? cs.primary : cs.onSurfaceVariant,
+                      ),
+                      title: const Text('모바일 앱 사용·화면 기록 수집'),
+                      subtitle: const Text(
+                        '앱이 꺼져 있어도 OS 사용 기록·화면 켜짐/꺼짐·미디어 재생 제목을 안전하게 수집합니다.',
+                      ),
+                      value: usageEnabled,
+                      onChanged: (v) => store.updateAppSettings(
+                        store.appSettings.copyWith(
+                          mobileUsageTelemetryEnabled: v,
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: TdaySpace.s8),
+                      child: Wrap(
+                        spacing: TdaySpace.s8,
+                        runSpacing: TdaySpace.s4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _StatusPill(
+                            label: _status.usageAccessGranted ? '허용됨' : '권한 필요',
+                            color: _status.usageAccessGranted
+                                ? tday.success
+                                : cs.onSurfaceVariant,
+                          ),
+                          OutlinedButton.icon(
+                            key: const ValueKey('usage_access_settings_btn'),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: _openUsageAccessSettings,
+                            icon: const Icon(Icons.apps_outlined, size: 16),
+                            label: const Text('사용정보 접근 권한 허용'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             const Divider(height: 1),
             Consumer(

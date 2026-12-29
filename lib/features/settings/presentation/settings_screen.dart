@@ -14,6 +14,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import '../../integrations/data/integration_settings.dart';
 import 'mobile_permissions_card.dart';
+import 'pc_telemetry_settings_card.dart';
 
 /// SCR-010: Settings, theme/language, local encrypted backup, and data wipe.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -247,6 +248,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (!_isDesktopPlatform) ...[
                       const SizedBox(height: TdaySpace.s16),
                       const MobilePermissionsSectionCard(),
+                    ],
+                    if (_isDesktopPlatform) ...[
+                      const SizedBox(height: TdaySpace.s16),
+                      const PcTelemetrySettingsCard(),
                     ],
                     const SizedBox(height: TdaySpace.s16),
                     _PrivacyBackupSection(

@@ -161,7 +161,7 @@ void main() {
 
         await tester.pumpTday(
           store: TdayStore(seed: false),
-          _wrap(const SettingsScreen(), size: size),
+          _wrap(SettingsScreen(key: ValueKey('mob_$size')), size: size),
         );
         await tester.pumpAndSettle();
 
@@ -176,9 +176,13 @@ void main() {
           150,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.ensureVisible(find.text('결제 알림 수집 규칙 및 채널'));
+        final rulesFinder = find.text('결제 알림 수집 규칙 및 채널');
+        await Scrollable.ensureVisible(
+          tester.element(rulesFinder),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('결제 알림 수집 규칙 및 채널'));
+        await tester.tap(rulesFinder);
         await tester.pumpAndSettle();
 
         expect(find.text('결제 알림 수집 규칙'), findsOneWidget);
@@ -206,7 +210,7 @@ void main() {
 
         await tester.pumpTday(
           store: TdayStore(seed: false),
-          _wrap(const SettingsScreen(), size: size),
+          _wrap(SettingsScreen(key: ValueKey('desk_$size')), size: size),
         );
         await tester.pumpAndSettle();
 

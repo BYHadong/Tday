@@ -505,6 +505,35 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "hasUsageAccessPermission" -> {
+                    result.success(TdayUsageStatsCollector.hasUsageAccess(applicationContext))
+                }
+
+                "openUsageAccessSettings" -> {
+                    result.success(TdayUsageStatsCollector.openUsageAccessSettings(this))
+                }
+
+                "queryUsageSessions" -> {
+                    val startUtcMs = call.argument<Number>("startUtcMs")?.toLong()
+                        ?: (System.currentTimeMillis() - 48L * 60L * 60L * 1000L)
+                    val endUtcMs = call.argument<Number>("endUtcMs")?.toLong()
+                        ?: System.currentTimeMillis()
+                    activityScope.launch {
+                        val sessions = withContext(Dispatchers.IO) {
+                            TdayUsageStatsCollector.queryUsageSessions(
+                                applicationContext,
+                                startUtcMs,
+                                endUtcMs,
+                            )
+                        }
+                        result.success(sessions)
+                    }
+                }
+
+                "drainMediaSessions" -> {
+                    result.success(TdayNotificationListenerService.drainMediaSessions(applicationContext))
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -619,7 +648,8 @@ class MainActivity : FlutterActivity() {
             "foregroundLocationGranted" to TdayLocationDwellTracker.hasForegroundLocationPermission(this),
             "backgroundLocationGranted" to TdayLocationDwellTracker.hasBackgroundLocationPermission(this),
             "locationTrackingEnabled" to TdayLocationDwellTracker.isEnabled(applicationContext),
-            "batteryOptimizationIgnored" to isIgnoringBatteryOptimizations()
+            "batteryOptimizationIgnored" to isIgnoringBatteryOptimizations(),
+            "usageAccessGranted" to TdayUsageStatsCollector.hasUsageAccess(applicationContext)
         )
     }
 

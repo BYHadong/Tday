@@ -74,6 +74,7 @@ class TdayStore extends ChangeNotifier {
   final List<RagChunk> _ragChunks = [];
   final List<Reservation> _reservations = [];
   final List<LocationVisit> _locationVisits = [];
+  final List<DeviceActivitySession> _deviceActivitySessions = [];
   final List<SleepCandidate> _pendingSleepCandidates = [];
   final Set<String> _dismissedSleepCandidateIds = {};
   final Map<String, bool> _reminderEnabled = {};
@@ -508,7 +509,76 @@ class TdayStore extends ChangeNotifier {
   List<Reservation> get reservations =>
       List.unmodifiable(_reservations.where((r) => !r.isDeleted));
   List<LocationVisit> get locationVisits => List.unmodifiable(_locationVisits);
+  List<DeviceActivitySession> get deviceActivitySessions =>
+      List.unmodifiable(_deviceActivitySessions.where((s) => !s.isDeleted));
   Map<String, bool> get reminderOverrides => Map.unmodifiable(_reminderEnabled);
+
+  /// Returns non-deleted [DeviceActivitySession] records intersecting [localDayStart].
+  List<DeviceActivitySession> deviceActivitySessionsForDate(
+    DateTime localDayStart,
+  ) {
+    final dayStart = DateTime(
+      localDayStart.year,
+      localDayStart.month,
+      localDayStart.day,
+    );
+    final dayEnd = dayStart.add(const Duration(days: 1));
+    final list = _deviceActivitySessions.where((s) {
+      if (s.isDeleted) return false;
+      final localStart = s.startedAtUtc.toLocal();
+      final localEnd = s.endedAtUtc.toLocal();
+      if (s.kind == ActivitySessionKind.powerState) {
+        return !localStart.isBefore(dayStart) && localStart.isBefore(dayEnd);
+      }
+      return localEnd.isAfter(dayStart) && localStart.isBefore(dayEnd);
+    }).toList();
+    list.sort((a, b) => a.startedAtUtc.compareTo(b.startedAtUtc));
+    return List.unmodifiable(list);
+  }
+
+  /// Idempotently upserts coalesced [DeviceActivitySession] records and returns
+  /// the number of inserted or updated entries.
+  int upsertDeviceActivitySessions(Iterable<DeviceActivitySession> sessions) {
+    var changedCount = 0;
+    for (final incoming in sessions) {
+      if (incoming.id.isEmpty || incoming.appId.isEmpty) continue;
+      final idx = _deviceActivitySessions.indexWhere(
+        (s) =>
+            s.id == incoming.id ||
+            (s.devicePlatform == incoming.devicePlatform &&
+                s.kind == incoming.kind &&
+                s.appId.toLowerCase() == incoming.appId.toLowerCase() &&
+                s.startedAtUtc == incoming.startedAtUtc),
+      );
+      if (idx < 0) {
+        _deviceActivitySessions.add(incoming);
+        changedCount++;
+        continue;
+      }
+      final existing = _deviceActivitySessions[idx];
+      final shouldReplace =
+          incoming.updatedAtUtc.isAfter(existing.updatedAtUtc) ||
+          incoming.endedAtUtc.isAfter(existing.endedAtUtc) ||
+          (incoming.isDeleted && !existing.isDeleted) ||
+          (existing.detailTitle == null && incoming.detailTitle != null);
+      if (shouldReplace && existing != incoming) {
+        _deviceActivitySessions[idx] = incoming.copyWith(id: existing.id);
+        changedCount++;
+      }
+    }
+    if (changedCount > 0) _commit();
+    return changedCount;
+  }
+
+  /// Removes [DeviceActivitySession] entries older than [retainDays].
+  int pruneOldDeviceActivitySessions({int retainDays = 30}) {
+    final cutoff = _clock().toUtc().subtract(Duration(days: retainDays));
+    final before = _deviceActivitySessions.length;
+    _deviceActivitySessions.removeWhere((s) => s.endedAtUtc.isBefore(cutoff));
+    final removed = before - _deviceActivitySessions.length;
+    if (removed > 0) _commit();
+    return removed;
+  }
 
   Map<String, Category> get categoriesById => {
     for (final c in _categories) c.id: c,
@@ -587,6 +657,7 @@ class TdayStore extends ChangeNotifier {
       ..clear()
       ..addAll(TdaySeedData.reservations(now));
     _locationVisits.clear();
+    _deviceActivitySessions.clear();
     _reminderEnabled.clear();
     if (notify) _commit();
   }
@@ -608,6 +679,7 @@ class TdayStore extends ChangeNotifier {
     _ragChunks.clear();
     _reservations.clear();
     _locationVisits.clear();
+    _deviceActivitySessions.clear();
     _reminderEnabled.clear();
     _tombstones.clear();
     _dailyDiaries.clear();
@@ -1912,6 +1984,9 @@ class TdayStore extends ChangeNotifier {
     'voiceTranscripts': _voiceTranscripts.map((s) => s.toJson()).toList(),
     'rawNotifications': _rawNotifications.map((n) => n.toJson()).toList(),
     'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
+    'deviceActivitySessions': _deviceActivitySessions
+        .map((s) => s.toJson())
+        .toList(),
     'reminderEnabled': _reminderEnabled,
     'knownGoogleCalendars': _knownGoogleCalendars
         .map((c) => c.toJson())
@@ -2106,6 +2181,11 @@ class TdayStore extends ChangeNotifier {
       }
     }
 
+    acceptedCount += TdayStoreSyncHelper.mergeDeviceActivitySessions(
+      local: _deviceActivitySessions,
+      raw: payload['deviceActivitySessions'],
+    );
+
     final remRaw = payload['reminderEnabled'];
     if (remRaw is Map) {
       for (final entry in remRaw.entries) {
@@ -2199,6 +2279,9 @@ class TdayStore extends ChangeNotifier {
     'ragChunks': _ragChunks.map((r) => r.toJson()).toList(),
     'reservations': _reservations.map((r) => r.toJson()).toList(),
     'locationVisits': _locationVisits.map((v) => v.toJson()).toList(),
+    'deviceActivitySessions': _deviceActivitySessions
+        .map((s) => s.toJson())
+        .toList(),
     'pendingSleepCandidates': _pendingSleepCandidates
         .map((c) => c.toJson())
         .toList(),
@@ -2385,6 +2468,16 @@ class TdayStore extends ChangeNotifier {
         ..addAll(
           visitsRaw.whereType<Map<String, Object?>>().map(
             LocationVisit.fromJson,
+          ),
+        );
+    }
+    final telemetryRaw = json['deviceActivitySessions'];
+    if (telemetryRaw is List) {
+      _deviceActivitySessions
+        ..clear()
+        ..addAll(
+          telemetryRaw.whereType<Map<String, Object?>>().map(
+            DeviceActivitySession.fromJson,
           ),
         );
     }

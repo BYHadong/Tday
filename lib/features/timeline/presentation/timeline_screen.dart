@@ -64,41 +64,73 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   }
 
   Future<void> _runAiTimelineGeneration() async {
+    await ref
+        .read(timelineAiGeneratorProvider)
+        .refreshLocalTelemetryForDate(
+          store: _store,
+          localDate: _selectedDayStart,
+        );
+    if (!mounted) return;
+    final counts = TimelineAiGenerator.countSourcesForDate(
+      store: _store,
+      localDate: _selectedDayStart,
+    );
     var includeDiary = true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('AI 타임라인 자동 작성'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '음성 전사·방문 장소·결제 알림·메모를 바탕으로 AI 초안 일과를 자동 생성합니다. 직접 수정한 일과는 보존됩니다.',
+        builder: (ctx, setDlgState) {
+          final cs = Theme.of(ctx).colorScheme;
+          final tt = Theme.of(ctx).textTheme;
+          return AlertDialog(
+            title: const Text('AI 타임라인 자동 작성'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '음성 전사·기기 활동·방문 장소·결제 알림·메모를 바탕으로 AI 초안 일과를 자동 생성합니다. 직접 수정한 일과는 보존됩니다.',
+                ),
+                const SizedBox(height: TdaySpace.s12),
+                Container(
+                  key: const ValueKey('timeline_ai_source_summary'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(TdaySpace.s12),
+                  decoration: BoxDecoration(
+                    color: cs.primaryContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(TdayRadius.md),
+                  ),
+                  child: Text(
+                    counts.toKoreanSummary(),
+                    style: tt.labelMedium?.tabular.copyWith(
+                      color: cs.onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: TdaySpace.s8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: includeDiary,
+                  title: const Text('일기도 함께 작성'),
+                  subtitle: const Text('타임라인 생성 후 오늘의 일기도 자동 갱신'),
+                  onChanged: (v) => setDlgState(() => includeDiary = v ?? true),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('취소'),
               ),
-              const SizedBox(height: TdaySpace.s8),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: includeDiary,
-                title: const Text('일기도 함께 작성'),
-                subtitle: const Text('타임라인 생성 후 오늘의 일기도 자동 갱신'),
-                onChanged: (v) => setDlgState(() => includeDiary = v ?? true),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.auto_awesome, size: 16),
+                label: const Text('작성 시작'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('취소'),
-            ),
-            FilledButton.icon(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              icon: const Icon(Icons.auto_awesome, size: 16),
-              label: const Text('작성 시작'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     if (confirmed != true || !mounted) return;

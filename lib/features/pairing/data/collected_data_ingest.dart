@@ -1,6 +1,7 @@
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/platform/platform.dart';
+import '../../../core/services/telemetry_session_coalescer.dart';
 
 /// Moves notifications and visits queued by the native collector into the
 /// store and turns payment notifications into AI-draft [PaymentLog]s that
@@ -74,6 +75,103 @@ Future<void> ingestCollectedData(
       store.upsertVoiceChunk(incoming);
     }
   }
+
+  await _ingestMobileUsageTelemetry(store, bridge);
+}
+
+Future<void> _ingestMobileUsageTelemetry(
+  TdayStore store,
+  CollectorPlatformBridge bridge,
+) async {
+  if (!store.appSettings.mobileUsageTelemetryEnabled) return;
+  final now = DateTime.now().toUtc();
+  final startMs = now
+      .subtract(const Duration(hours: 48))
+      .millisecondsSinceEpoch;
+  final endMs = now.millisecondsSinceEpoch;
+  final collected = <DeviceActivitySession>[];
+
+  if (await bridge.hasUsageAccessPermission()) {
+    final rawUsage = await bridge.queryUsageSessions(
+      startUtcMs: startMs,
+      endUtcMs: endMs,
+    );
+    for (final map in rawUsage) {
+      final session = _usageMapToSession(map, now);
+      if (session != null) collected.add(session);
+    }
+  }
+
+  final rawMedia = await bridge.drainMediaSessions();
+  for (final map in rawMedia) {
+    final pkg = (map['packageName'] as String? ?? '').trim();
+    if (pkg.isEmpty) continue;
+    final label = (map['appLabel'] as String? ?? pkg).trim();
+    final title = (map['mediaTitle'] as String? ?? '').trim();
+    final sMs = (map['startedAtUtcMs'] as num?)?.toInt();
+    if (sMs == null) continue;
+    final eMs = (map['endedAtUtcMs'] as num?)?.toInt() ?? sMs;
+    final startUtc = DateTime.fromMillisecondsSinceEpoch(sMs, isUtc: true);
+    final rawEndUtc = DateTime.fromMillisecondsSinceEpoch(eMs, isUtc: true);
+    final endUtc = rawEndUtc.isBefore(startUtc) ? startUtc : rawEndUtc;
+    collected.add(
+      DeviceActivitySession(
+        id: DeviceActivitySession.buildDeterministicId(
+          devicePlatform: DevicePlatform.android,
+          kind: ActivitySessionKind.mediaPlayback,
+          appId: pkg,
+          startedAtUtc: startUtc,
+        ),
+        devicePlatform: DevicePlatform.android,
+        kind: ActivitySessionKind.mediaPlayback,
+        appId: pkg,
+        appLabel: label.isEmpty ? pkg : label,
+        detailTitle: title.isEmpty ? null : title,
+        startedAtUtc: startUtc,
+        endedAtUtc: endUtc,
+        updatedAtUtc: now,
+      ),
+    );
+  }
+
+  if (collected.isEmpty) return;
+  final coalesced = TelemetrySessionCoalescer.coalesce(collected);
+  store.upsertDeviceActivitySessions(coalesced);
+  store.pruneOldDeviceActivitySessions(retainDays: 30);
+}
+
+DeviceActivitySession? _usageMapToSession(
+  Map<String, Object?> map,
+  DateTime nowUtc,
+) {
+  final appId = (map['appId'] as String? ?? '').trim();
+  final sMs = (map['startedAtUtcMs'] as num?)?.toInt();
+  if (appId.isEmpty || sMs == null) return null;
+  final eMs = (map['endedAtUtcMs'] as num?)?.toInt() ?? sMs;
+  final startUtc = DateTime.fromMillisecondsSinceEpoch(sMs, isUtc: true);
+  final rawEndUtc = DateTime.fromMillisecondsSinceEpoch(eMs, isUtc: true);
+  final endUtc = rawEndUtc.isBefore(startUtc) ? startUtc : rawEndUtc;
+  final kind = ActivitySessionKind.fromName(map['kind'] as String?);
+  final appLabel = (map['appLabel'] as String? ?? appId).trim();
+  final detailTitle = (map['detailTitle'] as String?)?.trim();
+  return DeviceActivitySession(
+    id: DeviceActivitySession.buildDeterministicId(
+      devicePlatform: DevicePlatform.android,
+      kind: kind,
+      appId: appId,
+      startedAtUtc: startUtc,
+    ),
+    devicePlatform: DevicePlatform.android,
+    kind: kind,
+    appId: appId,
+    appLabel: appLabel.isEmpty ? appId : appLabel,
+    detailTitle: (detailTitle == null || detailTitle.isEmpty)
+        ? null
+        : detailTitle,
+    startedAtUtc: startUtc,
+    endedAtUtc: endUtc,
+    updatedAtUtc: nowUtc,
+  );
 }
 
 void _draftPaymentsFromNotifications(

@@ -8,6 +8,7 @@ import '../core/logging/structured_file_logger.dart';
 import '../core/platform/cloud_backup/cloud_backup_providers.dart';
 import '../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../core/platform/platform.dart';
+import '../core/services/telemetry_session_coalescer.dart';
 import '../features/pairing/data/collected_data_ingest.dart';
 import '../features/pairing/data/lan_client_controller.dart';
 import '../features/pairing/data/lan_hub_controller.dart';
@@ -31,6 +32,7 @@ class TdayApp extends ConsumerStatefulWidget {
 
 class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
   StreamSubscription<String>? _watchChunkSub;
+  StreamSubscription<bool>? _trayTrackingSub;
 
   @override
   void initState() {
@@ -39,7 +41,40 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
     // A PC is the LAN hub while Tday runs, so a paired phone can sync any
     // time, not only while the pairing screen is open.
     if (ref.read(lanRoleProvider) == LanRole.hub) {
-      Future.microtask(() => ref.read(lanHubProvider.notifier).start());
+      Future.microtask(() async {
+        unawaited(ref.read(lanHubProvider.notifier).start());
+        final pcBridge = ref.read(pcCollectorBridgeProvider);
+        final store = ref.read(tdayStoreProvider);
+        final s = store.appSettings;
+        await pcBridge.configure(
+          trackingEnabled: s.pcActivityTelemetryEnabled,
+          minimizeToTrayOnClose: s.pcMinimizeToTrayOnClose,
+          excludedExecutables: s.pcExcludedExecutables,
+        );
+        _trayTrackingSub = pcBridge.onTrackingToggledFromTray.listen((enabled) {
+          store.updateAppSettings(
+            store.appSettings.copyWith(pcActivityTelemetryEnabled: enabled),
+          );
+        });
+        if (s.pcActivityTelemetryEnabled) {
+          final now = DateTime.now().toUtc();
+          final powerEvents = await pcBridge.queryPowerEvents(
+            startUtcMs: now
+                .subtract(const Duration(hours: 48))
+                .millisecondsSinceEpoch,
+            endUtcMs: now.millisecondsSinceEpoch,
+          );
+          final queued = await pcBridge.drainPcActivitySessions();
+          final coalesced = TelemetrySessionCoalescer.coalesce([
+            ...powerEvents,
+            ...queued,
+          ]);
+          if (coalesced.isNotEmpty) {
+            store.upsertDeviceActivitySessions(coalesced);
+            store.pruneOldDeviceActivitySessions(retainDays: 30);
+          }
+        }
+      });
     } else if (ref.read(lanRoleProvider) == LanRole.client) {
       final bridge = ref.read(collectorBridgeProvider);
       _watchChunkSub = bridge.onWatchVoiceChunkReceived.listen((_) {
@@ -62,6 +97,7 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _watchChunkSub?.cancel();
+    _trayTrackingSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
