@@ -301,7 +301,8 @@ class AppSettings {
     this.mobileUsageTelemetryEnabled = true,
     this.pcActivityTelemetryEnabled = true,
     this.pcMinimizeToTrayOnClose = true,
-    this.pcLaunchAtStartup = false,
+    this.pcLaunchAtStartup = true,
+    this.pcLaunchAtStartupConfigured = false,
     this.pcBrowserHistoryBackfillEnabled = false,
     this.pcExcludedExecutables = const [],
   });
@@ -339,6 +340,10 @@ class AppSettings {
   /// Launches Tday minimized to the system tray on Windows sign-in (`HKCU\...\Run`).
   final bool pcLaunchAtStartup;
 
+  /// Tracks whether the user explicitly toggled [pcLaunchAtStartup].
+  /// Legacy vaults without this flag auto-upgrade to `true` once.
+  final bool pcLaunchAtStartupConfigured;
+
   /// Strictly opt-in read-only Chromium browser title backfill (default OFF).
   final bool pcBrowserHistoryBackfillEnabled;
 
@@ -363,6 +368,7 @@ class AppSettings {
     bool? pcActivityTelemetryEnabled,
     bool? pcMinimizeToTrayOnClose,
     bool? pcLaunchAtStartup,
+    bool? pcLaunchAtStartupConfigured,
     bool? pcBrowserHistoryBackfillEnabled,
     List<String>? pcExcludedExecutables,
   }) {
@@ -389,6 +395,8 @@ class AppSettings {
       pcMinimizeToTrayOnClose:
           pcMinimizeToTrayOnClose ?? this.pcMinimizeToTrayOnClose,
       pcLaunchAtStartup: pcLaunchAtStartup ?? this.pcLaunchAtStartup,
+      pcLaunchAtStartupConfigured:
+          pcLaunchAtStartupConfigured ?? this.pcLaunchAtStartupConfigured,
       pcBrowserHistoryBackfillEnabled:
           pcBrowserHistoryBackfillEnabled ??
           this.pcBrowserHistoryBackfillEnabled,
@@ -414,39 +422,47 @@ class AppSettings {
     'pcActivityTelemetryEnabled': pcActivityTelemetryEnabled,
     'pcMinimizeToTrayOnClose': pcMinimizeToTrayOnClose,
     'pcLaunchAtStartup': pcLaunchAtStartup,
+    'pcLaunchAtStartupConfigured': pcLaunchAtStartupConfigured,
     'pcBrowserHistoryBackfillEnabled': pcBrowserHistoryBackfillEnabled,
     'pcExcludedExecutables': pcExcludedExecutables,
   };
 
-  factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
-    hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
-    languageCode: json['languageCode'] as String? ?? 'ko',
-    pinCodeHash: json['pinCodeHash'] as String?,
-    isAppLockEnabled: json['isAppLockEnabled'] as bool? ?? false,
-    backupDirPath: json['backupDirPath'] as String? ?? '',
-    backupRetainCount: json['backupRetainCount'] as int? ?? 0,
-    isLanConnected: json['isLanConnected'] as bool? ?? false,
-    isVaultInitialized: json['isVaultInitialized'] as bool? ?? false,
-    localDeviceId: json['localDeviceId'] as String? ?? '',
-    targetActiveMinutes: (json['targetActiveMinutes'] as int? ?? 480).clamp(
-      60,
-      1440,
-    ),
-    sleepDetectionEnabled: json['sleepDetectionEnabled'] as bool? ?? false,
-    sleepHeuristicFallbackEnabled:
-        json['sleepHeuristicFallbackEnabled'] as bool? ?? true,
-    mobileUsageTelemetryEnabled:
-        json['mobileUsageTelemetryEnabled'] as bool? ?? true,
-    pcActivityTelemetryEnabled:
-        json['pcActivityTelemetryEnabled'] as bool? ?? true,
-    pcMinimizeToTrayOnClose: json['pcMinimizeToTrayOnClose'] as bool? ?? true,
-    pcLaunchAtStartup: json['pcLaunchAtStartup'] as bool? ?? false,
-    pcBrowserHistoryBackfillEnabled:
-        json['pcBrowserHistoryBackfillEnabled'] as bool? ?? false,
-    pcExcludedExecutables:
-        (json['pcExcludedExecutables'] as List<Object?>?)
-            ?.whereType<String>()
-            .toList(growable: false) ??
-        const [],
-  );
+  factory AppSettings.fromJson(Map<String, Object?> json) {
+    final launchConfigured =
+        json['pcLaunchAtStartupConfigured'] as bool? ?? false;
+    return AppSettings(
+      hasCompletedOnboarding: json['hasCompletedOnboarding'] as bool? ?? false,
+      languageCode: json['languageCode'] as String? ?? 'ko',
+      pinCodeHash: json['pinCodeHash'] as String?,
+      isAppLockEnabled: json['isAppLockEnabled'] as bool? ?? false,
+      backupDirPath: json['backupDirPath'] as String? ?? '',
+      backupRetainCount: json['backupRetainCount'] as int? ?? 0,
+      isLanConnected: json['isLanConnected'] as bool? ?? false,
+      isVaultInitialized: json['isVaultInitialized'] as bool? ?? false,
+      localDeviceId: json['localDeviceId'] as String? ?? '',
+      targetActiveMinutes: (json['targetActiveMinutes'] as int? ?? 480).clamp(
+        60,
+        1440,
+      ),
+      sleepDetectionEnabled: json['sleepDetectionEnabled'] as bool? ?? false,
+      sleepHeuristicFallbackEnabled:
+          json['sleepHeuristicFallbackEnabled'] as bool? ?? true,
+      mobileUsageTelemetryEnabled:
+          json['mobileUsageTelemetryEnabled'] as bool? ?? true,
+      pcActivityTelemetryEnabled:
+          json['pcActivityTelemetryEnabled'] as bool? ?? true,
+      pcMinimizeToTrayOnClose: json['pcMinimizeToTrayOnClose'] as bool? ?? true,
+      pcLaunchAtStartup: launchConfigured
+          ? (json['pcLaunchAtStartup'] as bool? ?? true)
+          : true,
+      pcLaunchAtStartupConfigured: launchConfigured,
+      pcBrowserHistoryBackfillEnabled:
+          json['pcBrowserHistoryBackfillEnabled'] as bool? ?? false,
+      pcExcludedExecutables:
+          (json['pcExcludedExecutables'] as List<Object?>?)
+              ?.whereType<String>()
+              .toList(growable: false) ??
+          const [],
+    );
+  }
 }

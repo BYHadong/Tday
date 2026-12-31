@@ -146,7 +146,20 @@ function Build-Windows([string]$OutDir, [string[]]$ExtraArgs) {
   $zipPath = Join-Path $OutDir "Tday-windows-$Tag.zip"
   if (Test-Path $zipPath) { Remove-Item $zipPath -Force -ErrorAction Stop }
   Compress-Archive -Path (Join-Path $releaseDir '*') -DestinationPath $zipPath -ErrorAction Stop
-  return $zipPath
+
+  # Build self-contained per-user setup EXE (shortcuts + startup --minimized tray mode).
+  $setupPath = Join-Path $OutDir "Tday-windows-setup-$Tag.exe"
+  if (Test-Path $setupPath) { Remove-Item $setupPath -Force -ErrorAction Stop }
+  $ver = $Tag.TrimStart('v')
+  & (Join-Path $PSScriptRoot 'build_windows_installer.ps1') `
+    -ReleaseDir $releaseDir `
+    -OutputExe $setupPath `
+    -Version $ver | Out-Host
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setupPath)) {
+    Stop-Release 'build_windows_installer.ps1 failed.'
+  }
+
+  return @($setupPath, $zipPath)
 }
 
 # 1. Checks -----------------------------------------------------------------
@@ -223,9 +236,12 @@ foreach ($asset in $assets) {
   } elseif ($item.Extension -eq '.apk') {
     $fileLines += "- ``$($item.Name)``: Android용 릴리스 APK (``$size`` bytes)"
     $installLines += "- **Android**: ``$($item.Name)``를 다운로드해 설치합니다. v0.1.1 이후 버전을 설치했다면 그대로 업데이트됩니다. v0.1(디버그 서명)을 설치했다면 기존 앱을 삭제한 뒤 설치해 주세요. Play 프로텍트 경고가 뜨면 ""세부정보 더보기 → 무시하고 설치""를 선택합니다."
+  } elseif ($item.Extension -eq '.exe') {
+    $fileLines += "- ``$($item.Name)``: Windows 10/11 (x64) 설치 프로그램 (``$size`` bytes)"
+    $installLines += "- **Windows 설치 파일 (권장)**: ``$($item.Name)``을 실행하면 시작 메뉴/바탕화면 바로가기와 **Windows 시작 시 백그라운드(트레이) 자동 실행**이 한 번에 설정됩니다. SmartScreen 경고가 뜨면 ""추가 정보 → 실행""을 선택합니다."
   } else {
     $fileLines += "- ``$($item.Name)``: Windows 10/11 (x64) 포터블 릴리스 (``$size`` bytes)"
-    $installLines += "- **Windows (10/11 x64)**: ``$($item.Name)``의 압축을 **전체 해제**한 뒤 폴더 안의 ``tday.exe``를 실행합니다. (``flutter_windows.dll``과 ``data/`` 폴더가 같은 위치에 있어야 합니다.) SmartScreen 경고가 뜨면 ""추가 정보 → 실행""을 선택합니다."
+    $installLines += "- **Windows 포터블 (무설치)**: ``$($item.Name)``의 압축을 **전체 해제**한 뒤 폴더 안의 ``tday.exe``를 실행합니다. (``flutter_windows.dll``과 ``data/`` 폴더가 같은 위치에 있어야 합니다.)"
   }
 }
 

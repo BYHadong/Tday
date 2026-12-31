@@ -40,10 +40,13 @@ class _PcTelemetrySettingsCardState
   Future<void> _syncStartupFlag() async {
     final registered = await _bridge.isLaunchAtStartupEnabled();
     if (!mounted) return;
-    if (registered != _store.appSettings.pcLaunchAtStartup) {
-      _store.updateAppSettings(
-        _store.appSettings.copyWith(pcLaunchAtStartup: registered),
-      );
+    final s = _store.appSettings;
+    if (!s.pcLaunchAtStartupConfigured && s.pcLaunchAtStartup && !registered) {
+      await _bridge.setLaunchAtStartup(true);
+      return;
+    }
+    if (s.pcLaunchAtStartupConfigured && registered != s.pcLaunchAtStartup) {
+      _store.updateAppSettings(s.copyWith(pcLaunchAtStartup: registered));
     }
   }
 
@@ -83,7 +86,10 @@ class _PcTelemetrySettingsCardState
       return;
     }
     _store.updateAppSettings(
-      _store.appSettings.copyWith(pcLaunchAtStartup: enabled),
+      _store.appSettings.copyWith(
+        pcLaunchAtStartup: enabled,
+        pcLaunchAtStartupConfigured: true,
+      ),
     );
     showTdaySnackBar(
       context,

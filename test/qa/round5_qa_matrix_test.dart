@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tday/core/data/data.dart';
+import 'package:tday/core/domain/system_models.dart';
 import 'package:tday/core/platform/collector_platform_bridge.dart';
 import 'package:tday/core/platform/pc_collector_bridge.dart';
 import 'package:tday/features/pairing/data/lan_providers.dart';
@@ -188,5 +189,24 @@ void main() {
         );
       },
     );
+
+    test('AppSettings defaults pcLaunchAtStartup to true and preserves explicit false', () {
+      const defaults = AppSettings();
+      expect(defaults.pcLaunchAtStartup, isTrue);
+      expect(defaults.pcLaunchAtStartupConfigured, isFalse);
+
+      // Legacy snapshot without pcLaunchAtStartupConfigured upgrades to true.
+      final upgraded = AppSettings.fromJson(const {'pcLaunchAtStartup': false});
+      expect(upgraded.pcLaunchAtStartup, isTrue);
+      expect(upgraded.pcLaunchAtStartupConfigured, isFalse);
+
+      // Explicit user opt-out is preserved.
+      final optedOut = AppSettings.fromJson(const {
+        'pcLaunchAtStartup': false,
+        'pcLaunchAtStartupConfigured': true,
+      });
+      expect(optedOut.pcLaunchAtStartup, isFalse);
+      expect(optedOut.pcLaunchAtStartupConfigured, isTrue);
+    });
   });
 }

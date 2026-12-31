@@ -51,6 +51,9 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
           minimizeToTrayOnClose: s.pcMinimizeToTrayOnClose,
           excludedExecutables: s.pcExcludedExecutables,
         );
+        if (s.pcLaunchAtStartup) {
+          await pcBridge.setLaunchAtStartup(true);
+        }
         _trayTrackingSub = pcBridge.onTrackingToggledFromTray.listen((enabled) {
           store.updateAppSettings(
             store.appSettings.copyWith(pcActivityTelemetryEnabled: enabled),
