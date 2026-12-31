@@ -76,11 +76,19 @@
 
       const assets = Array.isArray(data.assets) ? data.assets : [];
       const androidAsset = assets.find((a) => /android.*\.apk$/i.test(a.name || ''));
-      const windowsAsset = assets.find((a) => /windows.*\.zip$/i.test(a.name || ''));
+      const windowsInstallerAsset = assets.find(
+        (a) => /windows.*setup.*\.exe$/i.test(a.name || '') || /windows.*\.exe$/i.test(a.name || ''),
+      );
+      const windowsZipAsset = assets.find((a) => /windows.*\.zip$/i.test(a.name || ''));
       const wearAsset = assets.find((a) => /wear.*\.apk$/i.test(a.name || ''));
 
       bindPlatform('android', androidAsset, tag, dateStr);
-      bindPlatform('windows', windowsAsset, tag, dateStr);
+      bindPlatform('windows', windowsInstallerAsset || windowsZipAsset, tag, dateStr);
+      document.querySelectorAll('[data-dl="windows-zip"]').forEach((btn) => {
+        btn.href = windowsZipAsset && windowsZipAsset.browser_download_url
+          ? windowsZipAsset.browser_download_url
+          : RELEASES_PAGE;
+      });
       bindPlatform('wear', wearAsset, tag, dateStr);
     } catch (_) {
       setFallback('최신 버전은 GitHub Releases에서 확인');
