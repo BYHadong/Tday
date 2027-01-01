@@ -52,13 +52,39 @@ try {
   Write-Host "[Installer] Staging release files from $resolvedRelease..." -ForegroundColor Cyan
   Copy-Item -Path (Join-Path $resolvedRelease '*') -Destination $stageDir -Recurse -Force
 
+  $manifestPath = Join-Path $workDir 'app.manifest'
+  $manifestXml = @'
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="__TDAY_ASM_VERSION__" name="BYHadong.Tday.Setup" />
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+      <supportedOS Id="{4f476546-9375-4e28-88d7-848394814820}" />
+    </application>
+  </compatibility>
+</assembly>
+'@
+  $manifestXml = $manifestXml.Replace('__TDAY_ASM_VERSION__', $assemblyVersion)
+  [IO.File]::WriteAllText($manifestPath, $manifestXml, (New-Object Text.UTF8Encoding($false)))
+
   $uninstCs = Join-Path $workDir 'Uninstaller.cs'
   $uninstExe = Join-Path $stageDir 'unins000.exe'
   $uninstSource = @'
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Security.Principal;
+using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -72,6 +98,54 @@ internal static class TdayUninstaller
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tday";
 
+    private static bool IsAdministrator()
+    {
+        try
+        {
+            using (WindowsIdentity id = WindowsIdentity.GetCurrent())
+            {
+                WindowsPrincipal principal = new WindowsPrincipal(id);
+                return principal.IsInRole(WindowsBuiltInRole.Administrator);
+            }
+        }
+        catch { return false; }
+    }
+
+    private static string BuildArgsString(string[] args)
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (i > 0) sb.Append(' ');
+            string a = args[i] ?? "";
+            if (a.IndexOf(' ') >= 0 || a.IndexOf('\t') >= 0) sb.Append('"').Append(a.Replace("\"", "\\\"")).Append('"');
+            else sb.Append(a);
+        }
+        return sb.ToString();
+    }
+
+    private static void ClearAttributesRecursive(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                return;
+            }
+            if (!Directory.Exists(path)) return;
+            foreach (string file in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+            {
+                try { File.SetAttributes(file, FileAttributes.Normal); } catch { }
+            }
+            foreach (string dir in Directory.GetDirectories(path, "*", SearchOption.AllDirectories))
+            {
+                try { File.SetAttributes(dir, FileAttributes.Normal); } catch { }
+            }
+        }
+        catch { }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -82,6 +156,30 @@ internal static class TdayUninstaller
                 string.Equals(a, "--silent", StringComparison.OrdinalIgnoreCase))
             {
                 silent = true;
+            }
+        }
+
+        if (!IsAdministrator())
+        {
+            try
+            {
+                ProcessStartInfo elev = new ProcessStartInfo
+                {
+                    FileName = Application.ExecutablePath,
+                    Arguments = BuildArgsString(args),
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                Process.Start(elev);
+                return 0;
+            }
+            catch (Win32Exception ex)
+            {
+                if (!silent && ex.NativeErrorCode == 1223)
+                {
+                    MessageBox.Show("관리자 권한 요청이 취소되어 Tday를 제거할 수 없습니다.", "Tday 제거", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                return 1;
             }
         }
 
@@ -159,6 +257,7 @@ internal static class TdayUninstaller
                 if (string.Equals(entry, selfExe, StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
+                    ClearAttributesRecursive(entry);
                     if (Directory.Exists(entry)) Directory.Delete(entry, true);
                     else File.Delete(entry);
                 }
@@ -196,7 +295,7 @@ internal static class TdayUninstaller
   [IO.File]::WriteAllText($uninstCs, $uninstSource, (New-Object Text.UTF8Encoding($false)))
 
   Write-Host "[Installer] Compiling unins000.exe..." -ForegroundColor Cyan
-  & $csc /nologo /target:winexe /optimize+ /platform:x64 "/win32icon:$resolvedIcon" "/out:$uninstExe" /r:System.dll /r:System.Windows.Forms.dll $uninstCs
+  & $csc /nologo /target:winexe /optimize+ /platform:x64 "/win32icon:$resolvedIcon" "/win32manifest:$manifestPath" "/out:$uninstExe" /r:System.dll /r:System.Windows.Forms.dll $uninstCs
   if ($LASTEXITCODE -ne 0) { throw 'Failed to compile unins000.exe' }
 
   $payloadZip = Join-Path $workDir 'payload.zip'
@@ -208,11 +307,15 @@ internal static class TdayUninstaller
   $safeVersion = $Version.Replace('"', '')
   $setupSource = @'
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -234,6 +337,63 @@ internal static class TdaySetup
     private const string AppVersion = "__TDAY_VERSION__";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tday";
+
+    private static bool IsAdministrator()
+    {
+        try
+        {
+            using (WindowsIdentity id = WindowsIdentity.GetCurrent())
+            {
+                WindowsPrincipal principal = new WindowsPrincipal(id);
+                return principal.IsInRole(WindowsBuiltInRole.Administrator);
+            }
+        }
+        catch { return false; }
+    }
+
+    private static string BuildArgsString(string[] args)
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (i > 0) sb.Append(' ');
+            string a = args[i] ?? "";
+            if (a.IndexOf(' ') >= 0 || a.IndexOf('\t') >= 0) sb.Append('"').Append(a.Replace("\"", "\\\"")).Append('"');
+            else sb.Append(a);
+        }
+        return sb.ToString();
+    }
+
+    private static void ClearFileAttributes(string filePath)
+    {
+        try
+        {
+            if (File.Exists(filePath)) File.SetAttributes(filePath, FileAttributes.Normal);
+        }
+        catch { }
+    }
+
+    private static void ClearAttributesRecursive(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                return;
+            }
+            if (!Directory.Exists(path)) return;
+            foreach (string file in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+            {
+                try { File.SetAttributes(file, FileAttributes.Normal); } catch { }
+            }
+            foreach (string dir in Directory.GetDirectories(path, "*", SearchOption.AllDirectories))
+            {
+                try { File.SetAttributes(dir, FileAttributes.Normal); } catch { }
+            }
+        }
+        catch { }
+    }
 
     [STAThread]
     private static int Main(string[] args)
@@ -266,6 +426,30 @@ internal static class TdaySetup
             else if (arg.StartsWith("/DIR=", StringComparison.OrdinalIgnoreCase))
             {
                 overrideDir = arg.Substring(5).Trim().Trim('"');
+            }
+        }
+
+        if (!IsAdministrator())
+        {
+            try
+            {
+                ProcessStartInfo elev = new ProcessStartInfo
+                {
+                    FileName = Application.ExecutablePath,
+                    Arguments = BuildArgsString(args),
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                Process.Start(elev);
+                return 0;
+            }
+            catch (Win32Exception ex)
+            {
+                if (!silent && ex.NativeErrorCode == 1223)
+                {
+                    MessageBox.Show("관리자 권한 요청이 취소되어 설치를 중단했습니다.", "Tday 설치", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                return 1;
             }
         }
 
@@ -376,34 +560,52 @@ internal static class TdaySetup
     {
         if (string.IsNullOrEmpty(dir)) return;
         string normalized = dir.TrimEnd('\\', '/');
+        bool killedAny = false;
         foreach (Process p in Process.GetProcessesByName("tday"))
         {
+            bool shouldKill = false;
             try
             {
                 string path = p.MainModule != null ? p.MainModule.FileName : null;
-                if (!string.IsNullOrEmpty(path) &&
-                    path.StartsWith(normalized, StringComparison.OrdinalIgnoreCase))
+                shouldKill = string.IsNullOrEmpty(path) ||
+                    path.StartsWith(normalized, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                shouldKill = true;
+            }
+            if (!shouldKill) continue;
+            try
+            {
+                if (!p.CloseMainWindow() || !p.WaitForExit(1500))
                 {
-                    if (!p.CloseMainWindow() || !p.WaitForExit(1500))
-                    {
-                        p.Kill();
-                        p.WaitForExit(4000);
-                    }
+                    p.Kill();
+                    p.WaitForExit(4000);
                 }
+                killedAny = true;
             }
             catch { }
         }
+        if (killedAny) Thread.Sleep(300);
     }
 
     private static void CleanDirectoryContents(string dir)
     {
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
         string full = Path.GetFullPath(dir).TrimEnd('\\', '/');
-        // Safety guard: never wipe root or user profile roots.
+        string root = (Path.GetPathRoot(full) ?? "").TrimEnd('\\', '/');
+        string windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\', '/');
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).TrimEnd('\\', '/');
+        string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86).TrimEnd('\\', '/');
         string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/');
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).TrimEnd('\\', '/');
         string roamingAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData).TrimEnd('\\', '/');
-        if (full.Length < 10 ||
+        // Safety guard: never wipe drive roots or OS/profile roots, while allowing short paths like D:\Tday.
+        if (full.Length <= 3 ||
+            string.Equals(full, root, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(full, windowsDir, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(full, programFiles, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(full, programFilesX86, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(full, profile, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(full, localAppData, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(full, roamingAppData, StringComparison.OrdinalIgnoreCase) ||
@@ -414,21 +616,19 @@ internal static class TdaySetup
 
         foreach (string entry in Directory.GetFileSystemEntries(full))
         {
-            try
+            for (int attempt = 0; attempt < 4; attempt++)
             {
-                if (Directory.Exists(entry)) Directory.Delete(entry, true);
-                else File.Delete(entry);
-            }
-            catch
-            {
-                // Retry once after brief pause if a DLL handle was just released.
-                System.Threading.Thread.Sleep(250);
                 try
                 {
+                    ClearAttributesRecursive(entry);
                     if (Directory.Exists(entry)) Directory.Delete(entry, true);
                     else File.Delete(entry);
+                    break;
                 }
-                catch { }
+                catch
+                {
+                    if (attempt < 3) Thread.Sleep(250);
+                }
             }
         }
     }
@@ -517,7 +717,21 @@ internal static class TdaySetup
                     {
                         string parent = Path.GetDirectoryName(destPath);
                         if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-                        entry.ExtractToFile(destPath, true);
+                        for (int attempt = 0; attempt < 4; attempt++)
+                        {
+                            try
+                            {
+                                ClearFileAttributes(destPath);
+                                if (File.Exists(destPath)) File.Delete(destPath);
+                                entry.ExtractToFile(destPath, true);
+                                break;
+                            }
+                            catch
+                            {
+                                if (attempt == 3) throw;
+                                Thread.Sleep(250);
+                            }
+                        }
                     }
                     done++;
                     if (total > 0 && (done % 5 == 0 || done == total))
@@ -579,13 +793,28 @@ internal static class TdaySetup
 
         if (launchAfter && File.Exists(exePath))
         {
-            ProcessStartInfo psi = new ProcessStartInfo
+            // Launch via explorer.exe so Tday runs at standard desktop integrity
+            // (preserving drag-and-drop from File Explorer into the app).
+            try
             {
-                FileName = exePath,
-                WorkingDirectory = installDir,
-                UseShellExecute = true
-            };
-            Process.Start(psi);
+                ProcessStartInfo explorerLaunch = new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = "\"" + exePath + "\"",
+                    UseShellExecute = false
+                };
+                Process.Start(explorerLaunch);
+            }
+            catch
+            {
+                ProcessStartInfo psi = new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    WorkingDirectory = installDir,
+                    UseShellExecute = true
+                };
+                Process.Start(psi);
+            }
         }
     }
 
@@ -710,7 +939,11 @@ internal sealed class SetupForm : Form
                 fbd.SelectedPath = _pathBox.Text;
                 if (fbd.ShowDialog(this) == DialogResult.OK)
                 {
-                    _pathBox.Text = Path.Combine(fbd.SelectedPath, "Tday");
+                    string picked = fbd.SelectedPath.TrimEnd('\\', '/');
+                    _pathBox.Text = picked.EndsWith("\\Tday", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Path.GetFileName(picked), "Tday", StringComparison.OrdinalIgnoreCase)
+                        ? picked
+                        : Path.Combine(picked, "Tday");
                 }
             }
         };
@@ -771,8 +1004,8 @@ internal sealed class SetupForm : Form
         _statusLabel = new Label
         {
             Text = prev.Found
-                ? "업데이트 준비 완료 (기존 프로그램 파일 자동 정리)"
-                : "설치 준비 완료 (관리자 권한 없이 현재 사용자에 설치됩니다)",
+                ? "업데이트 준비 완료 (관리자 권한으로 기존 프로그램 파일 자동 정리)"
+                : "설치 준비 완료 (관리자 권한으로 실행 중 — 모든 드라이브 설치 지원)",
             ForeColor = Color.FromArgb(71, 85, 105),
             AutoSize = true,
             Location = new Point(24, y)
@@ -870,6 +1103,7 @@ internal sealed class SetupForm : Form
   Write-Host "[Installer] Compiling $resolvedOutput..." -ForegroundColor Cyan
   & $csc /nologo /target:winexe /optimize+ /platform:x64 `
     "/win32icon:$resolvedIcon" `
+    "/win32manifest:$manifestPath" `
     "/out:$resolvedOutput" `
     "/resource:$payloadZip,TdayPayload.zip" `
     /r:System.dll `

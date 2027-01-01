@@ -11,7 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 /// Current app version baked in by `tool/release.ps1` via `--dart-define`.
 const String kTdayAppVersion = String.fromEnvironment(
   'TDAY_APP_VERSION',
-  defaultValue: '0.2.9',
+  defaultValue: '0.2.10',
 );
 
 /// Current Wear OS companion version paired with this release.
@@ -262,8 +262,13 @@ class AppUpdateService {
       }
     }
 
-    await Process.start(targetPath, const [
-      '/S',
+    final escaped = targetPath.replaceAll("'", "''");
+    await Process.start('powershell.exe', [
+      '-NoProfile',
+      '-WindowStyle',
+      'Hidden',
+      '-Command',
+      "Start-Process -FilePath '$escaped' -ArgumentList '/S' -Verb RunAs",
     ], mode: ProcessStartMode.detached);
     return targetPath;
   }
