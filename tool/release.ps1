@@ -198,7 +198,11 @@ $buildName = ($verParts[0..2]) -join '.'
 # :app uses the 1xxxx versionCode band (Play Console monotonic > 54; :wear uses 2xxxx).
 $buildNumber = if ($commitCount -lt 10000) { 10000 + $commitCount } else { $commitCount }
 
-$flutterArgs = @("--build-name=$buildName", "--build-number=$buildNumber")
+$flutterArgs = @(
+  "--build-name=$buildName",
+  "--build-number=$buildNumber",
+  "--dart-define=TDAY_APP_VERSION=$buildName"
+)
 if ($DefinesFile -and (Test-Path $DefinesFile)) {
   Write-Host "Using dart defines from $DefinesFile" -ForegroundColor Cyan
   $flutterArgs += "--dart-define-from-file=$DefinesFile"

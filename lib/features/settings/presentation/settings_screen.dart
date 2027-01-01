@@ -13,6 +13,7 @@ import '../../../core/platform/platform.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
 import '../../integrations/data/integration_settings.dart';
+import 'app_update_card.dart';
 import 'mobile_permissions_card.dart';
 import 'pc_telemetry_settings_card.dart';
 
@@ -253,6 +254,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       const SizedBox(height: TdaySpace.s16),
                       const PcTelemetrySettingsCard(),
                     ],
+                    const SizedBox(height: TdaySpace.s16),
+                    const AppUpdateCard(),
                     const SizedBox(height: TdaySpace.s16),
                     _PrivacyBackupSection(
                       backupFolder: _store.appSettings.backupDirPath,

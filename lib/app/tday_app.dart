@@ -38,6 +38,27 @@ class _TdayAppState extends ConsumerState<TdayApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Future.microtask(() {
+      final store = ref.read(tdayStoreProvider);
+      final prevVersion = store.appSettings.lastSeenAppVersion;
+      if (prevVersion.isEmpty) {
+        store.updateAppSettings(
+          store.appSettings.copyWith(lastSeenAppVersion: kTdayAppVersion),
+        );
+      } else if (AppUpdateService.compareVersions(
+            kTdayAppVersion,
+            prevVersion,
+          ) >
+          0) {
+        TdayLog.info(
+          'TdayApp.upgrade',
+          'App upgraded from v$prevVersion to v$kTdayAppVersion',
+        );
+        store.updateAppSettings(
+          store.appSettings.copyWith(lastSeenAppVersion: kTdayAppVersion),
+        );
+      }
+    });
     // A PC is the LAN hub while Tday runs, so a paired phone can sync any
     // time, not only while the pairing screen is open.
     if (ref.read(lanRoleProvider) == LanRole.hub) {

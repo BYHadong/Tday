@@ -1,4 +1,5 @@
 export 'app_profile.dart';
+export 'app_update_service.dart';
 export 'cloud_endpoints.dart';
 export 'collector_platform_bridge.dart';
 export 'external_activity.dart';

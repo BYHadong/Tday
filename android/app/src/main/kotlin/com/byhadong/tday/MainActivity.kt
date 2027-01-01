@@ -534,6 +534,38 @@ class MainActivity : FlutterActivity() {
                     result.success(TdayNotificationListenerService.drainMediaSessions(applicationContext))
                 }
 
+                "getAppInstallInfo" -> {
+                    val info = try {
+                        val pkgInfo = packageManager.getPackageInfo(packageName, 0)
+                        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            pkgInfo.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            pkgInfo.versionCode.toLong()
+                        }
+                        val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            packageManager.getInstallSourceInfo(packageName).installingPackageName
+                        } else {
+                            @Suppress("DEPRECATION")
+                            packageManager.getInstallerPackageName(packageName)
+                        }
+                        mapOf(
+                            "versionName" to (pkgInfo.versionName ?: "0.2.7"),
+                            "versionCode" to versionCode,
+                            "installerPackage" to installer,
+                            "isPlayStoreInstall" to (installer == "com.android.vending"),
+                        )
+                    } catch (_: Exception) {
+                        mapOf(
+                            "versionName" to "0.2.7",
+                            "versionCode" to 0L,
+                            "installerPackage" to null,
+                            "isPlayStoreInstall" to false,
+                        )
+                    }
+                    result.success(info)
+                }
+
                 else -> result.notImplemented()
             }
         }

@@ -1,8 +1,8 @@
 # Tday Developer Architecture & Release Guide
 
 > **Current Releases**
-> - **Mobile / Desktop (`dev` branch)**: `0.2.6` (`versionCode` band `1xxxx`, e.g. `10072`)
-> - **Wear OS Companion (`watch-app` branch, `:wear`)**: `0.1.1` (`versionCode` band `2xxxx`, e.g. `20005`)
+> - **Mobile / Desktop (`dev` branch)**: `0.2.7` (`versionCode` band `1xxxx`, e.g. `10073`)
+> - **Wear OS Companion (`watch-app` branch, `:wear`)**: `0.1.2` (`versionCode` band `2xxxx`, e.g. `20006`)
 
 This document summarizes the engineering architecture, branch/release topology, local network protocols, key management, deletion priority rules, and router paths for Tday.
 
@@ -114,5 +114,5 @@ flutter analyze
 flutter test
 
 # Release build & GitHub Release (builds APK, AAB, Windows setup EXE, Windows ZIP)
-./tool/release.ps1 -Tag v0.2.6
+./tool/release.ps1 -Tag v0.2.7
 ```

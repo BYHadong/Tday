@@ -116,6 +116,9 @@ abstract interface class CollectorPlatformBridge {
 
   /// Drains queued Android media playback sessions captured via NotificationListener.
   Future<List<Map<String, Object?>>> drainMediaSessions();
+
+  /// Returns installed package version and installer source info (`com.android.vending`).
+  Future<Map<String, Object?>> getAppInstallInfo();
 }
 
 /// MethodChannel-backed [CollectorPlatformBridge] for Android.
@@ -542,6 +545,20 @@ class MethodChannelCollectorBridge implements CollectorPlatformBridge {
     }
   }
 
+  @override
+  Future<Map<String, Object?>> getAppInstallInfo() async {
+    try {
+      final raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'getAppInstallInfo',
+      );
+      return raw == null ? const {} : _stringKeyMap(raw);
+    } on PlatformException {
+      return const {};
+    } on MissingPluginException {
+      return const {};
+    }
+  }
+
   Future<bool> _invokeBool(String method) async {
     try {
       final result = await _channel.invokeMethod<bool>(method);
@@ -929,4 +946,12 @@ class SimulatedCollectorBridge implements CollectorPlatformBridge {
     _mediaSessions.clear();
     return out;
   }
+
+  @override
+  Future<Map<String, Object?>> getAppInstallInfo() async => const {
+    'versionName': '0.2.7',
+    'versionCode': 10073,
+    'installerPackage': null,
+    'isPlayStoreInstall': false,
+  };
 }

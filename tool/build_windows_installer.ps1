@@ -7,13 +7,14 @@
   Produces:
     1. unins000.exe (embedded inside the payload) supporting interactive Korean UI and /S silent mode.
     2. Tday-windows-setup-<Tag>.exe embedding the zipped Release directory + unins000.exe,
-       with DPI-aware Korean WinForms UI, Start Menu/Desktop shortcuts, optional (default ON)
+       with automatic previous-version detection & clean file removal (preserving %APPDATA%\Tday),
+       DPI-aware Korean WinForms UI, Start Menu/Desktop shortcuts, optional (default ON)
        Windows startup (--minimized tray mode) registration, and HKCU Uninstall entry.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$ReleaseDir,
   [Parameter(Mandatory = $true)][string]$OutputExe,
-  [string]$Version = '0.2.6',
+  [string]$Version = '0.2.7',
   [string]$IconPath = 'windows/runner/resources/app_icon.ico'
 )
 
@@ -34,6 +35,10 @@ if (-not (Test-Path $resolvedIcon)) {
   throw "App icon not found at $resolvedIcon"
 }
 
+$verParts = ($Version.TrimStart('v') -split '\.') | Where-Object { $_ -match '^\d+$' }
+while ($verParts.Count -lt 4) { $verParts += '0' }
+$assemblyVersion = ($verParts[0..3]) -join '.'
+
 $outParent = Split-Path -Parent $resolvedOutput
 if ($outParent -and -not (Test-Path $outParent)) {
   New-Item -ItemType Directory -Force -Path $outParent | Out-Null
@@ -53,8 +58,14 @@ try {
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Tday Uninstaller")]
+[assembly: AssemblyProduct("Tday")]
+[assembly: AssemblyVersion("__TDAY_ASM_VERSION__")]
+[assembly: AssemblyFileVersion("__TDAY_ASM_VERSION__")]
 
 internal static class TdayUninstaller
 {
@@ -95,8 +106,11 @@ internal static class TdayUninstaller
                     if (!string.IsNullOrEmpty(path) &&
                         path.StartsWith(installDir, StringComparison.OrdinalIgnoreCase))
                     {
-                        p.Kill();
-                        p.WaitForExit(3000);
+                        if (!p.CloseMainWindow() || !p.WaitForExit(1500))
+                        {
+                            p.Kill();
+                            p.WaitForExit(3000);
+                        }
                     }
                 }
                 catch { }
@@ -139,7 +153,6 @@ internal static class TdayUninstaller
             }
             catch { }
 
-            // Delete everything except unins000.exe, then remove self & folder asynchronously.
             string selfExe = Path.Combine(installDir, "unins000.exe");
             foreach (string entry in Directory.GetFileSystemEntries(installDir))
             {
@@ -179,6 +192,7 @@ internal static class TdayUninstaller
     }
 }
 '@
+  $uninstSource = $uninstSource.Replace('__TDAY_ASM_VERSION__', $assemblyVersion)
   [IO.File]::WriteAllText($uninstCs, $uninstSource, (New-Object Text.UTF8Encoding($false)))
 
   Write-Host "[Installer] Compiling unins000.exe..." -ForegroundColor Cyan
@@ -202,6 +216,18 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Tday Setup")]
+[assembly: AssemblyProduct("Tday")]
+[assembly: AssemblyVersion("__TDAY_ASM_VERSION__")]
+[assembly: AssemblyFileVersion("__TDAY_ASM_VERSION__")]
+
+internal struct PreviousInstallInfo
+{
+    public bool Found;
+    public string PrevVersion;
+    public string PrevInstallDir;
+}
 
 internal static class TdaySetup
 {
@@ -243,9 +269,12 @@ internal static class TdaySetup
             }
         }
 
-        string defaultDir = string.IsNullOrEmpty(overrideDir)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Tday")
-            : overrideDir;
+        PreviousInstallInfo prev = DetectPreviousInstall(overrideDir);
+        string defaultDir = !string.IsNullOrEmpty(overrideDir)
+            ? overrideDir
+            : (prev.Found && !string.IsNullOrEmpty(prev.PrevInstallDir)
+                ? prev.PrevInstallDir
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Tday"));
 
         if (silent)
         {
@@ -253,6 +282,7 @@ internal static class TdaySetup
             {
                 PerformInstall(
                     defaultDir,
+                    prev,
                     createDesktopShortcut: !noShortcuts,
                     createStartMenuShortcut: !noShortcuts,
                     enableStartup: !noStartup,
@@ -269,12 +299,143 @@ internal static class TdaySetup
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new SetupForm(defaultDir, AppVersion));
+        Application.Run(new SetupForm(defaultDir, AppVersion, prev));
         return 0;
+    }
+
+    internal static PreviousInstallInfo DetectPreviousInstall(string overrideDir)
+    {
+        PreviousInstallInfo info = new PreviousInstallInfo();
+
+        if (!string.IsNullOrEmpty(overrideDir))
+        {
+            string normalizedOverride = Path.GetFullPath(overrideDir).TrimEnd('\\', '/');
+            string overrideExe = Path.Combine(normalizedOverride, "tday.exe");
+            if (File.Exists(overrideExe))
+            {
+                info.Found = true;
+                info.PrevInstallDir = normalizedOverride;
+                info.PrevVersion = ReadExeVersion(overrideExe);
+                return info;
+            }
+        }
+
+        RegistryKey[] roots = new RegistryKey[] { Registry.CurrentUser, Registry.LocalMachine };
+        foreach (RegistryKey root in roots)
+        {
+            try
+            {
+                using (RegistryKey key = root.OpenSubKey(UninstallKey, false))
+                {
+                    if (key == null) continue;
+                    string loc = (key.GetValue("InstallLocation") as string ?? "").Trim().TrimEnd('\\', '/');
+                    string ver = (key.GetValue("DisplayVersion") as string ?? "").Trim();
+                    if (!string.IsNullOrEmpty(loc))
+                    {
+                        info.Found = true;
+                        info.PrevInstallDir = loc;
+                        info.PrevVersion = string.IsNullOrEmpty(ver) ? ReadExeVersion(Path.Combine(loc, "tday.exe")) : ver;
+                        return info;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        string fallbackDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs",
+            "Tday");
+        string fallbackExe = Path.Combine(fallbackDir, "tday.exe");
+        if (File.Exists(fallbackExe))
+        {
+            info.Found = true;
+            info.PrevInstallDir = fallbackDir;
+            info.PrevVersion = ReadExeVersion(fallbackExe);
+        }
+
+        return info;
+    }
+
+    private static string ReadExeVersion(string exePath)
+    {
+        try
+        {
+            if (File.Exists(exePath))
+            {
+                FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(exePath);
+                string pv = (fvi.ProductVersion ?? "").Trim();
+                if (!string.IsNullOrEmpty(pv)) return pv;
+            }
+        }
+        catch { }
+        return "이전 버전";
+    }
+
+    private static void StopProcessesInDir(string dir)
+    {
+        if (string.IsNullOrEmpty(dir)) return;
+        string normalized = dir.TrimEnd('\\', '/');
+        foreach (Process p in Process.GetProcessesByName("tday"))
+        {
+            try
+            {
+                string path = p.MainModule != null ? p.MainModule.FileName : null;
+                if (!string.IsNullOrEmpty(path) &&
+                    path.StartsWith(normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!p.CloseMainWindow() || !p.WaitForExit(1500))
+                    {
+                        p.Kill();
+                        p.WaitForExit(4000);
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static void CleanDirectoryContents(string dir)
+    {
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+        string full = Path.GetFullPath(dir).TrimEnd('\\', '/');
+        // Safety guard: never wipe root or user profile roots.
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/');
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).TrimEnd('\\', '/');
+        string roamingAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData).TrimEnd('\\', '/');
+        if (full.Length < 10 ||
+            string.Equals(full, profile, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(full, localAppData, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(full, roamingAppData, StringComparison.OrdinalIgnoreCase) ||
+            full.StartsWith(roamingAppData + "\\Tday", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        foreach (string entry in Directory.GetFileSystemEntries(full))
+        {
+            try
+            {
+                if (Directory.Exists(entry)) Directory.Delete(entry, true);
+                else File.Delete(entry);
+            }
+            catch
+            {
+                // Retry once after brief pause if a DLL handle was just released.
+                System.Threading.Thread.Sleep(250);
+                try
+                {
+                    if (Directory.Exists(entry)) Directory.Delete(entry, true);
+                    else File.Delete(entry);
+                }
+                catch { }
+            }
+        }
     }
 
     internal static void PerformInstall(
         string targetDir,
+        PreviousInstallInfo prev,
         bool createDesktopShortcut,
         bool createStartMenuShortcut,
         bool enableStartup,
@@ -284,24 +445,52 @@ internal static class TdaySetup
         Action<int, string> report = onProgress ?? ((p, m) => { });
         string installDir = Path.GetFullPath(targetDir).TrimEnd('\\', '/');
 
-        report(5, "실행 중인 Tday 프로세스 확인 중...");
-        foreach (Process p in Process.GetProcessesByName("tday"))
+        report(5, "실행 중인 이전 버전 종료 중...");
+        if (prev.Found && !string.IsNullOrEmpty(prev.PrevInstallDir))
         {
-            try
+            StopProcessesInDir(prev.PrevInstallDir);
+        }
+        StopProcessesInDir(installDir);
+
+        // Clean previous installation files (never touches %APPDATA%\Tday user vault).
+        if (prev.Found && !string.IsNullOrEmpty(prev.PrevInstallDir) && Directory.Exists(prev.PrevInstallDir))
+        {
+            report(10, "이전 버전(v" + prev.PrevVersion + ") 프로그램 파일 정리 중...");
+            CleanDirectoryContents(prev.PrevInstallDir);
+            if (!string.Equals(prev.PrevInstallDir.TrimEnd('\\', '/'), installDir, StringComparison.OrdinalIgnoreCase))
             {
-                string path = p.MainModule != null ? p.MainModule.FileName : null;
-                if (!string.IsNullOrEmpty(path) &&
-                    path.StartsWith(installDir, StringComparison.OrdinalIgnoreCase))
-                {
-                    p.Kill();
-                    p.WaitForExit(4000);
-                }
+                try { Directory.Delete(prev.PrevInstallDir, true); } catch { }
             }
-            catch { }
+        }
+        else if (Directory.Exists(installDir))
+        {
+            report(10, "대상 폴더 기존 파일 정리 중...");
+            CleanDirectoryContents(installDir);
         }
 
+        // Remove stale HKCU registration before writing new version metadata.
+        try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
+        try
+        {
+            using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey, true))
+            {
+                if (run != null)
+                {
+                    string existingRun = run.GetValue("Tday") as string;
+                    if (!string.IsNullOrEmpty(existingRun) &&
+                        ((prev.Found && !string.IsNullOrEmpty(prev.PrevInstallDir) &&
+                          existingRun.IndexOf(prev.PrevInstallDir, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                         existingRun.IndexOf(installDir, StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        run.DeleteValue("Tday", false);
+                    }
+                }
+            }
+        }
+        catch { }
+
         Directory.CreateDirectory(installDir);
-        report(15, "설치 파일 압축 해제 중...");
+        report(18, "새 버전(v" + AppVersion + ") 설치 파일 압축 해제 중...");
 
         Assembly asm = Assembly.GetExecutingAssembly();
         using (Stream res = asm.GetManifestResourceStream("TdayPayload.zip"))
@@ -333,7 +522,7 @@ internal static class TdaySetup
                     done++;
                     if (total > 0 && (done % 5 == 0 || done == total))
                     {
-                        int pct = 15 + (int)((done * 65.0) / total);
+                        int pct = 18 + (int)((done * 64.0) / total);
                         report(pct, string.Format("파일 복사 중... ({0}/{1})", done, total));
                     }
                 }
@@ -343,7 +532,7 @@ internal static class TdaySetup
         string exePath = Path.Combine(installDir, "tday.exe");
         string uninstPath = Path.Combine(installDir, "unins000.exe");
 
-        report(85, "바로가기 및 시작 옵션 설정 중...");
+        report(86, "바로가기 및 시작 옵션 설정 중...");
         if (createStartMenuShortcut)
         {
             string startLnk = Path.Combine(
@@ -370,7 +559,7 @@ internal static class TdaySetup
             }
         }
 
-        report(92, "제거 정보 등록 중...");
+        report(93, "제거 정보 등록 중...");
         using (RegistryKey uk = Registry.CurrentUser.CreateSubKey(UninstallKey))
         {
             if (uk != null)
@@ -386,7 +575,7 @@ internal static class TdaySetup
             }
         }
 
-        report(100, "설치가 완료되었습니다.");
+        report(100, prev.Found ? "업데이트가 완료되었습니다." : "설치가 완료되었습니다.");
 
         if (launchAfter && File.Exists(exePath))
         {
@@ -431,15 +620,17 @@ internal sealed class SetupForm : Form
     private readonly Label _statusLabel;
     private readonly Button _installBtn;
     private readonly Button _cancelBtn;
+    private readonly PreviousInstallInfo _prev;
 
-    public SetupForm(string defaultDir, string version)
+    public SetupForm(string defaultDir, string version, PreviousInstallInfo prev)
     {
-        Text = "Tday v" + version + " 설치";
+        _prev = prev;
+        Text = prev.Found ? "Tday v" + version + " 업데이트" : "Tday v" + version + " 설치";
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(520, 385);
+        ClientSize = new Size(540, 410);
         Font = new Font("Malgun Gothic", 9.5f);
         BackColor = Color.FromArgb(248, 250, 252);
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -453,7 +644,7 @@ internal sealed class SetupForm : Form
         };
         Label title = new Label
         {
-            Text = "Tday v" + version + " 설치",
+            Text = prev.Found ? "Tday v" + version + " 업데이트" : "Tday v" + version + " 설치",
             ForeColor = Color.White,
             Font = new Font("Malgun Gothic", 15f, FontStyle.Bold),
             AutoSize = true,
@@ -471,27 +662,44 @@ internal sealed class SetupForm : Form
         header.Controls.Add(sub);
         Controls.Add(header);
 
+        int y = 96;
+        if (prev.Found)
+        {
+            Label banner = new Label
+            {
+                Text = "이전 버전(v" + prev.PrevVersion + ") 감지됨 — 기존 프로그램 파일을 삭제하고 v" + version + "로 업데이트합니다.\n로컬 암호화 데이터(%APPDATA%\\Tday)는 안전하게 보존됩니다.",
+                BackColor = Color.FromArgb(224, 242, 254),
+                ForeColor = Color.FromArgb(12, 74, 110),
+                Padding = new Padding(10, 6, 10, 6),
+                Location = new Point(24, y),
+                Size = new Size(492, 44)
+            };
+            Controls.Add(banner);
+            y += 54;
+        }
+
         Label pathLabel = new Label
         {
             Text = "설치 폴더",
             Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold),
             AutoSize = true,
-            Location = new Point(24, 100)
+            Location = new Point(24, y)
         };
         Controls.Add(pathLabel);
+        y += 24;
 
         _pathBox = new TextBox
         {
             Text = defaultDir,
-            Location = new Point(24, 124),
-            Width = 376
+            Location = new Point(24, y),
+            Width = 396
         };
         Controls.Add(_pathBox);
 
         Button browseBtn = new Button
         {
             Text = "찾아보기...",
-            Location = new Point(408, 122),
+            Location = new Point(428, y - 2),
             Width = 88,
             Height = 28
         };
@@ -507,63 +715,75 @@ internal sealed class SetupForm : Form
             }
         };
         Controls.Add(browseBtn);
+        y += 40;
 
         _chkDesktop = new CheckBox
         {
             Text = "바탕화면 바로가기 만들기",
             Checked = true,
             AutoSize = true,
-            Location = new Point(26, 166)
+            Location = new Point(26, y)
         };
+        Controls.Add(_chkDesktop);
+        y += 28;
+
         _chkStartMenu = new CheckBox
         {
             Text = "시작 메뉴 바로가기 만들기",
             Checked = true,
             AutoSize = true,
-            Location = new Point(26, 194)
+            Location = new Point(26, y)
         };
+        Controls.Add(_chkStartMenu);
+        y += 28;
+
         _chkStartup = new CheckBox
         {
             Text = "Windows 시작 시 백그라운드(트레이)로 자동 실행 (권장)",
             Checked = true,
             AutoSize = true,
-            Location = new Point(26, 222)
+            Location = new Point(26, y)
         };
+        Controls.Add(_chkStartup);
+        y += 28;
+
         _chkLaunch = new CheckBox
         {
             Text = "설치 완료 후 Tday 바로 실행",
             Checked = true,
             AutoSize = true,
-            Location = new Point(26, 250)
+            Location = new Point(26, y)
         };
-        Controls.Add(_chkDesktop);
-        Controls.Add(_chkStartMenu);
-        Controls.Add(_chkStartup);
         Controls.Add(_chkLaunch);
+        y += 34;
 
         _progress = new ProgressBar
         {
-            Location = new Point(24, 286),
-            Width = 472,
+            Location = new Point(24, y),
+            Width = 492,
             Height = 20,
             Minimum = 0,
             Maximum = 100
         };
         Controls.Add(_progress);
+        y += 26;
 
         _statusLabel = new Label
         {
-            Text = "설치 준비 완료 (관리자 권한 없이 현재 사용자에 설치됩니다)",
+            Text = prev.Found
+                ? "업데이트 준비 완료 (기존 프로그램 파일 자동 정리)"
+                : "설치 준비 완료 (관리자 권한 없이 현재 사용자에 설치됩니다)",
             ForeColor = Color.FromArgb(71, 85, 105),
             AutoSize = true,
-            Location = new Point(24, 312)
+            Location = new Point(24, y)
         };
         Controls.Add(_statusLabel);
+        y += 28;
 
         _cancelBtn = new Button
         {
             Text = "취소",
-            Location = new Point(312, 340),
+            Location = new Point(332, y),
             Width = 88,
             Height = 32
         };
@@ -572,11 +792,11 @@ internal sealed class SetupForm : Form
 
         _installBtn = new Button
         {
-            Text = "설치",
+            Text = prev.Found ? "업데이트" : "설치",
             BackColor = Color.FromArgb(11, 127, 192),
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat,
-            Location = new Point(408, 340),
+            Location = new Point(428, y),
             Width = 88,
             Height = 32
         };
@@ -611,6 +831,7 @@ internal sealed class SetupForm : Form
         {
             await Task.Run(() => TdaySetup.PerformInstall(
                 targetDir,
+                _prev,
                 desktop,
                 startMenu,
                 startup,
@@ -629,7 +850,7 @@ internal sealed class SetupForm : Form
 
             if (!launch)
             {
-                MessageBox.Show(this, "Tday 설치가 완료되었습니다.", "설치 완료", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, _prev.Found ? "Tday 업데이트가 완료되었습니다." : "Tday 설치가 완료되었습니다.", "완료", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             Close();
         }
@@ -643,7 +864,7 @@ internal sealed class SetupForm : Form
     }
 }
 '@
-  $setupSource = $setupSource.Replace('__TDAY_VERSION__', $safeVersion)
+  $setupSource = $setupSource.Replace('__TDAY_VERSION__', $safeVersion).Replace('__TDAY_ASM_VERSION__', $assemblyVersion)
   [IO.File]::WriteAllText($setupCs, $setupSource, (New-Object Text.UTF8Encoding($false)))
 
   Write-Host "[Installer] Compiling $resolvedOutput..." -ForegroundColor Cyan

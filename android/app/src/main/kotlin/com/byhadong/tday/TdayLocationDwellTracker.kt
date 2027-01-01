@@ -282,6 +282,31 @@ class TdayBootReceiver : BroadcastReceiver() {
             action == "android.intent.action.QUICKBOOT_POWERON" ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
+            try {
+                val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                val currentCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pkgInfo.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    pkgInfo.versionCode.toLong()
+                }
+                val prefs = context.getSharedPreferences("tday_collector_queue", Context.MODE_PRIVATE)
+                val prevCode = prefs.getLong("last_installed_version_code", 0L)
+                if (action == Intent.ACTION_MY_PACKAGE_REPLACED || currentCode > prevCode) {
+                    prefs.edit()
+                        .putLong("last_installed_version_code", currentCode)
+                        .putLong("last_upgraded_at_ms", System.currentTimeMillis())
+                        .apply()
+                    // Clear stale temporary cache files left by older app versions.
+                    context.cacheDir?.listFiles()?.forEach { file ->
+                        if (file.isFile && file.name.startsWith("tday_tmp_")) {
+                            try { file.delete() } catch (_: Exception) {}
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Non-fatal: still restart permitted background collectors below.
+            }
             TdayLocationDwellTracker.startIfPermitted(context)
             TdayPhoneWearListenerService.ensureLocalCapability(context)
             if (TdaySleepDetector.hasActivityRecognitionPermission(context)) {

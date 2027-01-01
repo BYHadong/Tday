@@ -305,6 +305,7 @@ class AppSettings {
     this.pcLaunchAtStartupConfigured = false,
     this.pcBrowserHistoryBackfillEnabled = false,
     this.pcExcludedExecutables = const [],
+    this.lastSeenAppVersion = '',
   });
 
   final bool hasCompletedOnboarding;
@@ -350,6 +351,9 @@ class AppSettings {
   /// User-configured executable basenames excluded from PC foreground tracking.
   final List<String> pcExcludedExecutables;
 
+  /// Last app version observed on startup (used to detect post-upgrade runs).
+  final String lastSeenAppVersion;
+
   AppSettings copyWith({
     bool? hasCompletedOnboarding,
     String? languageCode,
@@ -371,6 +375,7 @@ class AppSettings {
     bool? pcLaunchAtStartupConfigured,
     bool? pcBrowserHistoryBackfillEnabled,
     List<String>? pcExcludedExecutables,
+    String? lastSeenAppVersion,
   }) {
     return AppSettings(
       hasCompletedOnboarding:
@@ -402,6 +407,7 @@ class AppSettings {
           this.pcBrowserHistoryBackfillEnabled,
       pcExcludedExecutables:
           pcExcludedExecutables ?? this.pcExcludedExecutables,
+      lastSeenAppVersion: lastSeenAppVersion ?? this.lastSeenAppVersion,
     );
   }
 
@@ -425,6 +431,7 @@ class AppSettings {
     'pcLaunchAtStartupConfigured': pcLaunchAtStartupConfigured,
     'pcBrowserHistoryBackfillEnabled': pcBrowserHistoryBackfillEnabled,
     'pcExcludedExecutables': pcExcludedExecutables,
+    'lastSeenAppVersion': lastSeenAppVersion,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) {
@@ -463,6 +470,7 @@ class AppSettings {
               ?.whereType<String>()
               .toList(growable: false) ??
           const [],
+      lastSeenAppVersion: json['lastSeenAppVersion'] as String? ?? '',
     );
   }
 }

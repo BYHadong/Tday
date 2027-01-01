@@ -7,7 +7,7 @@
   <p><em>"Capture Light on Mobile &amp; Watch, Synthesize Deep on PC"</em></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.2.6-0B7FC0?style=flat-square" alt="Version v0.2.6" />
+    <img src="https://img.shields.io/badge/Version-v0.2.7-0B7FC0?style=flat-square" alt="Version v0.2.7" />
     <img src="https://img.shields.io/badge/Flutter-3.50.x-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter 3.50.x" />
     <img src="https://img.shields.io/badge/Dart-%5E3.14.3-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart ^3.14.3" />
     <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20Wear%20OS-334155?style=flat-square" alt="Platforms" />
@@ -173,10 +173,10 @@ Tday/
 
 ### 일반 사용자 설치 (GitHub Releases)
 
-- **Android (`Tday-android-v0.2.6.apk`)**: APK 설치 후 `설정 → 모바일 권한 및 자동 수집`에서 알림 접근·위치·**사용정보 접근 권한 허용**을 활성화하세요.
-- **Wear OS (`Tday-wear-v0.1.1.apk`)**: 워치 무선 디버깅 연결 후 `adb -s <워치_IP>:<포트> install Tday-wear-v0.1.1.apk`로 설치합니다.
-- **Windows 설치 파일 (`Tday-windows-setup-v0.2.6.exe`, 권장)**: 실행 시 바탕화면·시작 메뉴 바로가기와 **Windows 시작 시 백그라운드(트레이) 자동 실행**이 한 번에 설정됩니다.
-- **Windows 포터블 (`Tday-windows-v0.2.6.zip`)**: 전체 압축 해제 후 `tday.exe`를 실행합니다 (`flutter_windows.dll`, `data\` 폴더와 반드시 같은 위치 유지).
+- **Android (`Tday-android-v0.2.7.apk`)**: APK 설치 후 `설정 → 모바일 권한 및 자동 수집`에서 알림 접근·위치·**사용정보 접근 권한 허용**을 활성화하세요.
+- **Wear OS (`Tday-wear-v0.1.2.apk`)**: 워치 무선 디버깅 연결 후 `adb -s <워치_IP>:<포트> install Tday-wear-v0.1.2.apk`로 설치합니다.
+- **Windows 설치 파일 (`Tday-windows-setup-v0.2.7.exe`, 권장)**: 이전 버전을 자동 감지·정리한 뒤 바탕화면·시작 메뉴 바로가기와 **Windows 시작 시 백그라운드(트레이) 자동 실행**을 한 번에 설정합니다. (로컬 데이터 `%APPDATA%\Tday` 보존)
+- **Windows 포터블 (`Tday-windows-v0.2.7.zip`)**: 전체 압축 해제 후 `tday.exe`를 실행합니다 (`flutter_windows.dll`, `data\` 폴더와 반드시 같은 위치 유지).
 
 ### 개발자 소스 실행 (`< 3분` 퀵스타트)
 
