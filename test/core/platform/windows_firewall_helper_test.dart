@@ -21,34 +21,37 @@ void main() {
     );
 
     test(
-      'buildAllowScript escapes single quotes and removes conflicting rules',
+      'buildAllowScript uses HNetCfg.FwPolicy2 COM and writes result file',
       () {
         final script = WindowsFirewallHelper.buildAllowScript(
           port: 42817,
           executablePath: r"D:\O'Brien App (테스트)\tday.exe",
+          resultFilePath: r'C:\Temp\tday_fw_test.txt',
         );
-        expect(script, isNot(contains(r'$_. |')));
+        expect(script, contains('HNetCfg.FwPolicy2'));
+        expect(script, contains('HNetCfg.FWRule'));
+        expect(script, contains('Write-FwResult'));
+        expect(script, contains(r'C:\Temp\tday_fw_test.txt'));
         expect(script, contains(r"D:\O''Brien App (테스트)\tday.exe"));
-        expect(script, contains('delete rule name=all dir=in program='));
-        expect(script, contains('localport=42817 profile=any'));
+        expect(script, contains('delete rule name=all program='));
+        expect(script, contains('BlockAllInboundTraffic'));
+        expect(script, contains(r'$proto -ne 6 -and $proto -ne 256'));
       },
     );
 
     test(
-      'buildCheckScript avoids per-rule WMI loops and normalizes Domain',
+      'buildCheckScript uses HNetCfg.FwPolicy2 COM and filters TCP/Any only',
       () {
         final script = WindowsFirewallHelper.buildCheckScript(
           port: 42817,
           executablePath: r'D:\Tday\tday.exe',
         );
-        expect(script, isNot(contains(r'$_. |')));
-        expect(
-          script,
-          contains("if (\$cat -eq 'DomainAuthenticated') { 'Domain' }"),
-        );
+        expect(script, contains('HNetCfg.FwPolicy2'));
+        expect(script, contains('MpsSvc'));
+        expect(script, contains('BlockAllInboundTraffic'));
         expect(script, contains('ExpandEnvironmentVariables'));
-        expect(script, contains(r'Get-NetFirewallRule -Name @($matchedIds)'));
-        expect(script, contains(r'$_.Protocol -eq'));
+        expect(script, contains(r'$proto -ne 6 -and $proto -ne 256'));
+        expect(script, isNot(contains('Get-NetFirewallPortFilter')));
       },
     );
 
@@ -58,6 +61,7 @@ void main() {
         final allowScript = WindowsFirewallHelper.buildAllowScript(
           port: 42817,
           executablePath: r"D:\Tday (테스트)\tday.exe",
+          resultFilePath: r'C:\Temp\tday_fw_parse.txt',
         );
         final checkScript = WindowsFirewallHelper.buildCheckScript(
           port: 42817,
@@ -90,6 +94,29 @@ Write-Output 'PARSE_OK'
           expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
           expect((res.stdout as String).trim(), 'PARSE_OK');
         }
+      },
+      skip: !Platform.isWindows,
+    );
+
+    test(
+      'buildCheckScript executes live on Windows and returns OK or BLOCKED|',
+      () async {
+        final checkScript = WindowsFirewallHelper.buildCheckScript(
+          port: 42817,
+          executablePath: r'D:\Tday\tday.exe',
+        );
+        final b64 = WindowsFirewallHelper.encodePowerShellCommand(checkScript);
+        final res = await Process.run('powershell.exe', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-EncodedCommand',
+          b64,
+        ]).timeout(const Duration(seconds: 15));
+        expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
+        final out = (res.stdout as String).trim();
+        expect(out == 'OK' || out.startsWith('BLOCKED|'), isTrue, reason: out);
       },
       skip: !Platform.isWindows,
     );

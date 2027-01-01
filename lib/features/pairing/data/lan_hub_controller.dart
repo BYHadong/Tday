@@ -35,6 +35,7 @@ class LanHubState {
     this.firewallBlocked = false,
     this.fixingFirewall = false,
     this.firewallProfileLabel = '',
+    this.firewallErrorDetail,
   });
 
   final LanHubStatus status;
@@ -48,6 +49,7 @@ class LanHubState {
   final bool firewallBlocked;
   final bool fixingFirewall;
   final String firewallProfileLabel;
+  final String? firewallErrorDetail;
 
   /// The QR payload, or `null` while the hub cannot be reached by a phone.
   LanPairingPayload? get pairingPayload {
@@ -75,6 +77,8 @@ class LanHubState {
     bool? firewallBlocked,
     bool? fixingFirewall,
     String? firewallProfileLabel,
+    String? firewallErrorDetail,
+    bool clearFirewallError = false,
   }) {
     return LanHubState(
       status: status ?? this.status,
@@ -88,6 +92,9 @@ class LanHubState {
       firewallBlocked: firewallBlocked ?? this.firewallBlocked,
       fixingFirewall: fixingFirewall ?? this.fixingFirewall,
       firewallProfileLabel: firewallProfileLabel ?? this.firewallProfileLabel,
+      firewallErrorDetail: clearFirewallError
+          ? null
+          : (firewallErrorDetail ?? this.firewallErrorDetail),
     );
   }
 }
@@ -189,6 +196,7 @@ class LanHubController extends Notifier<LanHubState>
       firewallBlocked: state.firewallBlocked,
       fixingFirewall: state.fixingFirewall,
       firewallProfileLabel: state.firewallProfileLabel,
+      firewallErrorDetail: state.firewallErrorDetail,
     );
     if (state.port > 0) {
       unawaited(_checkFirewall(state.port));
@@ -200,6 +208,7 @@ class LanHubController extends Notifier<LanHubState>
     state = state.copyWith(
       firewallBlocked: fw.isBlockedOnActiveProfile,
       firewallProfileLabel: fw.activeCategoriesLabel,
+      clearFirewallError: !fw.isBlockedOnActiveProfile,
     );
   }
 
@@ -207,12 +216,17 @@ class LanHubController extends Notifier<LanHubState>
   /// Private, Public, and Domain profiles.
   Future<bool> allowWindowsFirewall() async {
     final port = state.port > 0 ? state.port : kTdayDefaultLanPort;
-    state = state.copyWith(fixingFirewall: true);
-    final allowed = await WindowsFirewallHelper.requestAllowFirewall(
+    state = state.copyWith(fixingFirewall: true, clearFirewallError: true);
+    final result = await WindowsFirewallHelper.requestAllowFirewallWithDetail(
       port: port,
     );
-    state = state.copyWith(fixingFirewall: false, firewallBlocked: !allowed);
-    return allowed;
+    state = state.copyWith(
+      fixingFirewall: false,
+      firewallBlocked: !result.allowed,
+      firewallErrorDetail: result.allowed ? null : result.errorDetail,
+      clearFirewallError: result.allowed,
+    );
+    return result.allowed;
   }
 
   /// Shows the QR for [host] when the PC has several network adapters.

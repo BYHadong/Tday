@@ -114,31 +114,54 @@ class _RunningHub extends ConsumerWidget {
                     color: scheme.onErrorContainer,
                   ),
                 ),
-                const SizedBox(height: TdaySpace.s8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    onPressed: state.fixingFirewall
-                        ? null
-                        : () async {
-                            final ok = await hub.allowWindowsFirewall();
-                            if (!context.mounted) return;
-                            showTdaySnackBar(
-                              context,
-                              message: ok
-                                  ? PairingStrings.firewallAllowedSuccess
-                                  : PairingStrings.firewallAllowedFailed,
-                            );
-                          },
-                    icon: state.fixingFirewall
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.shield_outlined, size: 18),
-                    label: const Text(PairingStrings.allowFirewall),
+                if (state.firewallErrorDetail != null &&
+                    state.firewallErrorDetail!.trim().isNotEmpty) ...[
+                  const SizedBox(height: TdaySpace.s8),
+                  SelectableText(
+                    state.firewallErrorDetail!,
+                    key: const ValueKey('hub_firewall_error_detail'),
+                    style: text.bodySmall?.copyWith(
+                      color: scheme.onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                ],
+                const SizedBox(height: TdaySpace.s8),
+                Wrap(
+                  spacing: TdaySpace.s8,
+                  runSpacing: TdaySpace.s8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: state.fixingFirewall
+                          ? null
+                          : () async {
+                              final ok = await hub.allowWindowsFirewall();
+                              if (!context.mounted) return;
+                              showTdaySnackBar(
+                                context,
+                                message: ok
+                                    ? PairingStrings.firewallAllowedSuccess
+                                    : PairingStrings.firewallAllowedFailed,
+                              );
+                            },
+                      icon: state.fixingFirewall
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.shield_outlined, size: 18),
+                      label: const Text(PairingStrings.allowFirewall),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('hub_open_firewall_cpl_button'),
+                      onPressed: () {
+                        WindowsFirewallHelper.openWindowsFirewallControlPanel();
+                      },
+                      icon: const Icon(Icons.open_in_new, size: 16),
+                      label: const Text('Windows 방화벽 설정 열기'),
+                    ),
+                  ],
                 ),
               ],
             ),

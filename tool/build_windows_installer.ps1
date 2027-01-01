@@ -877,14 +877,15 @@ internal static class TdaySetup
     {
         RunNetsh("advfirewall firewall delete rule name=\"Tday LAN Hub (TCP 42817)\"");
         RunNetsh("advfirewall firewall delete rule name=\"Tday App\"");
+        RunNetsh("advfirewall firewall delete rule name=all dir=in protocol=TCP localport=42817");
         if (!string.IsNullOrEmpty(exePath))
         {
-            RunNetsh("advfirewall firewall delete rule name=all dir=in program=\"" + exePath + "\"");
+            RunNetsh("advfirewall firewall delete rule name=all program=\"" + exePath + "\"");
         }
         RunNetsh("advfirewall firewall add rule name=\"Tday LAN Hub (TCP 42817)\" dir=in action=allow protocol=TCP localport=42817 profile=any");
         if (!string.IsNullOrEmpty(exePath))
         {
-            RunNetsh("advfirewall firewall add rule name=\"Tday App\" dir=in action=allow program=\"" + exePath + "\" profile=any");
+            RunNetsh("advfirewall firewall add rule name=\"Tday App\" dir=in action=allow program=\"" + exePath + "\" protocol=TCP profile=any");
         }
     }
 
