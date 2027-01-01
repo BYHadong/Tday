@@ -7,11 +7,14 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
+
+constexpr UINT kWmOcrResultReady = WM_APP + 109;
 
 std::wstring Utf8ToWide(const std::string& utf8) {
   if (utf8.empty()) return std::wstring();
@@ -281,6 +284,62 @@ bool FlutterWindow::OnCreate() {
           return;
         }
 
+        if (call.method_name() == "decodeTextBytes") {
+          if (!args) {
+            result->Error("INVALID_ARGS", "Missing arguments");
+            return;
+          }
+          auto it = args->find(flutter::EncodableValue("bytes"));
+          if (it == args->end()) {
+            result->Error("INVALID_ARGS", "Missing bytes");
+            return;
+          }
+          const auto* raw = std::get_if<std::vector<uint8_t>>(&it->second);
+          if (!raw) {
+            result->Error("INVALID_ARGS", "Invalid bytes type");
+            return;
+          }
+          std::string decoded = DecodeTextBytesWin32(raw->data(), raw->size());
+          result->Success(flutter::EncodableValue(decoded));
+          return;
+        }
+
+        if (call.method_name() == "recognizeImageOcr") {
+          if (!args) {
+            result->Error("INVALID_ARGS", "Missing arguments");
+            return;
+          }
+          auto it = args->find(flutter::EncodableValue("bytes"));
+          if (it == args->end()) {
+            result->Error("INVALID_ARGS", "Missing bytes");
+            return;
+          }
+          const auto* raw = std::get_if<std::vector<uint8_t>>(&it->second);
+          if (!raw || raw->empty()) {
+            result->Error("INVALID_ARGS", "Invalid or empty image bytes");
+            return;
+          }
+          std::vector<uint8_t> image_copy = *raw;
+          HWND hwnd = GetHandle();
+          auto shared_cb =
+              std::make_shared<std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>>(
+                  std::move(result));
+          std::thread([this, hwnd, image_copy = std::move(image_copy),
+                       shared_cb]() mutable {
+            WindowsOcrOutput output =
+                RecognizeImageBytesWinRt(image_copy.data(), image_copy.size());
+            {
+              std::lock_guard<std::mutex> lock(ocr_mutex_);
+              ocr_results_.push(
+                  PendingOcrResult{std::move(*shared_cb), std::move(output)});
+            }
+            if (IsWindow(hwnd)) {
+              PostMessage(hwnd, kWmOcrResultReady, 0, 0);
+            }
+          }).detach();
+          return;
+        }
+
         result->NotImplemented();
       });
   pc_collector_channel_ =
@@ -317,7 +376,67 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::DrainPendingOcrResults() {
+  std::queue<PendingOcrResult> local;
+  {
+    std::lock_guard<std::mutex> lock(ocr_mutex_);
+    std::swap(local, ocr_results_);
+  }
+  while (!local.empty()) {
+    PendingOcrResult item = std::move(local.front());
+    local.pop();
+    if (!item.callback) continue;
+    if (!item.output.ok) {
+      item.callback->Error(item.output.error_code.empty()
+                               ? "OCR_ERROR"
+                               : item.output.error_code,
+                           item.output.error_message);
+      continue;
+    }
+    flutter::EncodableList lines_list;
+    for (const auto& line : item.output.lines) {
+      flutter::EncodableList words_list;
+      for (const auto& word : line.words) {
+        flutter::EncodableMap wm;
+        wm[flutter::EncodableValue("text")] = flutter::EncodableValue(word.text);
+        wm[flutter::EncodableValue("left")] = flutter::EncodableValue(word.left);
+        wm[flutter::EncodableValue("top")] = flutter::EncodableValue(word.top);
+        wm[flutter::EncodableValue("width")] =
+            flutter::EncodableValue(word.width);
+        wm[flutter::EncodableValue("height")] =
+            flutter::EncodableValue(word.height);
+        words_list.push_back(flutter::EncodableValue(std::move(wm)));
+      }
+      flutter::EncodableMap lm;
+      lm[flutter::EncodableValue("text")] = flutter::EncodableValue(line.text);
+      lm[flutter::EncodableValue("left")] = flutter::EncodableValue(line.left);
+      lm[flutter::EncodableValue("top")] = flutter::EncodableValue(line.top);
+      lm[flutter::EncodableValue("width")] =
+          flutter::EncodableValue(line.width);
+      lm[flutter::EncodableValue("height")] =
+          flutter::EncodableValue(line.height);
+      lm[flutter::EncodableValue("words")] =
+          flutter::EncodableValue(std::move(words_list));
+      lines_list.push_back(flutter::EncodableValue(std::move(lm)));
+    }
+    flutter::EncodableMap payload;
+    payload[flutter::EncodableValue("width")] =
+        flutter::EncodableValue(item.output.image_width);
+    payload[flutter::EncodableValue("height")] =
+        flutter::EncodableValue(item.output.image_height);
+    payload[flutter::EncodableValue("lines")] =
+        flutter::EncodableValue(std::move(lines_list));
+    item.callback->Success(flutter::EncodableValue(std::move(payload)));
+  }
+}
+
 void FlutterWindow::OnDestroy() {
+  {
+    std::lock_guard<std::mutex> lock(ocr_mutex_);
+    while (!ocr_results_.empty()) {
+      ocr_results_.pop();
+    }
+  }
   if (pc_collector_) {
     pc_collector_->Detach();
     pc_collector_ = nullptr;
@@ -335,6 +454,11 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == kWmOcrResultReady) {
+    DrainPendingOcrResults();
+    return 0;
+  }
+
   if (message == WM_CLOSE && pc_collector_ &&
       pc_collector_->ShouldMinimizeToTrayOnClose()) {
     ShowWindow(hwnd, SW_HIDE);

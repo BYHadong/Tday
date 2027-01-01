@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' show ThemeMode;
 
 import '../domain/domain.dart';
 import '../logging/structured_file_logger.dart';
+import '../platform/payment_notification_parser.dart';
 import '../utils/utils.dart';
 import 'seed_data.dart';
 import 'tday_store_sync.dart';
@@ -1368,13 +1369,111 @@ class TdayStore extends ChangeNotifier {
   }
 
   List<List<PaymentLog>> findDuplicatePayments() {
+    final approvalRegex = RegExp(r'승인\s*(\d{5,12})');
     final groups = <String, List<PaymentLog>>{};
     for (final p in payments.where((p) => !p.isCancelled)) {
       final key =
           '${formatDateKey(p.timestampUtc.toLocal())}|${p.amount}|${p.merchant.trim()}';
       groups.putIfAbsent(key, () => []).add(p);
     }
-    return groups.values.where((g) => g.length > 1).toList();
+    final result = <List<PaymentLog>>[];
+    for (final group in groups.values) {
+      if (group.length <= 1) continue;
+      final approvals = <String>{};
+      var hasDistinctApprovals = false;
+      for (final p in group) {
+        final approval = approvalRegex.firstMatch(p.memo)?.group(1);
+        if (approval != null && approval.isNotEmpty) {
+          if (approvals.isNotEmpty && !approvals.contains(approval)) {
+            hasDistinctApprovals = true;
+          }
+          approvals.add(approval);
+        }
+      }
+      if (hasDistinctApprovals && approvals.length == group.length) {
+        continue;
+      }
+      result.add(group);
+    }
+    return result;
+  }
+
+  /// Atomically imports a batch of [PaymentLog] items in a single commit,
+  /// optionally auto-linking matching [Subscription]s and [ActivityBlock]s.
+  ///
+  /// Returns IDs of newly inserted payments so callers can offer undo.
+  List<String> importPaymentsBatch(
+    List<PaymentLog> items, {
+    bool autoLinkActivities = true,
+    bool autoLinkSubscriptions = true,
+  }) {
+    if (items.isEmpty) return const [];
+    final approvalRegex = RegExp(r'승인\s*(\d{5,12})');
+    final now = _clock();
+    final createdIds = <String>[];
+    var changed = false;
+
+    for (final rawItem in items) {
+      var item = rawItem.copyWith(updatedAtUtc: now);
+      final approval = approvalRegex.firstMatch(item.memo)?.group(1);
+
+      if (item.isCancelled && approval != null && approval.isNotEmpty) {
+        final matchIdx = _payments.indexWhere(
+          (p) =>
+              !p.isDeleted &&
+              !p.isCancelled &&
+              approvalRegex.firstMatch(p.memo)?.group(1) == approval,
+        );
+        if (matchIdx != -1) {
+          _payments[matchIdx] = _payments[matchIdx].copyWith(
+            isCancelled: true,
+            updatedAtUtc: now,
+          );
+          changed = true;
+          continue;
+        }
+      }
+
+      if (autoLinkSubscriptions &&
+          !item.isCancelled &&
+          !item.isIncome &&
+          item.subscriptionId == null) {
+        final matchedSub = PaymentNotificationParser.matchSubscription(
+          merchant: item.merchant,
+          amount: item.amount,
+          timestampUtc: item.timestampUtc,
+          subscriptions: _subscriptions,
+        );
+        if (matchedSub != null) {
+          item = item.copyWith(subscriptionId: matchedSub.id);
+        }
+      }
+
+      if (autoLinkActivities && item.activityBlockId == null) {
+        final matchedAct = _activities.where((a) {
+          if (a.isDeleted) return false;
+          return !item.timestampUtc.isBefore(a.startUtc) &&
+              !item.timestampUtc.isAfter(a.endUtc);
+        }).firstOrNull;
+        if (matchedAct != null) {
+          item = item.copyWith(activityBlockId: matchedAct.id);
+        }
+      }
+
+      final existingIdx = _payments.indexWhere((p) => p.id == item.id);
+      if (existingIdx == -1) {
+        _payments.add(item);
+        createdIds.add(item.id);
+      } else {
+        _payments[existingIdx] = item;
+      }
+      changed = true;
+    }
+
+    if (changed) {
+      _commit();
+    }
+    return createdIds;
   }
 
   void mergeDuplicatePayments(String keepId, List<String> removeIds) {

@@ -17,6 +17,15 @@ add_executable(${BINARY_NAME} WIN32
   "runner.exe.manifest"
 )
 
+# Isolated C++/WinRT OCR helper (requires C++ exceptions enabled and omits /WX
+# so Windows SDK WinRT headers compile cleanly).
+add_library(tday_windows_ocr STATIC
+  "windows_ocr_engine.cpp"
+  "windows_ocr_engine.h"
+)
+target_compile_features(tday_windows_ocr PUBLIC cxx_std_20)
+target_compile_options(tday_windows_ocr PRIVATE /EHsc /W3 /bigobj)
+
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
@@ -33,7 +42,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.
-target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
+target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app tday_windows_ocr)
 target_link_libraries(${BINARY_NAME} PRIVATE
   "dwmapi.lib"
   "comdlg32.lib"
@@ -43,6 +52,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE
   "ole32.lib"
   "shell32.lib"
   "advapi32.lib"
+  "windowsapp.lib"
 )
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 

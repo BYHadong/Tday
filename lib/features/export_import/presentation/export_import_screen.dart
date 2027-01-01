@@ -8,9 +8,11 @@ import '../../../core/data/data.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/platform/platform.dart';
+import '../../../core/services/card_statement_parser.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart' hide TdayTone;
+import '../../ledger/presentation/card_statement_import_modal.dart';
 import '../domain/import_mapper.dart';
 import 'export_preview_viewer.dart';
 
@@ -202,19 +204,40 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
       bytes = await widget.onPickImportBytes!();
     } else {
       final picked = await _fileService.pickFile(
-        allowedExtensions: const ['csv', 'xlsx', 'tsv'],
+        allowedExtensions: const ['csv', 'xlsx', 'xls', 'tsv'],
       );
       bytes = picked?.bytes;
     }
     if (bytes == null || !mounted) return;
     final isZip = bytes.length >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4B;
-    if (isZip) {
-      _applyTable(ImportMapper.parseXlsxTable(bytes));
-    } else {
-      final text = utf8
-          .decode(bytes, allowMalformed: true)
-          .replaceAll('\t', ',');
-      _applyTable(ImportMapper.parseCsvTable(text));
+    try {
+      if (isZip) {
+        _applyTable(ImportMapper.parseXlsxTable(bytes));
+      } else {
+        String decoded;
+        try {
+          decoded = utf8.decode(bytes);
+        } on FormatException {
+          decoded = await ref
+              .read(statementOcrServiceProvider)
+              .decodeTextBytes(bytes);
+        }
+        final workbook = parseSpreadsheetAuto(bytes, decodedText: decoded);
+        if (workbook.sheets.isEmpty) {
+          _applyTable(ParsedImportTable.empty);
+          return;
+        }
+        final firstSheet = workbook.sheets.values.first;
+        final headerIdx = CardStatementParser.findHeaderRowIndex(firstSheet);
+        final headers = firstSheet[headerIdx].map((h) => h.trim()).toList();
+        final dataRows = headerIdx + 1 < firstSheet.length
+            ? firstSheet.sublist(headerIdx + 1)
+            : const <List<String>>[];
+        _applyTable(ParsedImportTable(headers: headers, dataRows: dataRows));
+      }
+    } on UnsupportedBinaryXlsException catch (e) {
+      if (!mounted) return;
+      showTdaySnackBar(context, message: e.message);
     }
   }
 
@@ -261,17 +284,21 @@ class _ExportImportScreenState extends ConsumerState<ExportImportScreen> {
             : _previewRows;
         for (var i = 0; i < toImport.length; i++) {
           final row = toImport[i];
-          final parsedDate = DateTime.tryParse(row.dateKey) ?? widget.clock();
+          final parsedDate =
+              CardStatementParser.parseDateTimeLocal(row.dateKey)?.dateTime ??
+              widget.clock();
+          final isCancelled = row.amountKrw < 0;
           _store.upsertPayment(
             PaymentLog(
               id: 'imp_${stamp}_$i',
               timestampUtc: parsedDate.toUtc(),
-              amount: row.amountKrw,
+              amount: row.amountKrw.abs(),
               merchant: row.title,
               categoryId: _resolveOrCreateCategoryId(
                 row.categoryName,
                 CategoryType.expense,
               ),
+              isCancelled: isCancelled,
               sourceVersion: SourceVersion.imported,
             ),
           );
@@ -914,6 +941,37 @@ class _ImportTab extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(height: TdaySpace.s12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(TdaySpace.s16),
+            child: Wrap(
+              spacing: TdaySpace.s12,
+              runSpacing: TdaySpace.s8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('카드사 엑셀 · 앱 스크린샷(OCR) 가져오기', style: text.titleSmall),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('export_import_open_card_ocr_btn'),
+                  onPressed: () async {
+                    final result = await showCardStatementImportModal(context);
+                    if (result != null &&
+                        result.importedCount > 0 &&
+                        context.mounted) {
+                      showTdaySnackBar(
+                        context,
+                        message: '카드·금액 내역 ${result.importedCount}건을 가져왔습니다.',
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.document_scanner_outlined, size: 18),
+                  label: const Text('카드·스크린샷 열기'),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

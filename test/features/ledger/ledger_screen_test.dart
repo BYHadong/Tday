@@ -62,7 +62,7 @@ void main() {
       );
 
       expect(find.byType(DataTable), findsNothing);
-      expect(find.text('명세서 CSV 업로드'), findsOneWidget);
+      expect(find.text('카드·내역 가져오기'), findsOneWidget);
       expect(find.text('지출 추가'), findsOneWidget);
 
       await tester.tap(

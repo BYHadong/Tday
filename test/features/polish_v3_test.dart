@@ -500,7 +500,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(
-        tester.getRect(find.text('명세서 CSV 업로드')).right,
+        tester.getRect(find.text('카드·내역 가져오기')).right,
         lessThanOrEqualTo(344.0),
       );
       expect(

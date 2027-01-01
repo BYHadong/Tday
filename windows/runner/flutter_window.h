@@ -7,9 +7,12 @@
 #include <flutter/method_channel.h>
 
 #include <memory>
+#include <mutex>
+#include <queue>
 
 #include "pc_activity_collector.h"
 #include "win32_window.h"
+#include "windows_ocr_engine.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -37,7 +40,16 @@ class FlutterWindow : public Win32Window {
       storage_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       pc_collector_channel_;
+  struct PendingOcrResult {
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> callback;
+    WindowsOcrOutput output;
+  };
+
+  void DrainPendingOcrResults();
+
   std::unique_ptr<PcActivityCollector> pc_collector_;
+  std::mutex ocr_mutex_;
+  std::queue<PendingOcrResult> ocr_results_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

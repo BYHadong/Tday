@@ -8,6 +8,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
+import 'card_statement_import_modal.dart';
 import 'ledger_dialogs.dart';
 import 'ledger_expense_overview.dart';
 import 'ledger_widgets.dart';
@@ -116,10 +117,34 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   }
 
-  void _openCsvUpload() {
-    showTdayAuthoringModal<int>(
-      context: context,
-      builder: (_) => CsvStatementUploadDialog(store: _store),
+  Future<void> _openStatementImport() async {
+    final result = await showCardStatementImportModal(
+      context,
+      clock: widget.clock ?? defaultClock,
+    );
+    if (result == null || result.importedCount <= 0 || !mounted) return;
+    setState(() {
+      _focusedMonth = DateTime(
+        result.primaryMonthLocal.year,
+        result.primaryMonthLocal.month,
+        1,
+      );
+      _selectedDateFilter = null;
+    });
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    showTdayMessengerSnackBar(
+      messenger,
+      message: '카드·금액 내역 ${result.importedCount}건을 가져왔습니다.',
+      action: result.createdIds.isEmpty
+          ? null
+          : SnackBarAction(
+              label: '되돌리기',
+              onPressed: () {
+                for (final id in result.createdIds) {
+                  _store.deletePayment(id);
+                }
+              },
+            ),
     );
   }
 
@@ -518,9 +543,10 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
         alignment: WrapAlignment.end,
         children: [
           OutlinedButton.icon(
-            onPressed: _openCsvUpload,
-            icon: const Icon(Icons.upload_file_outlined, size: 18),
-            label: const Text('명세서 CSV 업로드'),
+            key: const ValueKey('ledger_import_statement_btn'),
+            onPressed: _openStatementImport,
+            icon: const Icon(Icons.document_scanner_outlined, size: 18),
+            label: const Text('카드·내역 가져오기'),
             style: OutlinedButton.styleFrom(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(TdayRadius.full),

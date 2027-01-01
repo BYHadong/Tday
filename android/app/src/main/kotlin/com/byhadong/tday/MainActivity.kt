@@ -159,6 +159,38 @@ class MainActivity : FlutterActivity() {
                     result.success(bytes)
                 }
 
+                "decodeTextBytes" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    if (bytes == null) {
+                        result.error("INVALID_ARGS", "Missing bytes argument", null)
+                        return@setMethodCallHandler
+                    }
+                    activityScope.launch {
+                        val text = withContext(Dispatchers.Default) {
+                            TdayOcrHelper.decodeTextBytes(bytes)
+                        }
+                        result.success(text)
+                    }
+                }
+
+                "recognizeImageOcr" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.error("INVALID_ARGS", "Missing bytes argument", null)
+                        return@setMethodCallHandler
+                    }
+                    activityScope.launch {
+                        try {
+                            val ocrResult = withContext(Dispatchers.Default) {
+                                TdayOcrHelper.recognizeImageBytes(bytes)
+                            }
+                            result.success(ocrResult)
+                        } catch (e: Exception) {
+                            result.error("OCR_ERROR", e.message ?: "OCR failed", null)
+                        }
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -550,14 +582,14 @@ class MainActivity : FlutterActivity() {
                             packageManager.getInstallerPackageName(packageName)
                         }
                         mapOf(
-                            "versionName" to (pkgInfo.versionName ?: "0.2.7"),
+                            "versionName" to (pkgInfo.versionName ?: "0.2.8"),
                             "versionCode" to versionCode,
                             "installerPackage" to installer,
                             "isPlayStoreInstall" to (installer == "com.android.vending"),
                         )
                     } catch (_: Exception) {
                         mapOf(
-                            "versionName" to "0.2.7",
+                            "versionName" to "0.2.8",
                             "versionCode" to 0L,
                             "installerPackage" to null,
                             "isPlayStoreInstall" to false,

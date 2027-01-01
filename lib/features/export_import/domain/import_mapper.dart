@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/services/card_statement_parser.dart';
 import '../../../core/utils/utils.dart';
 
 /// Supported dataset kinds for CSV/XLSX import.
@@ -118,10 +119,7 @@ class ImportedSubscriptionRow {
 /// Pure-Dart mapper for `.csv` and `.xlsx` rows into [ImportedRow] previews.
 abstract final class ImportMapper {
   static ParsedImportTable parseCsvTable(String csvText) {
-    final cleanText = csvText.startsWith('\uFEFF')
-        ? csvText.substring(1)
-        : csvText;
-    final rows = parseCsv(cleanText);
+    final rows = parseDelimitedText(csvText);
     return _rowsToTable(rows);
   }
 
@@ -133,49 +131,21 @@ abstract final class ImportMapper {
 
   static ParsedImportTable _rowsToTable(List<List<String>> rows) {
     if (rows.isEmpty) return ParsedImportTable.empty;
-    final headers = rows.first.map((h) => h.trim()).toList();
-    final dataRows = rows.length > 1 ? rows.sublist(1) : const <List<String>>[];
+    final headerIdx = CardStatementParser.findHeaderRowIndex(rows);
+    final headers = rows[headerIdx].map((h) => h.trim()).toList();
+    final dataRows = headerIdx + 1 < rows.length
+        ? rows.sublist(headerIdx + 1)
+        : const <List<String>>[];
     return ParsedImportTable(headers: headers, dataRows: dataRows);
   }
 
   static ImportColumnMapping detectColumns(List<String> headers) {
-    var dateCol = 0;
-    var titleCol = headers.length > 1 ? 1 : 0;
-    var amountCol = headers.length > 2 ? 2 : 0;
-    var categoryCol = headers.length > 3 ? 3 : -1;
-
-    for (var i = 0; i < headers.length; i++) {
-      final h = headers[i].toLowerCase();
-      if (h.contains('날짜') ||
-          h.contains('일자') ||
-          h.contains('일시') ||
-          h.contains('date') ||
-          h.contains('time')) {
-        dateCol = i;
-      } else if (h.contains('가맹점') ||
-          h.contains('내용') ||
-          h.contains('내역') ||
-          h.contains('상호') ||
-          h.contains('merchant') ||
-          h.contains('title')) {
-        titleCol = i;
-      } else if (h.contains('금액') ||
-          h.contains('지출') ||
-          h.contains('결제') ||
-          h.contains('amount') ||
-          h.contains('price')) {
-        amountCol = i;
-      } else if (h.contains('카테고리') ||
-          h.contains('분류') ||
-          h.contains('category')) {
-        categoryCol = i;
-      }
-    }
+    final detected = CardStatementParser.detectColumns([headers]);
     return ImportColumnMapping(
-      dateCol: dateCol,
-      titleCol: titleCol,
-      amountCol: amountCol,
-      categoryCol: categoryCol,
+      dateCol: detected.dateCol,
+      titleCol: detected.merchantCol,
+      amountCol: detected.amountCol,
+      categoryCol: detected.categoryCol,
     );
   }
 
@@ -228,29 +198,49 @@ abstract final class ImportMapper {
         )
         .toSet();
 
+    final disclaimerRegex = RegExp(r'^[*※#]+');
+    final summaryRegex = RegExp(
+      r'^(?:총\s*\d+\s*건|합계|총계|소계|누계|total\b|sum\b)',
+      caseSensitive: false,
+    );
+
     final result = <ImportedRow>[];
     for (final row in table.dataRows) {
       if (row.isEmpty || row.every((c) => c.trim().isEmpty)) continue;
+      final firstNonEmpty = row
+          .firstWhere((c) => c.trim().isNotEmpty, orElse: () => '')
+          .trim();
+      if (disclaimerRegex.hasMatch(firstNonEmpty)) continue;
+
       final rawDate = dateCol >= 0 && dateCol < row.length
           ? row[dateCol].trim()
           : '';
-      final dateKey = _normalizeDateCell(rawDate);
-      final title =
-          titleCol >= 0 &&
-              titleCol < row.length &&
-              row[titleCol].trim().isNotEmpty
+      final parsedDate = CardStatementParser.parseDateTimeLocal(rawDate);
+      final rawTitle = titleCol >= 0 && titleCol < row.length
           ? row[titleCol].trim()
-          : '가져온 항목';
+          : '';
+      if (parsedDate == null &&
+          (summaryRegex.hasMatch(rawTitle) ||
+              summaryRegex.hasMatch(firstNonEmpty))) {
+        continue;
+      }
+
+      final dateKey = parsedDate != null
+          ? formatDateKey(parsedDate.dateTime)
+          : rawDate;
+      final title = rawTitle.isNotEmpty ? rawTitle : '가져온 항목';
       final rawAmount = amountCol >= 0 && amountCol < row.length
           ? row[amountCol].replaceAll(RegExp(r'[^0-9-]'), '')
           : '0';
       final amount = int.tryParse(rawAmount) ?? 0;
-      final category =
-          categoryCol >= 0 &&
-              categoryCol < row.length &&
-              row[categoryCol].trim().isNotEmpty
+      if (parsedDate == null && amount == 0) continue;
+
+      final explicitCategory = categoryCol >= 0 && categoryCol < row.length
           ? row[categoryCol].trim()
-          : '기타';
+          : '';
+      final category = explicitCategory.isNotEmpty
+          ? explicitCategory
+          : CardStatementParser.inferExpenseCategoryName(title);
       final key = '$dateKey|$title|$amount';
       result.add(
         ImportedRow(
@@ -267,11 +257,8 @@ abstract final class ImportMapper {
 
   static String _normalizeDateCell(String raw) {
     if (raw.isEmpty) return '';
-    final serial = double.tryParse(raw);
-    if (serial != null && serial > 20000 && serial < 100000) {
-      final dt = DateTime.utc(1899, 12, 30).add(Duration(days: serial.floor()));
-      return formatDateKey(dt);
-    }
+    final parsed = CardStatementParser.parseDateTimeLocal(raw);
+    if (parsed != null) return formatDateKey(parsed.dateTime);
     return raw;
   }
 

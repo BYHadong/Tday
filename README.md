@@ -7,7 +7,7 @@
   <p><em>"Capture Light on Mobile &amp; Watch, Synthesize Deep on PC"</em></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.2.7-0B7FC0?style=flat-square" alt="Version v0.2.7" />
+    <img src="https://img.shields.io/badge/Version-v0.2.8-0B7FC0?style=flat-square" alt="Version v0.2.8" />
     <img src="https://img.shields.io/badge/Flutter-3.50.x-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter 3.50.x" />
     <img src="https://img.shields.io/badge/Dart-%5E3.14.3-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart ^3.14.3" />
     <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20Wear%20OS-334155?style=flat-square" alt="Platforms" />
@@ -96,7 +96,7 @@ Tday는 모바일의 기동성과 PC의 분석력을 결합합니다.
 | 코드 | 영역 | 주요 내용 | 상태 |
 | :--- | :--- | :--- | :---: |
 | **F-01** | **일과 & 다중 신호 AI 타임라인** | 분 단위 24시간 타임라인, 자정 연결 분할, 1:N 결제 연결, 6신호 매크로 블록 자동 작성, 사용자 블록 보호 | ✅ |
-| **F-02** | **가계부·예산·구독** | KRW 정수 연산, 더치페이·부분환불·취소, 결제 알림 정밀 파싱·구독 자동 매칭, 저신뢰 검토 큐, 중복 병합 | ✅ |
+| **F-02** | **가계부·예산·구독** | KRW 정수 연산, 더치페이·부분환불·취소, 결제 알림 정밀 파싱·구독 자동 매칭, 저신뢰 검토 큐, 중복 병합, 카드 명세서(`.xlsx`/`.xls`/`.csv`) 및 온디바이스 앱 스크린샷 OCR 가져오기 | ✅ |
 | **F-03** | **캘린더·할일·루틴** | 월간/주간 뷰, 프로필 선택 필터 다이얼로그, 반복 루틴 스트릭, AI 예약 초안 승인 및 일과 전환 | ✅ |
 | **F-04** | **3축 통계 & 하이브리드 AI 검색** | 시간×지출×루틴 누수 탐지, 요일×시간 히트맵, `BM25 + Vector RRF` 검색, CSV·XLSX Import 및 MD/CSV/HTML Export | ✅ |
 | **F-05** | **시스템 텔레메트리 & 경량 트레이** | Android `UsageStatsManager`·미디어 수집, Windows Event Log·5초 활성창/AFK/오디오 감지, 닫기 시 트레이 최소화, `--minimized` 자동 실행, opt-in 브라우저 제목 수집 | ✅ |
@@ -173,10 +173,10 @@ Tday/
 
 ### 일반 사용자 설치 (GitHub Releases)
 
-- **Android (`Tday-android-v0.2.7.apk`)**: APK 설치 후 `설정 → 모바일 권한 및 자동 수집`에서 알림 접근·위치·**사용정보 접근 권한 허용**을 활성화하세요.
+- **Android (`Tday-android-v0.2.8.apk`)**: APK 설치 후 `설정 → 모바일 권한 및 자동 수집`에서 알림 접근·위치·**사용정보 접근 권한 허용**을 활성화하세요.
 - **Wear OS (`Tday-wear-v0.1.2.apk`)**: 워치 무선 디버깅 연결 후 `adb -s <워치_IP>:<포트> install Tday-wear-v0.1.2.apk`로 설치합니다.
-- **Windows 설치 파일 (`Tday-windows-setup-v0.2.7.exe`, 권장)**: 이전 버전을 자동 감지·정리한 뒤 바탕화면·시작 메뉴 바로가기와 **Windows 시작 시 백그라운드(트레이) 자동 실행**을 한 번에 설정합니다. (로컬 데이터 `%APPDATA%\Tday` 보존)
-- **Windows 포터블 (`Tday-windows-v0.2.7.zip`)**: 전체 압축 해제 후 `tday.exe`를 실행합니다 (`flutter_windows.dll`, `data\` 폴더와 반드시 같은 위치 유지).
+- **Windows 설치 파일 (`Tday-windows-setup-v0.2.8.exe`, 권장)**: 이전 버전을 자동 감지·정리한 뒤 바탕화면·시작 메뉴 바로가기와 **Windows 시작 시 백그라운드(트레이) 자동 실행**을 한 번에 설정합니다. (로컬 데이터 `%APPDATA%\Tday` 보존)
+- **Windows 포터블 (`Tday-windows-v0.2.8.zip`)**: 전체 압축 해제 후 `tday.exe`를 실행합니다 (`flutter_windows.dll`, `data\` 폴더와 반드시 같은 위치 유지).
 
 ### 개발자 소스 실행 (`< 3분` 퀵스타트)
 
