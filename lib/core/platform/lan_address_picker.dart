@@ -24,6 +24,11 @@ abstract final class LanAddressPicker {
     'hyper-v',
     'wsl',
     'loopback',
+    'local area connection*',
+    '로컬 영역 연결*',
+    'radmin',
+    'hamachi',
+    'nordlynx',
     'bluetooth',
   ];
 
@@ -50,20 +55,41 @@ abstract final class LanAddressPicker {
 
   /// Usable private LAN addresses, best candidate first, without duplicates.
   static List<String> rank(List<LanAddressCandidate> candidates) {
-    final usable = <String>{
-      for (final c in candidates)
-        if (!_isVirtual(c.interfaceName) &&
-            !c.address.startsWith('127.') &&
-            LanHostGuard.isAllowedLanHost(c.address))
-          c.address,
-    }.toList();
-    usable.sort((a, b) => _score(a).compareTo(_score(b)));
+    final bestByAddress = <String, int>{};
+    for (final c in candidates) {
+      if (_isVirtual(c.interfaceName) ||
+          c.address.startsWith('127.') ||
+          !LanHostGuard.isAllowedLanHost(c.address)) {
+        continue;
+      }
+      final score = _score(c.interfaceName, c.address);
+      final prev = bestByAddress[c.address];
+      if (prev == null || score < prev) {
+        bestByAddress[c.address] = score;
+      }
+    }
+    final usable = bestByAddress.keys.toList();
+    usable.sort(
+      (a, b) => (bestByAddress[a] ?? 99).compareTo(bestByAddress[b] ?? 99),
+    );
     return usable;
   }
 
-  static int _score(String address) {
-    if (address.startsWith('192.168.')) return 0;
-    if (address.startsWith('10.')) return 1;
-    return 2;
+  static int _score(String interfaceName, String address) {
+    final subnetScore = address.startsWith('192.168.137.')
+        ? 30
+        : address.startsWith('192.168.')
+        ? 0
+        : address.startsWith('10.')
+        ? 10
+        : 20;
+    final lower = interfaceName.toLowerCase();
+    final isPrimaryPhysical =
+        lower.contains('ethernet') ||
+        lower.contains('이더넷') ||
+        lower.contains('wi-fi') ||
+        lower.contains('wifi') ||
+        lower.contains('wlan');
+    return subnetScore + (isPrimaryPhysical ? 0 : 1);
   }
 }

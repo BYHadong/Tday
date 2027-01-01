@@ -85,6 +85,18 @@ void main() {
       ]);
       expect(ranked, ['192.168.0.12', '10.0.0.7']);
     });
+
+    test('prioritizes wired Ethernet ahead of ICS 192.168.137.x and drops Wi-Fi Direct virtual adapters', () {
+      final ranked = LanAddressPicker.rank(const [
+        LanAddressCandidate('로컬 영역 연결* 1', '192.168.137.1'),
+        LanAddressCandidate('Local Area Connection* 2', '192.168.137.2'),
+        LanAddressCandidate('Radmin VPN', '10.1.1.1'),
+        LanAddressCandidate('Unknown Adapter', '192.168.137.5'),
+        LanAddressCandidate('이더넷', '192.168.0.15'),
+        LanAddressCandidate('Ethernet', '192.168.0.16'),
+      ]);
+      expect(ranked, ['192.168.0.15', '192.168.0.16', '192.168.137.5']);
+    });
   });
 
   group('SyncConflictResolver', () {

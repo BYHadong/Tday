@@ -251,6 +251,8 @@ internal static class TdayUninstaller
             }
             catch { }
 
+            RemoveFirewallRules(Path.Combine(installDir, "tday.exe"));
+
             string selfExe = Path.Combine(installDir, "unins000.exe");
             foreach (string entry in Directory.GetFileSystemEntries(installDir))
             {
@@ -287,6 +289,36 @@ internal static class TdayUninstaller
                 MessageBox.Show("제거 중 오류가 발생했습니다: " + ex.Message, "Tday 제거 오류", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             return 1;
+        }
+    }
+
+    private static void RunNetsh(string args)
+    {
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo
+            {
+                FileName = "netsh.exe",
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            using (Process p = Process.Start(psi))
+            {
+                if (p != null) p.WaitForExit(5000);
+            }
+        }
+        catch { }
+    }
+
+    private static void RemoveFirewallRules(string exePath)
+    {
+        RunNetsh("advfirewall firewall delete rule name=\"Tday LAN Hub (TCP 42817)\"");
+        RunNetsh("advfirewall firewall delete rule name=\"Tday App\"");
+        if (!string.IsNullOrEmpty(exePath))
+        {
+            RunNetsh("advfirewall firewall delete rule name=all dir=in program=\"" + exePath + "\"");
         }
     }
 }
@@ -773,6 +805,9 @@ internal static class TdaySetup
             }
         }
 
+        report(90, "Windows 방화벽 로컬 네트워크 허용 등록 중...");
+        ConfigureFirewallRules(exePath);
+
         report(93, "제거 정보 등록 중...");
         using (RegistryKey uk = Registry.CurrentUser.CreateSubKey(UninstallKey))
         {
@@ -815,6 +850,41 @@ internal static class TdaySetup
                 };
                 Process.Start(psi);
             }
+        }
+    }
+
+    private static void RunNetsh(string args)
+    {
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo
+            {
+                FileName = "netsh.exe",
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            using (Process p = Process.Start(psi))
+            {
+                if (p != null) p.WaitForExit(5000);
+            }
+        }
+        catch { }
+    }
+
+    private static void ConfigureFirewallRules(string exePath)
+    {
+        RunNetsh("advfirewall firewall delete rule name=\"Tday LAN Hub (TCP 42817)\"");
+        RunNetsh("advfirewall firewall delete rule name=\"Tday App\"");
+        if (!string.IsNullOrEmpty(exePath))
+        {
+            RunNetsh("advfirewall firewall delete rule name=all dir=in program=\"" + exePath + "\"");
+        }
+        RunNetsh("advfirewall firewall add rule name=\"Tday LAN Hub (TCP 42817)\" dir=in action=allow protocol=TCP localport=42817 profile=any");
+        if (!string.IsNullOrEmpty(exePath))
+        {
+            RunNetsh("advfirewall firewall add rule name=\"Tday App\" dir=in action=allow program=\"" + exePath + "\" profile=any");
         }
     }
 

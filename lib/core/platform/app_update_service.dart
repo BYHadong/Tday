@@ -11,7 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 /// Current app version baked in by `tool/release.ps1` via `--dart-define`.
 const String kTdayAppVersion = String.fromEnvironment(
   'TDAY_APP_VERSION',
-  defaultValue: '0.2.10',
+  defaultValue: '0.2.11',
 );
 
 /// Current Wear OS companion version paired with this release.

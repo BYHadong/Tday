@@ -23,7 +23,7 @@ abstract final class PairingStrings {
   static const String firewallHint =
       'Windows 방화벽 창이 뜨면 "개인 네트워크"에서 Tday를 허용해 주세요.';
   static const String firewallBlockedTitle =
-      'Windows 방화벽이 현재 Wi-Fi 연결을 차단 중입니다';
+      'Windows 방화벽이 현재 로컬 네트워크(Wi-Fi · 유선 LAN) 연결을 차단 중입니다';
   static String firewallBlockedBody(String profile) => profile.isEmpty
       ? '개인/공용 네트워크에서 휴대폰 연결이 차단되어 있습니다. 아래 버튼으로 방화벽을 허용해 주세요.'
       : '현재 네트워크($profile)에서 휴대폰 연결이 차단되어 있습니다. 아래 버튼으로 방화벽을 허용해 주세요.';
@@ -41,7 +41,7 @@ abstract final class PairingStrings {
   static const String clientTitle = 'PC 연결';
   static const String notPaired = '연결된 PC가 없습니다';
   static const String notPairedGuide =
-      'PC에서 Tday 앱을 열고 설정 → 기기 페어링 화면의 QR을 스캔하세요. 휴대폰과 PC가 같은 Wi-Fi에 있어야 합니다.';
+      'PC에서 Tday 앱을 열고 설정 → 기기 페어링 화면의 QR을 스캔하세요. PC(유선 LAN 또는 Wi-Fi)와 휴대폰(Wi-Fi)이 같은 공유기에 연결되어 있어야 합니다.';
   static const String scanQr = 'PC QR 스캔하기';
   static const String rescanQr = 'QR 다시 스캔';
   static const String manualEntry = 'IP·코드 직접 입력';
@@ -65,7 +65,7 @@ abstract final class PairingStrings {
   static const String errorEmptyAddress = 'PC 주소를 입력하세요.';
   static const String errorPort = '올바른 host:port 형식이 아닙니다.';
   static const String errorNotLan =
-      '같은 Wi-Fi의 사설 IP(192.168.x.x 등)만 연결할 수 있습니다.';
+      '같은 공유기(Wi-Fi · 유선 LAN)의 사설 IP(192.168.x.x 등)만 연결할 수 있습니다.';
   static const String errorCode = '6자리 숫자 코드를 입력하세요.';
   static const String errorBadQr = 'Tday 페어링 QR이 아닙니다.';
 
@@ -99,8 +99,7 @@ abstract final class PairingStrings {
 
   /// Message for a LAN failure.
   static String failure(LanFailureKind kind) => switch (kind) {
-    LanFailureKind.unreachable =>
-      'PC에 연결할 수 없습니다. PC에서 Tday가 켜져 있고 같은 Wi-Fi인지, 방화벽이 막고 있지 않은지 확인하세요.',
+    LanFailureKind.unreachable => 'PC에 연결할 수 없습니다. PC에서 Tday가 켜져 있고 같은 공유기(유선 LAN · Wi-Fi)인지, 방화벽이 막고 있지 않은지 확인하세요.',
     LanFailureKind.pairingRejected =>
       '페어링 코드가 맞지 않거나 만료되었습니다. PC 화면의 새 QR을 다시 스캔해 주세요.',
     LanFailureKind.unauthorized => 'PC에서 이 휴대폰의 연결이 해제되었습니다. QR을 다시 스캔해 주세요.',
