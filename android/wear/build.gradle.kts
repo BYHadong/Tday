@@ -23,9 +23,9 @@ android {
         applicationId = "com.byhadong.tday"
         minSdk = 33
         targetSdk = 35
-        // Separated versionCode band: 1xxxx mobile vs 2xxxx watch (0.1.1 -> 20005)
-        versionCode = 20005
-        versionName = "0.1.1"
+        // Separated versionCode band: 1xxxx mobile vs 2xxxx watch (0.1.2 -> 20006)
+        versionCode = 20006
+        versionName = "0.1.2"
     }
 
     compileOptions {
