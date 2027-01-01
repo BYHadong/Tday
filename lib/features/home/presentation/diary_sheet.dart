@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/platform/llm_router.dart';
+import '../../../core/services/telemetry_session_coalescer.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
@@ -274,6 +275,10 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
           return !p.isCancelled && !l.isBefore(dayStart) && l.isBefore(dayEnd);
         })
         .fold<int>(0, (sum, p) => sum + p.effectiveAmount);
+    final telemetryCount = TelemetrySessionCoalescer.buildCompactDigestForDate(
+      store.deviceActivitySessionsForDate(dayStart),
+      dayStart,
+    ).length;
 
     return TdayAuthoringShell(
       heroIcon: Icons.auto_stories_rounded,
@@ -331,7 +336,9 @@ class _DiaryDetailSheetState extends ConsumerState<DiaryDetailSheet> {
         TdayAuthoringSectionCard(
           icon: Icons.analytics_outlined,
           title: '3축 데이터 요약 (일과 · 루틴 · 지출)',
-          badgeText: dateKey,
+          badgeText: telemetryCount > 0
+              ? '$dateKey · 시스템 로그 $telemetryCount건'
+              : dateKey,
           child: Row(
             children: [
               Expanded(

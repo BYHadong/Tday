@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +6,7 @@ import '../../../core/data/data.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/navigation/navigation.dart';
 import '../../../core/platform/google/google_sync_controller.dart';
+import '../../../core/services/missing_diary_scanner.dart';
 import '../../../core/services/quick_capture_parser.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
@@ -21,6 +21,7 @@ import '../../timeline/presentation/timeline_widgets.dart';
 import 'diary_sheet.dart';
 import 'home_providers.dart';
 import 'home_widgets.dart';
+import 'pc_missing_diary_card.dart';
 import 'sleep_suggestion_card.dart';
 
 /// `SCR-003` Home dashboard showing today's budget, active time, timeline, and todos.
@@ -56,26 +57,20 @@ class HomeScreen extends ConsumerWidget {
       nowLocal: effectiveNow,
       calendarSummariesById: calSummaries,
     );
+    final isPcDesktop = isPcDesktopPlatform();
     final isEmpty =
         uiMode == UiStateMode.content &&
         store.activities.isEmpty &&
         store.todos.isEmpty &&
-        store.quickNotes.isEmpty;
+        store.quickNotes.isEmpty &&
+        !(isPcDesktop && store.deviceActivitySessions.isNotEmpty);
     final mode = isEmpty ? UiStateMode.empty : uiMode;
 
     void openTimeline(String? _) => context.go(TdayRoute.timeline);
     void openStats() => context.push(TdayRoute.stats);
     void openCalendar() => context.go(TdayRoute.calendar);
     void openSubscriptions() => context.go(TdayRoute.ledger);
-    final allowLlm = canUseLlm(
-      store.llmConfig,
-      isDesktopPlatform:
-          !kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.windows ||
-              defaultTargetPlatform == TargetPlatform.macOS ||
-              defaultTargetPlatform == TargetPlatform.linux),
-    );
-    final openDiary = allowLlm
+    final openDiary = isPcDesktop
         ? () => showTdayAuthoringModal<void>(
             context: context,
             builder: (_) => DiaryDetailSheet(initialDate: dayStart),
@@ -311,10 +306,17 @@ class HomeScreen extends ConsumerWidget {
                 onOpenSearch: () => context.push(TdayRoute.search),
                 onOpenPairing: () => context.push(TdayRoute.pairing),
               ),
-              if (width >= 600 && allowLlm)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: TdaySpace.s16),
-                  child: HomeDiaryBriefingCard(),
+              if (isPcDesktop && width < 1024)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: TdaySpace.s16,
+                  ),
+                  child: PcMissingDiaryHomeCard(
+                    todayLocal: todayStart,
+                    selectedDate: dayStart,
+                    compact: true,
+                    onOpenSelectedDiary: openDiary,
+                  ),
                 ),
             ],
             if (store.sleepCandidatesForDate(dayStart).isNotEmpty)
@@ -347,7 +349,9 @@ class HomeScreen extends ConsumerWidget {
                         store: store,
                         now: effectiveNow,
                         dayStart: dayStart,
+                        todayStart: todayStart,
                         isToday: isToday,
+                        isPcDesktop: isPcDesktop,
                         currentNowLocal: now,
                         todayBlocks: todayBlocks,
                         upcomingSummary: upcomingSummary,
@@ -685,7 +689,9 @@ class _DesktopHomeBody extends StatelessWidget {
     required this.store,
     required this.now,
     required this.dayStart,
+    required this.todayStart,
     required this.isToday,
+    required this.isPcDesktop,
     required this.currentNowLocal,
     required this.todayBlocks,
     required this.upcomingSummary,
@@ -700,7 +706,9 @@ class _DesktopHomeBody extends StatelessWidget {
   final TdayStore store;
   final DateTime now;
   final DateTime dayStart;
+  final DateTime todayStart;
   final bool isToday;
+  final bool isPcDesktop;
   final DateTime currentNowLocal;
   final List<ActivityBlock> todayBlocks;
   final UpcomingBundleSummary upcomingSummary;
@@ -760,11 +768,20 @@ class _DesktopHomeBody extends StatelessWidget {
               const SizedBox(width: TdaySpace.s16),
               Expanded(
                 flex: 4,
-                child: DesktopHomeAiBriefingCard(
-                  summary: _briefingText(todayBlocks.length, upcomingSummary),
-                  onOpenStats: onOpenStats,
-                  onOpenDiary: onOpenDiary,
-                ),
+                child: isPcDesktop
+                    ? PcMissingDiaryHomeCard(
+                        todayLocal: todayStart,
+                        selectedDate: dayStart,
+                        onOpenSelectedDiary: onOpenDiary,
+                      )
+                    : DesktopHomeAiBriefingCard(
+                        summary: _briefingText(
+                          todayBlocks.length,
+                          upcomingSummary,
+                        ),
+                        onOpenStats: onOpenStats,
+                        onOpenDiary: null,
+                      ),
               ),
             ],
           ),

@@ -38,6 +38,9 @@ class CalendarMonthGrid extends StatefulWidget {
     this.onChangeWeek,
     this.onOpenProfileSettings,
     this.profileButtonLabel,
+    this.missingDiaryDateKeys = const {},
+    this.checkedMissingDiaryDateKeys = const {},
+    this.writtenDiaryDateKeys = const {},
   });
 
   final DateTime focusedMonth;
@@ -61,6 +64,9 @@ class CalendarMonthGrid extends StatefulWidget {
   final ValueChanged<int>? onChangeWeek;
   final VoidCallback? onOpenProfileSettings;
   final String? profileButtonLabel;
+  final Set<String> missingDiaryDateKeys;
+  final Set<String> checkedMissingDiaryDateKeys;
+  final Set<String> writtenDiaryDateKeys;
 
   @override
   State<CalendarMonthGrid> createState() => _CalendarMonthGridState();
@@ -250,6 +256,13 @@ class _CalendarMonthGridState extends State<CalendarMonthGrid>
                             hasExpense: widget.expenseDateKeys.contains(
                               formatDateKey(day),
                             ),
+                            hasMissingDiary: widget.missingDiaryDateKeys
+                                .contains(formatDateKey(day)),
+                            isCheckedMissingDiary: widget
+                                .checkedMissingDiaryDateKeys
+                                .contains(formatDateKey(day)),
+                            hasWrittenDiary: widget.writtenDiaryDateKeys
+                                .contains(formatDateKey(day)),
                             pills: _buildPillsForDay(
                               context,
                               day: day,
@@ -627,6 +640,9 @@ class _CalendarDayCell extends StatelessWidget {
     required this.isSelected,
     required this.isCurrentMonth,
     required this.hasExpense,
+    this.hasMissingDiary = false,
+    this.isCheckedMissingDiary = false,
+    this.hasWrittenDiary = false,
     required this.pills,
     required this.onTap,
   });
@@ -638,6 +654,9 @@ class _CalendarDayCell extends StatelessWidget {
   final bool isSelected;
   final bool isCurrentMonth;
   final bool hasExpense;
+  final bool hasMissingDiary;
+  final bool isCheckedMissingDiary;
+  final bool hasWrittenDiary;
   final List<_CellPillData> pills;
   final VoidCallback onTap;
 
@@ -654,7 +673,10 @@ class _CalendarDayCell extends StatelessWidget {
     final visiblePills = pills.take(maxPills).toList();
     final overflowCount = pills.length - visiblePills.length;
     final todayCircleSize = isCompactMobile ? 22.0 : 26.0;
-    final hasTrailing = overflowCount > 0 || hasExpense;
+    final showDiaryMissing = isCheckedMissingDiary || hasMissingDiary;
+    final showDiaryWritten = !showDiaryMissing && hasWrittenDiary;
+    final hasTrailing =
+        overflowCount > 0 || hasExpense || showDiaryMissing || showDiaryWritten;
 
     final dayNumberStyle = isDesktop
         ? tt.titleLarge
@@ -748,6 +770,57 @@ class _CalendarDayCell extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
+                        if (showDiaryMissing)
+                          Tooltip(
+                            message: '일기 미작성 — 클릭하여 체크·작성',
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 3),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isCheckedMissingDiary
+                                    ? scheme.primary.withValues(alpha: 0.16)
+                                    : (Theme.of(context)
+                                              .extension<TdayColors>()
+                                              ?.coral ??
+                                          scheme.tertiaryContainer),
+                                borderRadius: BorderRadius.circular(
+                                  TdayRadius.xs,
+                                ),
+                              ),
+                              child: Text(
+                                isCheckedMissingDiary ? '✓ 미작성' : '미작성',
+                                style: tt.labelSmall?.copyWith(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isCheckedMissingDiary
+                                      ? scheme.primary
+                                      : (Theme.of(context)
+                                                .extension<TdayColors>()
+                                                ?.onPastel ??
+                                            scheme.onTertiaryContainer),
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (showDiaryWritten)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 3),
+                            child: Tooltip(
+                              message: '일기 작성됨',
+                              child: Icon(
+                                Icons.auto_stories_rounded,
+                                size: 12,
+                                color:
+                                    Theme.of(context)
+                                        .extension<TdayColors>()
+                                        ?.success ??
+                                    scheme.tertiary,
+                              ),
+                            ),
+                          ),
                         if (overflowCount > 0 && !isCompactMobile)
                           Padding(
                             padding: const EdgeInsets.only(right: 2),
@@ -847,11 +920,13 @@ class CalendarLegendRow extends StatelessWidget {
     super.key,
     this.profileStyles = const [],
     this.compactDotsOnly = false,
+    this.showDiaryLegend = false,
     this.onTapManageProfiles,
   });
 
   final List<CalendarProfileColorStyle> profileStyles;
   final bool compactDotsOnly;
+  final bool showDiaryLegend;
   final VoidCallback? onTapManageProfiles;
 
   @override
@@ -895,6 +970,22 @@ class CalendarLegendRow extends StatelessWidget {
             tt: tt,
             textColor: scheme.onSurfaceVariant,
           ),
+          if (showDiaryLegend) ...[
+            _InlineDotLegend(
+              color:
+                  Theme.of(context).extension<TdayColors>()?.coral ??
+                  scheme.tertiary,
+              label: '일기 미작성',
+              tt: tt,
+              textColor: scheme.onSurfaceVariant,
+            ),
+            _InlineDotLegend(
+              color: successColor,
+              label: '일기 완료',
+              tt: tt,
+              textColor: scheme.onSurfaceVariant,
+            ),
+          ],
         ],
       );
     }

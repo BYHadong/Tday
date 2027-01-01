@@ -10,6 +10,8 @@ import '../../../core/domain/domain.dart';
 import '../../../core/platform/cloud_backup/google_drive_live_sync.dart';
 import '../../../core/platform/google/google_sync_controller.dart';
 import '../../../core/platform/oauth/oauth_session.dart';
+import '../../../core/services/missing_diary_controller.dart';
+import '../../../core/services/missing_diary_scanner.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../theme/tday_theme.dart';
@@ -19,6 +21,7 @@ import 'calendar_shell_state.dart';
 import 'calendar_widgets.dart';
 import 'google_sync_bar.dart';
 import 'mobile_calendar_profile_sheet.dart';
+import 'pc_calendar_missing_diary_banner.dart';
 import 'todo_authoring_modal.dart';
 
 /// SCR-006: 캘린더 & 리마인드 (Mobile + PC).
@@ -52,6 +55,13 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     Future.microtask(() async {
       if (!mounted) return;
       ref.read(calendarShellProvider.notifier).setFocusedMonth(_focusedMonth);
+      if (isPcDesktopPlatform()) {
+        unawaited(
+          ref
+              .read(missingDiaryControllerProvider.notifier)
+              .ensurePcHistoryBackfilled(todayOverride: _selectedDate),
+        );
+      }
       final settings = await ref
           .read(integrationSettingsProvider.notifier)
           .ensureLoaded();
@@ -273,6 +283,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     }
 
     final inDesktopShell = isDesktop && TdayDesktopShellScope.isActive(context);
+    final isPcDesktop = isPcDesktopPlatform();
     final settings = ref.watch(integrationSettingsProvider);
     final showGoogleReauthBanner =
         (settings.googleCalendarEnabled || settings.googleTasksEnabled) &&
@@ -304,6 +315,30 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final profileButtonLabel = totalProfiles == 0
         ? '프로필'
         : '프로필 $selectedProfilesCount/$totalProfiles';
+
+    final missingDiaryDateKeys = <String>{};
+    final checkedMissingDiaryDateKeys = <String>{};
+    final writtenDiaryDateKeys = <String>{};
+    if (isPcDesktop) {
+      final batchState = ref.watch(missingDiaryControllerProvider);
+      final batchNotifier = ref.read(missingDiaryControllerProvider.notifier);
+      final scannedMissing = MissingDiaryScanner.scanMissingDays(
+        store: _store,
+        todayLocal: today,
+        includeEmptyRecentDays: batchState.includeEmptyRecentDays,
+        extraIncludedDateKeys: batchState.manuallyCheckedDateKeys,
+      );
+      missingDiaryDateKeys.addAll(scannedMissing.map((e) => e.dateKey));
+      checkedMissingDiaryDateKeys.addAll(
+        batchNotifier.resolveCheckedKeys(
+          store: _store,
+          scanned: scannedMissing,
+        ),
+      );
+      writtenDiaryDateKeys.addAll(
+        MissingDiaryScanner.writtenDiaryDateKeys(_store),
+      );
+    }
 
     final calendarPane = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -424,6 +459,13 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           ),
           const SizedBox(height: TdaySpace.s8),
         ],
+        if (isPcDesktop) ...[
+          PcCalendarMissingDiaryBanner(
+            selectedDate: effectiveSelectedDate,
+            todayLocal: today,
+          ),
+          const SizedBox(height: TdaySpace.s12),
+        ],
         CalendarMonthGrid(
           focusedMonth: effectiveFocusedMonth,
           selectedDate: effectiveSelectedDate,
@@ -436,12 +478,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           routineDateKeys: routineDates,
           expenseDateKeys: expenseDates,
           profileColors: profileColors,
+          missingDiaryDateKeys: missingDiaryDateKeys,
+          checkedMissingDiaryDateKeys: checkedMissingDiaryDateKeys,
+          writtenDiaryDateKeys: writtenDiaryDateKeys,
           onPickDate: _pickCalendarDate,
           onChangeWeek: inDesktopShell ? null : _changeWeek,
           bottomLegend: inDesktopShell
               ? CalendarLegendRow(
                   profileStyles: activeProfileStyles,
                   compactDotsOnly: true,
+                  showDiaryLegend: isPcDesktop,
                 )
               : null,
           onToggleWeekly: (v) {
